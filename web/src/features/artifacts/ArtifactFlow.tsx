@@ -26,6 +26,7 @@ import { InlineDeliverableBody } from "@/components/deliverable/InlineDeliverabl
 import { AcceptancePanel } from "@/components/deliverable/AcceptancePanel";
 import { artifactMeta } from "@/lib/entityMeta";
 import { workRunningState } from "@/lib/workGraph";
+import { DELIVERABLE_STATE_COLOR, DELIVERABLE_STATE_LABEL, deliverableStateOf } from "@/entities/deliverables";
 import {
   artifactKindLabel,
   artifactStatusLabel,
@@ -34,16 +35,14 @@ import {
 } from "@/lib/vocab";
 import type { ArtifactView } from "@shared/types/platform";
 
-/** 交付物的裁决态行(甲方视角的那一句话;非交付物没有这一段,显示定稿状态)。 */
+/**
+ * 交付物的裁决态行(甲方视角的那一句话;非交付物没有这一段,显示定稿状态)。
+ * 判据在 `entities/deliverables.ts`(`deliverableStateOf`)—— 与「交付物」页同一份:
+ * 041(2026-11-29)之前它写在这里,同一个状态在两个页面各有一份说法。
+ */
 function verdictLabelOf(a: ArtifactView): { label: string; color: string } | null {
-  if (a.deliverableType === null || a.acceptance === null) return null;
-  // 被替代的旧版:版本态优先于裁决态(它的裁决已被新版接管)。
-  if (a.status === "superseded") return { label: "已被替代", color: "var(--text-3)" };
-  const acc = a.acceptance;
-  if (!acc.handedOver) return { label: "未交付", color: "var(--text-3)" };
-  if (acc.verdict === null) return { label: "待你验收", color: "var(--status-wait-acceptance)" };
-  if (acc.verdict === "accept") return { label: "已接受", color: "var(--ok)" };
-  return { label: "要改", color: "var(--danger)" };
+  const st = deliverableStateOf(a);
+  return st === null ? null : { label: DELIVERABLE_STATE_LABEL[st], color: DELIVERABLE_STATE_COLOR[st] };
 }
 
 export function ArtifactFlowPage() {
@@ -209,7 +208,7 @@ export function ArtifactFlowPage() {
                       </button>
                       {accepting && (
                         <div className="ss-artifact-accept-form">
-                          <AcceptancePanel artifactId={a.id} title={a.title} />
+                          <AcceptancePanel artifactId={a.id} title={a.title} docUrl={a.doc?.url ?? null} />
                         </div>
                       )}
                       </div>

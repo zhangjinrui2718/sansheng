@@ -160,8 +160,10 @@ describe("B1 · 规则表:每个 `TodoKind` 恰好一条规则(C3 之后 10 条,
     // 此前没有载体 —— 时间表达不出来,说过就忘。
     // 2026-11-27(039)补上第 21 条 `duty_due`:职责到点 —— 开工列功课 / 收工写自省,
     // 同一条待办的两种形态(此前「一摊常设的事,到点你该去做」在库里没有行)。
-    expect(RULES).toHaveLength(21);
-    expect(TODO_KINDS).toHaveLength(21);
+    // 2026-11-29(041)补上第 22 条 `publish_docs`:有已定稿的文档交付物还没放到飞书 ——
+    // 整合与交付之间多出的一环(用户裁决「交付物一定是要飞书文档」)。
+    expect(RULES).toHaveLength(22);
+    expect(TODO_KINDS).toHaveLength(22);
     // 集合相等 ⇒ 「表产出的 kind」与「闭集」是同一个集合
     expect([...kinds].sort()).toEqual([...TODO_KINDS].sort());
     // 且没有两条规则争同一个 kind(否则「谁负责这一条」没有答案)
@@ -218,10 +220,13 @@ describe("B1 · 规则表:每个 `TodoKind` 恰好一条规则(C3 之后 10 条,
     // 是「这条工作项上出现了比甲方裁决更新的产出」—— 与 `rework_failed_review`
     // 逐字同构,只是那一行结论来自 `delivery_verdicts`。它会因 `tick`(裁决从
     // HTTP 进来,不敲门铃)而起始,由 `artifact_inserted` 而终止。
+    // 2026-11-29(041)的 `publish_deliverables` 是第七处:资格是「一条定稿的文档
+    // 交付物落库」(它读的是 kind / status / deliverable_type 与发布记录那一行,全是
+    // 结构化列);终止信号是发布记录(工具写库 + 自己敲门铃)。
     expect(usingArtifact.sort()).toEqual([
       "close_finished_project", "handover_deliverable", "integrate_reviewed_subtree",
-      "resume_client", "review_undelivered_project", "rework_failed_review",
-      "rework_rejected_delivery",
+      "publish_deliverables", "resume_client", "review_undelivered_project",
+      "rework_failed_review", "rework_rejected_delivery",
     ]);
     const used = new Set<string>(RULES.flatMap((r) => [...r.on]));
     expect([...used].sort()).toEqual([

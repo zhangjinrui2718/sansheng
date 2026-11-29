@@ -5,9 +5,10 @@ import { DataState, remoteListOf } from "@/components/ui/DataState";
 import { useSettingsStore } from "@/stores/settings";
 import { errorMessage, listProviderFailovers, resetData } from "@/lib/api";
 import { DutySection } from "@/components/settings/DutySection";
+import { FeishuSection } from "@/components/settings/FeishuSection";
 import { invalidateHarnessCache } from "@/lib/data";
 import { fmtTime } from "@/lib/vocab";
-import type { ProviderConfig, ThinkingLevel } from "@shared/types/settings";
+import type { FeishuSettings, ProviderConfig, ThinkingLevel } from "@shared/types/settings";
 import type { ProviderFailoverEntryView, ProviderFailoverKind } from "@shared/types/platform";
 
 /** 编辑中的 provider 草稿。apiKey="" 表示「不改动」(服务端会保留旧真值) */
@@ -23,6 +24,9 @@ interface DraftProvider {
 }
 
 const THINKING_LEVELS: ThinkingLevel[] = ["off", "minimal", "low", "medium", "high"];
+
+/** 设置还没读到的极短窗口里保存时用:与 `FeishuSection` 的缺省、服务端的出厂缺省逐项相同。 */
+const FEISHU_FALLBACK: FeishuSettings = { requirePublish: true, rootFolderToken: "", rootFolderUrl: "" };
 
 function toDraft(p: ProviderConfig): DraftProvider {
   return {
@@ -122,6 +126,9 @@ export function SettingsPanel() {
         activeProviderId,
         cwd,
         personaName,
+        // 飞书那一节(041)不在这张表单里(它自己保存);这里原样带回,服务端逐键合并 ——
+        // 不带它的话类型上就说不通「整份设置」。
+        feishu: settings?.feishu ?? FEISHU_FALLBACK,
       });
       setSaved("ok");
       // 清空 apiKey 输入(已保存)
@@ -284,6 +291,9 @@ export function SettingsPanel() {
 
       {/* 职责(039):它自己取数、自己保存 —— 与上面 provider 的「一个保存按钮」不是一张表单 */}
       <DutySection />
+
+      {/* 飞书(041,2026-11-29):同样自己保存 —— 开关一拨立刻生效 */}
+      <FeishuSection />
 
       <section className="sansheng-card-elevated p-4">
         <h2 className="font-serif mb-3" style={{ color: "var(--bone)", fontSize: 14, letterSpacing: ".04em" }}>

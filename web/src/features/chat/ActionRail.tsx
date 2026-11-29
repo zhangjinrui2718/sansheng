@@ -98,7 +98,11 @@ export function ActionRail(props: {
                   <ClientQuestionCard q={item.q} />
                 )}
                 {item.type === "acceptance" && (
-                  <AcceptancePanel artifactId={item.a.artifactId} title={item.a.title} />
+                  <AcceptancePanel
+                    artifactId={item.a.artifactId}
+                    title={item.a.title}
+                    docUrl={item.a.docUrl ?? null}
+                  />
                 )}
               </div>
             )}

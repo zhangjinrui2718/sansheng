@@ -306,6 +306,24 @@ erDiagram
 **行为**:`GET /members` `/live`(2.5s) `/agents/:id/conversations` `/artifacts` `/works`
 `/harness`;`PUT /api/harness/units/:unitId`;`POST …/reset`;aside → `#/harness?role=`。
 
+### 交付物页 `#/deliverables`(读 `?view=` `?artifact=` `?project=`)
+
+> **2026-11-29 新增(migration 041)**。用户原话:「让我验收的东西,我都找不到在哪里……
+> 应该有一个专门的页面来展示项目交付物。」此前验收散在一条条对话线里,左栏没有入口。
+
+**展示**:页头计数(待你验收 N / 共 M 份 / 还没放到飞书 K —— **服务端算**,前端不自己数);
+视图切换(待你验收 / 全部,缺省看「有等你验收的就先看它」);每份交付物一张卡:
+状态(待你验收 / 已接受 / 要改 / 未交付 / 已被替代)+ 标题 + 类型 + 产出于哪条工作项 +
+交付时刻 + **飞书地址**(已放到 → 「在飞书打开 ↗」外链;没放到 → 「还没放到飞书」,
+飞书不通时说「放不上去」而**不是**「没发」)+ 查看正文 + 验收动作(接受 / 要改,
+理由框默认收起,点「要改」才展开)+ 全部裁决历史;飞书不通时页头下一行「飞书此刻连不上」。
+**接受**:`?view=` / `?artifact=`(深链接);验收(接受 / 要改 + 理由);
+打开飞书文档(外链,新标签);查看正文(抽屉)。
+**行为**:`GET /api/projects/:id/deliverables`(全量交付物 + 飞书地址 + 裁决 + 计数)、
+`GET /api/feishu/status`;验收走 `POST /api/artifacts/:id/verdict`;
+5s 慢轮询 + revision 回查;换项目清 `?artifact=`(首帧不清)。
+⚠️ **飞书文档只给外链,不内嵌**(全站不许出现带 `src=` 的 iframe)。
+
 ### 记忆页 `#/memory`(无参数)
 
 **展示**:统计;用户画像(不可解析红注);碎片(按类分组);知识语料:机制状态卡+待索引
@@ -317,10 +335,12 @@ erDiagram
 ### 设置页
 
 **展示**:provider 卡(当前徽标/备注/供应商/模型/思考档/Key 掩码/BaseURL);persona/cwd;
-保存结果;供应商切换历史(近 20,懒加载);危险区。
-**接受**:增删 provider、设为当前、字段编辑、保存;重置(两步)。
+保存结果;供应商切换历史(近 20,懒加载);**飞书那一节**(开关「文档交付物必须先放到飞书」+
+根文件夹 + 此刻通不通);职责一段;危险区。
+**接受**:增删 provider、设为当前、字段编辑、保存;飞书开关与根文件夹(自己保存);
+重置(两步)。
 **行为**:`GET/PUT /api/settings`(Key 空=保留旧值);`GET /api/providers`;
-`GET /api/diagnostics/provider-failover`;`POST /api/reset`。
+`GET /api/diagnostics/provider-failover`;`GET /api/feishu/status`;`POST /api/reset`。
 
 ### 关于页 `#/about`
 

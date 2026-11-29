@@ -104,6 +104,9 @@ import {
   noteProviderFailure as noteProviderBrake,
 } from "../runtime/providerBrake.js";
 import { listPendingDispatchEvents } from "../storage/repo/dispatch.js";
+import { unpublishedDocCount } from "../storage/repo/deliverablePublications.js";
+import { createLarkCliRunner, type LarkRunner } from "../feishu/larkCli.js";
+import type { FeishuHealth } from "../feishu/port.js";
 // ⚠️ **`todoKindReachesClient` 是**值**导入,所以走相对路径而不是 `@shared/*`** ——
 // 2026-10-06 撞过一次:`import { todoKindReachesClient } from "@shared/types/platform.js"`
 // 在 `tsc` 下类型全对、`npm test` 全绿、`npm run build` 也绿,而**真机启动直接
@@ -367,6 +370,15 @@ export interface ServeOptions {
    * 生产不传。
    */
   readonly createSession?: CreateSessionFn;
+  /**
+   * 飞书文档的进程层(041,2026-11-29)。**缺省不接** —— `createPlatformHost` 被大量
+   * 宿主级测试直接调用,它们不该摸到这台机器上真的 `lark-cli`。生产在
+   * {@link runPlatformServe} 里装配真实现;测试要这一环就注入一个假的。
+   */
+  readonly feishuRunner?: LarkRunner;
+  /** 探通之后结论管多久 / 不通之后怎么退避(测试把它们调到几十毫秒观察「停住 → 自动恢复」)。 */
+  readonly feishuProbeTtlMs?: number;
+  readonly feishuBackoffMs?: readonly number[];
 }
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -575,6 +587,9 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     // 代码服务的包含性校验(`codeservice/git.ts`)按它算,而会话 cwd 按 `cwd` 算;
     // 两者不一致时,仓库明明在会话的工作目录里,核对却说它在工作根之外。
     ...(opts.cwd !== undefined ? { workspaceRoot: opts.cwd } : {}),
+    ...(opts.feishuRunner !== undefined ? { feishuRunner: opts.feishuRunner } : {}),
+    ...(opts.feishuProbeTtlMs !== undefined ? { feishuProbeTtlMs: opts.feishuProbeTtlMs } : {}),
+    ...(opts.feishuBackoffMs !== undefined ? { feishuBackoffMs: opts.feishuBackoffMs } : {}),
   });
   const db = booted.deps.db;
   const now = booted.now;
@@ -1487,6 +1502,39 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     // 这里会先后被调到,同 key 去重保证只弹一张(10 分钟窗口)。
     notifyDesktop("provider-brake", "三生 · 自动派发已暂停",
       `${cause};${resume}`,
+      (l) => log.muted(l));
+  }
+
+  // ── 飞书不通:通知(041,2026-11-29)────────────────────────────
+  //
+  // 文档交付物放不到飞书时交付会**停在那里**(用户裁决:没放到飞书不交付)。停下来
+  // 本身是对的,但停下来必须**说得出来** —— 否则甲方只看到项目不动了。与 provider
+  // 刹车同一条纪律:**同一轮故障只播一次**(按 (项目, 轮次) 记 —— 退避变长、到期
+  // 再探又失败都还是同一轮);恢复时不播(恢复是常态,播报只会淹掉组织运行态)。
+  const feishuBlockedAnnounced = new Set<string>();
+
+  function announceFeishuBlocked(projectId: string, h: FeishuHealth): void {
+    const key = `${projectId}:${h.episode}`;
+    if (feishuBlockedAnnounced.has(key)) return;
+    feishuBlockedAnnounced.add(key);
+    const waitMs = Math.max(0, (h.retryAt ?? now()) - now());
+    const waitHuman = waitMs >= 3_600_000
+      ? `约 ${Math.round(waitMs / 3_600_000)} 小时`
+      : `约 ${Math.max(1, Math.round(waitMs / 60_000))} 分钟`;
+    const sessionId = ensureSession(db, projectId, now(), newId, "internal");
+    appendSessionMessage(db, {
+      id: newId("m"),
+      sessionId,
+      agentId: null,
+      kind: "system",
+      content:
+        `⚠️ 飞书:文档交付物放不上去 —— ${h.problem}。交付先停在这里,${waitHuman}后自动重试;` +
+        `飞书恢复后会自动续上,不用人工干预。要现在就按本地预览交付,可到设置页关掉「文档交付物必须先放到飞书」。`,
+      createdAt: now(),
+      originSource: null, triggerKind: null,
+    });
+    notifyDesktop(`feishu-blocked:${projectId}`, "三生 · 交付物放不到飞书",
+      `${h.problem};交付先停着,${waitHuman}后自动重试`,
       (l) => log.muted(l));
   }
 
@@ -3597,6 +3645,20 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     }
     /** 这一轮排空被用户中断过 —— 传进 dispatcher 让它立刻停 */
     let cancelled = false;
+    // ── 飞书那一环(041,2026-11-29):先探一下通不通 ───────────────────
+    //
+    // 只在「开关开着、而且这个项目有文档交付物等着放到飞书」时才探:别的项目、
+    // 别的时刻一次飞书调用都不发。探不通 ⇒ 这一轮不产出发布待办、交付规则拦住
+    // 没放到飞书的文档(都在 `collectTodos` 那一侧读这个门),并**只播一次**通知 ——
+    // 退避到期自动再探,探通即续,不需要人来重启。
+    const feishuDocs = booted.deps.feishuDocs;
+    if (feishuDocs !== undefined && feishuDocs.policy().requirePublish) {
+      const waiting = unpublishedDocCount(db, projectId);
+      if (waiting > 0) {
+        const h = await feishuDocs.probe();
+        if (h.state === "unavailable") announceFeishuBlocked(projectId, h);
+      }
+    }
     // ⚠️ 这里**没有** `hub.setBusy(projectId, …)`,也**没有** `inflight.delete(projectId)`:
     // 整趟排空不再占闩(每个回合的闩由 `withTurnLatch` 自己持/放),而 `inflight`
     // 按 `(上下文, agent)` 记 —— 在上下文这一层删会抹掉别的角色的登记。
@@ -3615,6 +3677,20 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       // provider 全局刹车(批次 31):退避期内不叫醒任何人 —— dispatcher 见真
       // 就直接停(不 bumpAttempt)。定时器 10s 后自然再来,恢复不需要新定时器。
       providerBrakeActive: () => providerBrakeIsBraked(now()),
+      // 飞书那一环(041):门每一轮现问;「不通」由端口在发布撞墙时自己标记。
+      ...(feishuDocs !== undefined
+        ? {
+            feishu: {
+              gate: () => {
+                const p = feishuDocs.policy();
+                return { required: p.requirePublish, ready: feishuDocs.health().state === "ready" };
+              },
+              unavailable: () => feishuDocs.health().state === "unavailable",
+            },
+            // 发布那一轮的任务正文要扫「项目仓里更像成稿的 Markdown」。
+            projectRoot: projectRoot(projectId),
+          }
+        : {}),
       // `todoKind` 是 `drainProject` 传下来的**真值**(`todo.kind`)。宿主在这里
       // 把它翻成契约的 `trigger` —— 这是「runtime 的待办种类」跨到「回合为什么
       // 存在」的**唯一**一处接缝:`runAgentTurn` 不可能自己知道,因为它拿到的
@@ -3846,6 +3922,8 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     // 代码服务交付物的**现读**边(最近提交)—— 与工具层同一个端口实例
     // (`booted.deps.codeService` 已按 `workspaceRoot` 建好,这里只是把它交出去)。
     ...(booted.deps.codeService !== undefined ? { codeService: booted.deps.codeService } : {}),
+    // 飞书文档端口(041):设置页读它的现状,交付物页读开关与健康状态。
+    ...(booted.deps.feishuDocs !== undefined ? { feishuDocs: booted.deps.feishuDocs } : {}),
     // 工作区端口:**正文端点(`GET /api/artifacts/:id/content`)与答复路由都经它**。
     // 不接的话读面会如实回 `unavailable`(不会假装空正文),但正文就都读不出来 ——
     // 所以这里给的是端口本身,拿不到时给一个明确拒绝的实现(不是 `undefined`)。
@@ -4091,7 +4169,10 @@ function bridge(
 
 /** 起服务并阻塞。返回一个 close 句柄(SIGTERM 时调)。 */
 export async function runPlatformServe(opts: ServeOptions): Promise<{ close: () => void }> {
-  const host = createPlatformHost(opts);
+  // 飞书文档(041):**真实现只在这条 CLI 启动路径上装配**。`createPlatformHost` 缺省不接
+  // (宿主级测试直接调它,不该摸到这台机器上真的 `lark-cli`);这里不传 runner 就用真的。
+  const feishuRunner = opts.feishuRunner ?? createLarkCliRunner();
+  const host = createPlatformHost({ ...opts, feishuRunner });
 
   log.ok(`Sansheng 平台服务`);
   log.muted(`  数据目录: ${opts.dataDir}`);
@@ -4107,6 +4188,19 @@ export async function runPlatformServe(opts: ServeOptions): Promise<{ close: () 
   log.ok(
     `  提示词单元:已落盘 ${seed.seeded.length} / 已在位 ${seed.alreadyPresent.length} / 出厂副本缺失 ${seed.factoryMissing.length}`,
   );
+  // 飞书文档(041):开机时把 CLI 在不在说出来 —— 不说的话,「没装 lark-cli」与
+  // 「交付都发出去了」在日志里长得一模一样,而前者会让每个项目停在「放到飞书」那一步。
+  {
+    const feishu = host.booted.deps.feishuDocs;
+    if (feishu === undefined) log.muted("  飞书文档:本次启动没有装配(文档交付物不会放到飞书)");
+    else if (feishu.status().runtime === "unavailable") {
+      log.warn(
+        "  飞书文档:找不到 lark-cli —— 文档交付物放不到飞书,交付会停在「放到飞书」这一步。" +
+          "装好并登录(npm install -g @larksuite/cli && lark-cli auth login)后自动续上;" +
+          "或到设置页关掉「文档交付物必须先放到飞书」",
+      );
+    } else log.muted(`  飞书文档:lark-cli 在 ${feishu.status().cliPath}`);
+  }
   // harness 目录 git 化(2026-11-15):seed 落盘后把初始状态提交一发 ——
   // 历史/回滚的前置。失败不抛(harness 读写照常,只是没有历史)。
   if (seed.seeded.length > 0) {

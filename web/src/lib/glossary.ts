@@ -64,7 +64,10 @@ export type GlossaryId =
   // 2026-11-27(职责,039):设置页「职责」那一段。
   | "settings.duties"
   // 2026-11-28(自己的仓库与经验库,040):成员页角色 harness 卡的第二个折叠块。
-  | "harness.own";
+  | "harness.own"
+  // 2026-11-29(交付物放到飞书,041):「交付物」页的页头;设置页「飞书」那一节。
+  | "deliverables.page"
+  | "settings.feishu";
 
 export interface GlossaryEntry {
   /** 一句话(≤ 24 字)—— 页面上唯一可见的那部分。 */
@@ -237,6 +240,16 @@ export const GLOSSARY: Record<GlossaryId, GlossaryEntry> = {
     line: "被 gitignore 吃掉的文件",
     basis: "codeservice/git.ts 的现场核对(ignoredFiles 按 servicePath 算)",
     source: "artifacts.metadata_json 的 ignoredFiles",
+  },
+  "deliverables.page": {
+    line: "一个项目的交付物都在这里,带飞书地址",
+    basis: "transport/views.ts 的 toProjectDeliverables(待你验收与收口门同一条判据;计数服务端算)",
+    source: "GET /api/projects/:id/deliverables · deliverable_publications 表(只认 ok 的行)",
+  },
+  "settings.feishu": {
+    line: "文档交付物先放到飞书,再交付给你",
+    basis: "runtime/dispatcher.ts 的 publish_deliverables 规则与交付规则里的 awaitsFeishuDoc",
+    source: "settings.json 的 feishu 段 · GET /api/feishu/status",
   },
 };
 

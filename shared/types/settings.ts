@@ -16,6 +16,19 @@ export interface ProviderConfig {
   thinkingLevel: ThinkingLevel;
 }
 
+/**
+ * 飞书文档(2026-11-29):文档类交付物放到飞书的开关与落点。
+ *
+ * `requirePublish` 的缺省是**开** —— 用户裁决「交付物一定是要飞书文档」;
+ * 设置页留这个开关是为了飞书长期不可用时还能继续交付(关掉 = 回到本地预览的老行为)。
+ */
+export interface FeishuSettings {
+  requirePublish: boolean;
+  /** 「三生交付物」根文件夹的 token;空串 = 还没建(第一次发布时由平台建并记下)。 */
+  rootFolderToken: string;
+  rootFolderUrl: string;
+}
+
 export interface SettingsPublic {
   providers: ProviderConfig[];
   activeProviderId: string;
@@ -23,6 +36,7 @@ export interface SettingsPublic {
   personaName: string;
   agentDir?: string;
   costBudgetUsd?: number;
+  feishu: FeishuSettings;
 }
 
 export interface ProviderInfo {

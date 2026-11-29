@@ -143,8 +143,9 @@ export function nextThing(facts: DashboardFacts): NextThing {
       key: "next_waiting_acceptance",
       label: `有 ${facts.pendingAcceptance.count} 份交付物等你验收`,
       why: "已交付、还没有你的裁决",
-      to: { route: "chat", params: {} },
-      action: "要你动作 —— 对话页右栏「待你验收」",
+      // 041(2026-11-29):验收住在「交付物」页 —— 一处看全、带飞书地址。
+      to: { route: "deliverables", params: {} },
+      action: "要你动作 —— 「交付物」页里验收",
     };
   }
 
@@ -250,7 +251,7 @@ export function countCards(facts: CountCardFacts, projectId: string | null): Cou
       key: "acceptance",
       label: "待验收",
       value: facts.pendingAcceptance,
-      to: { route: "chat", params: {} },
+      to: { route: "deliverables", params: {} },
       title: "已交付、还没有裁决的交付物数",
     },
   ];

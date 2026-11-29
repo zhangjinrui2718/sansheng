@@ -172,9 +172,11 @@
 
 ### 3.3 Capability Ceiling
 
-`project.read` · `work.create` · `work.update` · `work.assign` · `work.read` · `work.list` · `collab.ask` · `collab.escalate` · `collab.answer` · `collab.read` · `collab.convene` · `collab.meeting.read` · `collab.meeting.respond` · `collab.meeting.conclude` · `blackboard.read` · `blackboard.write` · `change.propose` · `change.review` · `change.read` · `blocker.open` · `blocker.update` · `blocker.read` · `memory.read` · `knowledge.read` · `mcp.read` · `mcp.grant` · `work.report`
+`project.read` · `work.create` · `work.update` · `work.assign` · `work.read` · `work.list` · `collab.ask` · `collab.escalate` · `collab.answer` · `collab.read` · `collab.convene` · `collab.meeting.read` · `collab.meeting.respond` · `collab.meeting.conclude` · `blackboard.read` · `blackboard.write` · `change.propose` · `change.review` · `change.read` · `blocker.open` · `blocker.update` · `blocker.read` · `memory.read` · `knowledge.read` · `mcp.read` · `mcp.grant` · `work.report` · `deliverable.publish`
 
 > 上表**全部写全名**,不用「`collab.ask` / `escalate` / `answer`」这种继承式简写 —— 这是实现者要照抄的规范列表,简写会让 `collab.meeting.*` 那几条看起来像独立命名空间。
+
+> 2026-11-29(041):多一条 `deliverable.publish` —— 用户裁决「交付物一定是要飞书文档……我想项目经理来操作」。它仍然**没有 `code.*`**(跑不了 lark-cli):平台替它发,读回核对之后记账。
 
 **writeKinds**:`["work_brief", "decision", "note", "deliverable"]`
 
@@ -191,13 +193,16 @@
     "change_propose", "change_review", "change_list", "change_read",
     "blocker_open", "blocker_update", "blocker_list", "blocker_read",
     "memory_search", "knowledge_search", "knowledge_read",
-    "mcp_list", "mcp_grant", "mcp_revoke"
+    "mcp_list", "mcp_grant", "mcp_revoke",
+    "deliverable_publish"
   ],
   "deny": ["ask_client", "tell_client", "project_update", "project_close"]
 }
 ```
 
-**34 个工具。** `deny` 里显式列了四项,都是**它拿不到且不该拿到**的:对甲方说话的两个,和改项目范围的两个(改范围要走 `change_propose`)。这是有意的可见性 —— 比让它们在 UI 上「不存在」更能说明边界。
+**35 个工具。** `deny` 里显式列了四项,都是**它拿不到且不该拿到**的:对甲方说话的两个,和改项目范围的两个(改范围要走 `change_propose`)。这是有意的可见性 —— 比让它们在 UI 上「不存在」更能说明边界。
+
+> 2026-11-29(041):多一条 `deliverable_publish` —— 把已定稿的文档交付物放到飞书(平台代调 lark-cli、读回核对、记账)。
 
 ### 3.5 提示词单元
 
@@ -216,6 +221,21 @@
 | 重复规划已在做的事 | 现状 `planner` 只给 `board_list`+`board_read` 就是为了这个 | 保留;`protocol` 要求开工前先 `board_list` 查重 |
 | 拆解出的 todo 无 assignee | 现状 `todo` 不带 assignee,角色概念不存在 | `work.create` 的 `assignee_role` 为**必填**,schema 层面拒绝无主工作 |
 | 进度只在嘴上,黑板上不更新 | 8-C 之前「用户跑到结束才第一次看见结果」 | `work.update` 状态变更是 `report` 的前置;播报不替代落库 |
+
+### 3.7 把定稿的文档交付物放到飞书(2026-11-29)
+
+用户裁决:「交付物一定是要飞书文档……我想项目经理来操作。」⇒ 项目经理多一条能力
+`deliverable.publish`(工具 `deliverable_publish`):
+
+- **它仍然没有 `code.*`** —— 它跑不了 `lark-cli`;是平台替它调、读回核对之后记账。
+  「谁授权」与「谁能用」分开的同款处置(见 `mcp/grants.ts` 文件头)。
+- **发什么**:交付物自己的正文,或项目仓里一份 Markdown 成稿(正文只是导读页时)。
+- **平台的保证**:没放到飞书的文档交付物**不交付给甲方**(见设计 1 §6.4′)。
+- ⚠️ **指令写进任务正文,不只写在提示词里**(`renderTask` 的 `publish_docs` 那一支):
+  已安装的实例读的是数据目录里那一份提示词,工厂文件后来的修改不会自动同步过去 ——
+  写在代码里的指令才保证每一台机器上以同一套说法到达模型。
+- 提示词单元 `project_manager.core` 里也写了一段(「定稿之后紧接着发到飞书」),
+  但它**不是判据**,只是让模型知道这件事。
 
 ---
 
@@ -524,13 +544,14 @@
 | `own.write` | — | — | ✅ | ✅ | ✅ |
 | `experience.read` | — | — | ✅ | ✅ | ✅ |
 | `experience.write` | — | — | ✅ | ✅ | ✅ |
+| `deliverable.publish` | — | ✅ | — | — | — |
 | `code.read` | — | — | ✅ | ✅ | — |
 | `code.write` | — | — | — | ✅ | — |
 | `code.exec` | — | — | ✅ | ✅ | — |
 | **`client.ask`** | **✅** | — | — | — | — |
 | **`client.message`** | **✅** | — | — | — | — |
 
-**共 43 条 capability。** 读这张表最该看的是**最后两行** —— 整个组织里只有一个角色能跟甲方说话,这不是提示词里的约定,是这张表的形状决定的。
+**共 44 条 capability。** 读这张表最该看的是**最后两行** —— 整个组织里只有一个角色能跟甲方说话,这不是提示词里的约定,是这张表的形状决定的。
 
 三处值得单独注意:
 

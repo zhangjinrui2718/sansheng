@@ -49,6 +49,9 @@ import type {
   // 职责(039)的读面;写面的入参类型在本文件末尾自己声明(它们不是服务端的读面)。
   DutyCadenceView,
   DutyView,
+  // 飞书文档(041):设置页那一节的现状;「交付物」那一页的整份数据。
+  FeishuStatusView,
+  ProjectDeliverablesView,
   HarnessView,
   OwnKitView,
   OwnToolView,
@@ -458,6 +461,21 @@ function usageQuery(opts?: { days?: number; limit?: number }): string {
  */
 export function getArtifact(id: string): Promise<{ artifact: ArtifactView }> {
   return request<{ artifact: ArtifactView }>(`/artifacts/${encodeURIComponent(id)}`);
+}
+
+/**
+ * 一个项目的**全部交付物**(041,`GET /api/projects/:id/deliverables`)——
+ * 「交付物」那一页的整份数据:每份带它的飞书文档、交付线、全部裁决,计数由服务端算。
+ */
+export function getProjectDeliverables(projectId: string): Promise<{ deliverables: ProjectDeliverablesView }> {
+  return request<{ deliverables: ProjectDeliverablesView }>(
+    `/projects/${encodeURIComponent(projectId)}/deliverables`,
+  );
+}
+
+/** 飞书文档的现状(041,`GET /api/feishu/status`)—— 设置页那一节。读不到就如实是读不到。 */
+export function getFeishuStatus(): Promise<{ feishu: FeishuStatusView }> {
+  return request<{ feishu: FeishuStatusView }>("/feishu/status");
 }
 
 /**

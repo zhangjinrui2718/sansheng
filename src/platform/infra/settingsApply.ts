@@ -20,11 +20,11 @@
  * (那是旧 kernel 的生命周期,不属于设置本身),所以它不由本模块负责。
  */
 import {
-  genProviderId, isMaskedApiKey,
+  feishuFolderTokenOf, genProviderId, isMaskedApiKey,
   type ProviderConfig, type Settings, type SettingsStore, type ThinkingLevel,
 } from "./settings.js";
 import { maskApiKey } from "./keyring.js";
-import type { SettingsPublic } from "@shared/types/settings.js";
+import type { FeishuSettings, SettingsPublic } from "@shared/types/settings.js";
 
 /** PUT /api/settings 的请求体形态(所有字段可选,局部更新)。 */
 export interface SettingsPatch {
@@ -33,6 +33,8 @@ export interface SettingsPatch {
   cwd?: string;
   personaName?: string;
   costBudgetUsd?: number;
+  /** 飞书那一节(2026-11-29):也是局部更新 —— 没传的键保留旧值。 */
+  feishu?: Partial<FeishuSettings>;
 }
 
 export type ApplyResult =
@@ -56,6 +58,7 @@ export function toPublicSettings(s: Settings): SettingsPublic {
     cwd: s.cwd,
     personaName: s.personaName,
     costBudgetUsd: s.costBudgetUsd,
+    feishu: s.feishu,
   };
 }
 
@@ -110,6 +113,19 @@ export function applySettingsPatch(store: SettingsStore, body: unknown): ApplyRe
     activeProviderId = nextProviders[0]?.id ?? "";
   }
 
+  // 飞书那一节:没传就是「不动它」;传了就逐键合并(与 providers 同一条纪律 ——
+  // 把没传的键清掉,等于「改一下开关,根文件夹地址没了」)。
+  // (请求体只验过「是个对象」,所以这一节本身还得再防一手 null / 非对象。)
+  const pf = body.feishu !== null && typeof body.feishu === "object" ? body.feishu : undefined;
+  const feishu: FeishuSettings = pf === undefined ? cur.feishu : {
+    requirePublish: pf.requirePublish === undefined ? cur.feishu.requirePublish : pf.requirePublish === true,
+    // 换了文件夹而没给新地址 ⇒ 旧地址作废(留着它,设置页会显示一个指错了的链接)。
+    rootFolderToken: pf.rootFolderToken === undefined ? cur.feishu.rootFolderToken : feishuFolderTokenOf(pf.rootFolderToken),
+    rootFolderUrl: pf.rootFolderUrl !== undefined && typeof pf.rootFolderUrl === "string"
+      ? pf.rootFolderUrl
+      : pf.rootFolderToken === undefined ? cur.feishu.rootFolderUrl : "",
+  };
+
   const next: Settings = {
     ...cur,
     providers: nextProviders,
@@ -117,6 +133,7 @@ export function applySettingsPatch(store: SettingsStore, body: unknown): ApplyRe
     cwd: body.cwd ?? cur.cwd,
     personaName: body.personaName ?? cur.personaName,
     ...(body.costBudgetUsd !== undefined ? { costBudgetUsd: body.costBudgetUsd } : {}),
+    feishu,
   };
 
   store.save(next);

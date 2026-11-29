@@ -44,6 +44,7 @@ import {
 import { cadenceText } from "../runtime/duty.js";
 import {
   deliveryAcceptance, deliveredDeliverables, latestDeliveryVerdict, latestVerdictsByArtifact,
+  listDeliveryVerdicts,
   type DeliveryAcceptance,
 } from "../storage/repo/deliveryVerdicts.js";
 import {
@@ -76,7 +77,12 @@ import type {
   UsageByAgentView, WorkView,
   ProviderFailoverEntryView, ProviderFailoverKind,
   DutyRunView, DutySummary, DutyView,
+  DeliverableDocView, DeliverableRowView, FeishuHealthView, ProjectDeliverablesView,
 } from "@shared/types/platform.js";
+import {
+  getProjectDocFolder, needsFeishuDoc, okDocsOfArtifact, publicationsByArtifact,
+  type DeliverablePublicationRow,
+} from "../storage/repo/deliverablePublications.js";
 
 // ── 小工具 ──────────────────────────────────────────────────────
 
@@ -198,6 +204,106 @@ export function toArtifactView(
     // 甲方收货(029)。**只有交付物才有这一项** —— 非交付物给它一个空对象,
     // 读面会把「有一份在等验收」读出来(空对象 ≠ 没有)。
     acceptance: row.kind === "deliverable" ? acceptanceOfArtifact(db, row) : null,
+    // 飞书文档(041):给第一份已放到飞书的;没放到 / 不是文档 ⇒ null(不是空对象)。
+    doc: row.kind === "deliverable" ? firstDocOf(db, row.id) : null,
+  };
+}
+
+/** 这份交付物第一份已放到飞书的文档(没有就是 null)。 */
+function firstDocOf(db: Database.Database, artifactId: string): DeliverableDocView | null {
+  const p = okDocsOfArtifact(db, artifactId)[0];
+  return p === undefined ? null : toDocView(p);
+}
+
+/** 一条发布记录 → 读面的一条文档(`status='incomplete'` 的不走这里,见契约注释)。 */
+function toDocView(p: DeliverablePublicationRow): DeliverableDocView {
+  return {
+    host: p.host,
+    docToken: p.docToken,
+    url: p.url,
+    publishedAt: p.publishedAt,
+    source: p.source,
+    sourcePath: p.sourcePath,
+  };
+}
+
+/**
+ * 一个项目的**全部交付物**(交付物页的整份数据,041,2026-11-29)。
+ *
+ * 三条纪律:
+ *   · **计数由这里算**,读面不许自己数 —— 会与左栏徽标、项目页的计数漂开;
+ *   · **「待你验收」与收口门同源**(`deliveryAcceptance`;终态项目不算,与
+ *     `actionableAcceptance` 同一条处置);
+ *   · **`status='incomplete'` 的发布不算文档**:飞书那边建出了但读回核对没过的,
+ *     列出来会让甲方点开一份缺了尾巴的文档还以为那就是交付物。
+ *
+ * 排序:最要紧的排前面 —— 等你验收 → 已接受 → 要改 → 定稿待交付 → 旧版本;同档新的在前。
+ */
+export function toProjectDeliverables(
+  db: Database.Database,
+  row: ProjectRow,
+  feishu: { readonly requirePublish: boolean; readonly health: FeishuHealthView },
+): ProjectDeliverablesView {
+  const name = agentNameCache(db);
+  const projectId = row.id;
+  const deliverables = listArtifacts(db, projectId, { kind: "deliverable", limit: 500 });
+  const byArtifact = publicationsByArtifact(db, projectId);
+  const acceptance = deliveryAcceptance(db, projectId);
+  const delivered = new Map(
+    deliveredDeliverables(db, projectId).map((d) => [d.artifactId, d]),
+  );
+  const titles = new Map(deliverables.map((a) => [a.id, a.title]));
+  const verdictsByArtifact = new Map<string, RecentDeliveryVerdictView[]>();
+  for (const v of listDeliveryVerdicts(db, projectId)) {
+    // 交付物已经不在了 ⇒ 不编一个标题(与 `recentDeliveryVerdictsOf` 同一条纪律)。
+    const title = titles.get(v.artifactId);
+    if (title === undefined) continue;
+    const list = verdictsByArtifact.get(v.artifactId);
+    const view: RecentDeliveryVerdictView = {
+      artifactId: v.artifactId, title, verdict: v.verdict, note: v.note, at: v.createdAt,
+    };
+    if (list === undefined) verdictsByArtifact.set(v.artifactId, [view]);
+    else list.push(view);
+  }
+  const workTitles = new Map(listWorks(db, projectId).map((w) => [w.id, w.title]));
+  const rank = (a: ArtifactRow): number => {
+    if (acceptance.pending.includes(a.id)) return 0;
+    if (a.status !== "accepted") return 4;
+    if (acceptance.accepted.includes(a.id)) return 1;
+    if (acceptance.rejected.includes(a.id)) return 2;
+    return 3;
+  };
+  const sorted = [...deliverables].sort((x, y) => rank(x) - rank(y) || y.createdAt - x.createdAt);
+  const items: DeliverableRowView[] = sorted.map((a) => {
+    const docs = (byArtifact.get(a.id) ?? []).filter((p) => p.status === "ok").map(toDocView);
+    const d = delivered.get(a.id);
+    return {
+      artifact: toArtifactView(db, a, name),
+      docs,
+      docRequired: feishu.requirePublish && needsFeishuDoc(a),
+      delivery: d === undefined ? null : { sessionId: d.sessionId, deliveredAt: d.deliveredAt },
+      verdicts: verdictsByArtifact.get(a.id) ?? [],
+      workTitle: a.workId !== null ? workTitles.get(a.workId) ?? null : null,
+    };
+  });
+  const isCurrent = (i: DeliverableRowView): boolean => i.artifact.status === "accepted";
+  const folder = getProjectDocFolder(db, projectId);
+  return {
+    projectId,
+    projectName: row.name,
+    projectStatus: row.status,
+    publishRequired: feishu.requirePublish,
+    feishu: feishu.health,
+    items,
+    counts: {
+      total: items.length,
+      awaitingAcceptance: actionableAcceptance(row, acceptance).length,
+      accepted: items.filter((i) => isCurrent(i) && i.artifact.acceptance?.verdict === "accept").length,
+      rejected: items.filter((i) => isCurrent(i) && i.artifact.acceptance?.verdict === "reject").length,
+      notDelivered: items.filter((i) => isCurrent(i) && i.delivery === null).length,
+      unpublished: items.filter((i) => isCurrent(i) && i.docRequired && i.docs.length === 0).length,
+    },
+    folder: folder === null ? null : { url: folder.url },
   };
 }
 
@@ -917,6 +1023,8 @@ function awaitingAcceptanceOf(
       title: a.title,
       deliveredAt: deliveredAt.get(id) ?? a.updatedAt,
       deliverableType: a.deliverableType,
+      // 041:验收那一行不用再发请求就能给出「在飞书打开」。
+      docUrl: firstDocOf(db, a.id)?.url ?? null,
     });
   }
   return out;

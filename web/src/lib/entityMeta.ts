@@ -75,10 +75,13 @@ export interface MetaItem {
   links?: readonly MetaLink[];
 }
 
-export interface MetaLink {
-  label: string;
-  to: AppLocation;
-}
+/**
+ * 这一格指向哪:要么是应用里的一个地址(实体),要么是**外部**的一个地址
+ * (041:交付物在飞书的那份文档 —— 新标签打开,不内嵌)。
+ */
+export type MetaLink =
+  | { readonly label: string; readonly to: AppLocation }
+  | { readonly label: string; readonly href: string };
 
 // ── 邻居的地址 ────────────────────────────────────────────────────
 
@@ -249,6 +252,10 @@ export function artifactMeta(a: ArtifactView, opts: ArtifactMetaOptions = {}): M
         },
   );
   items.push({ label: "创建", value: fmtTime(a.createdAt), title: "契约 ArtifactView.createdAt" });
+  // 041:放到飞书的交付物带一份外部地址 —— 抽屉里点得开,不用回交付物页去找。
+  if (a.kind === "deliverable" && a.doc != null) {
+    items.push({ label: "飞书文档", links: [{ label: "在飞书打开", href: a.doc.url }] });
+  }
   return items;
 }
 

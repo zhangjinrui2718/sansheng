@@ -892,6 +892,23 @@
     background: var(--ui-nav-item-active);
     color: var(--ui-nav-item-active-color);
   }
+  /* 导航徽标(2026-11-29,041):「交付物」那一项上非零的「待你验收」数。 */
+  .ss-nav-badge {
+    flex: none;
+    margin-left: auto;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--brand);
+    color: #fff;
+    font-size: 11px;
+    line-height: 18px;
+    text-align: center;
+  }
+  .ss-sidebar[data-collapsed="true"] .ss-nav-badge {
+    display: none;
+  }
   .ss-sidebar[data-collapsed="true"] .ss-nav-label {
     display: none;
   }
@@ -1110,6 +1127,61 @@
     border-top: 1px dashed var(--surface-border);
     border-radius: 0 0 var(--radius-m) var(--radius-m);
     background: var(--surface-raised);
+  }
+}
+
+/* 交付物页(2026-11-29,041):每份交付物一张卡 —— 状态 · 标题 · 飞书地址 · 验收 · 裁决历史 */
+@layer components {
+  .ss-deliverable {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border: 1px solid var(--surface-border);
+    border-radius: var(--radius-m);
+    background: var(--surface-raised);
+  }
+  .ss-deliverable[data-superseded="true"] {
+    opacity: 0.6;
+  }
+  /* 等你验收的那一张描一圈品牌色:一屏里先看见该动手的那几张。 */
+  .ss-deliverable[data-state="awaiting"] {
+    border-color: var(--brand-soft);
+  }
+  .ss-deliverable-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .ss-deliverable-state {
+    flex: none;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .ss-deliverable-title {
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .ss-deliverable-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .ss-deliverable-doc {
+    font-weight: 500;
+  }
+  .ss-deliverable-verdicts {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding-left: 18px;
+    font-size: 12px;
+    color: var(--text-2);
   }
 }
 

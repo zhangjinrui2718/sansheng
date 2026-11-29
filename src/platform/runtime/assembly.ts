@@ -26,6 +26,7 @@ import type { Capability, ToolName } from "../harness/capability.js";
 import type { MemoryPort } from "../memory/port.js";
 import type { ClientChannel } from "../client/port.js";
 import type { CodeServicePort } from "../codeservice/port.js";
+import type { FeishuDocsPort } from "../feishu/port.js";
 import type { WorkspacePort } from "../workspace/port.js";
 import type { ToolRunContext } from "../tools/types.js";
 
@@ -106,6 +107,13 @@ export interface RuntimeDeps {
    * 让排空器重新查库。缺省时没有门铃 —— 定时器兜底,功能不受影响,只是慢一点。
    */
   readonly onStateChange?: () => void;
+  /**
+   * **飞书文档端口**(041,2026-11-29):`deliverable_publish` 与「没放到飞书不交付」
+   * 那条判据背后的那一面。缺省 = **没有接线**:那时 `deliverable_publish` 拒绝并如实
+   * 报装配错误,排空器的发布规则与交付条件也**不生效**(旧行为)。生产由 CLI 启动
+   * 路径注入真实现(`runPlatformServe`),宿主级测试注入假的进程层。
+   */
+  readonly feishuDocs?: FeishuDocsPort;
 }
 
 export type AssemblyFailure =
@@ -209,6 +217,7 @@ export function buildToolContext(
     ...(deps.workspaceRoot !== undefined ? { workspaceRoot: deps.workspaceRoot } : {}),
     ...(deps.onStateChange !== undefined ? { nudge: deps.onStateChange } : {}),
     ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
+    ...(deps.feishuDocs !== undefined ? { feishuDocs: deps.feishuDocs } : {}),
   } satisfies Omit<ToolRunContext, "project">;
 
   if (projectId === null) {

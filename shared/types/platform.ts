@@ -239,6 +239,97 @@ export interface AwaitingAcceptanceView {
   readonly deliveredAt: number;
   /** 交付物类型。`null` = 026 之前的存量交付物(读面必须先看 kind) */
   readonly deliverableType: DeliverableType | null;
+  /**
+   * 这份交付物在飞书的那份文档(041,2026-11-29)—— 验收那一行不用再发请求就能给出
+   * 「在飞书打开」。**可选**:没放到飞书的、041 之前的读面都是「没有这一项」。
+   */
+  readonly docUrl?: string | null;
+}
+
+/**
+ * 一个项目的**全部交付物**,一次端出来(041,2026-11-29;`GET /api/projects/:id/deliverables`)。
+ *
+ * ── 它治的是什么病 ─────────────────────────────────────────────
+ *
+ * 真机(2026-11-29):9 份交付物在等甲方验收,每一份是一条独立对话线里的验收行,
+ * 散在对话页里 —— 用户原话「让我验收的东西,我都找不到在哪里」。
+ * 这份读面是「交付物」那一页的全部数据:一份不多、一份不少,计数由服务端算。
+ */
+export interface ProjectDeliverablesView {
+  readonly projectId: string;
+  readonly projectName: string;
+  readonly projectStatus: ProjectStatus;
+  /** 设置里「文档交付物必须先放到飞书」开着没有。 */
+  readonly publishRequired: boolean;
+  /** 飞书此刻通不通(进程级瞬时状态;读不到就是 `unavailable`,不编)。 */
+  readonly feishu: FeishuHealthView;
+  readonly items: DeliverableRowView[];
+  /** **服务端算的计数** —— 读面不许自己数(会与左栏徽标漂开)。 */
+  readonly counts: {
+    readonly total: number;
+    /** 已交付、甲方还没表态(与 `ProjectSummary.counts.pendingAcceptance` 同一个判据) */
+    readonly awaitingAcceptance: number;
+    readonly accepted: number;
+    readonly rejected: number;
+    /** 已定稿、还没交付给甲方 */
+    readonly notDelivered: number;
+    /** 按设置必须先放到飞书、而还没放成功的 */
+    readonly unpublished: number;
+  };
+  /** 这个项目在飞书的文件夹(还没建过就是 null)。 */
+  readonly folder: { readonly url: string | null } | null;
+}
+
+/** 交付物页的一行:工件本身 + 它的飞书文档 + 交付与裁决的进展。 */
+export interface DeliverableRowView {
+  readonly artifact: ArtifactView;
+  /** 已放到飞书的那些文档(发布先后升序;空数组 = 还没放到飞书)。 */
+  readonly docs: readonly DeliverableDocView[];
+  /** 这一份按设置是不是「必须先放到飞书」(文档类型 + 开关开着)。 */
+  readonly docRequired: boolean;
+  /** 交付线(平台把货交出去时开的那条对话);还没交付就是 null。 */
+  readonly delivery: { readonly sessionId: string; readonly deliveredAt: number } | null;
+  /** 甲方的全部裁决,时间升序(拒收的理由就在这里;改判历史一条不丢)。 */
+  readonly verdicts: readonly RecentDeliveryVerdictView[];
+  /** 挂在哪条工作项上(标题;没有产出边就是 null)。 */
+  readonly workTitle: string | null;
+}
+
+/**
+ * 一份交付物对应的一份飞书文档(041)。
+ *
+ * ⚠️ `status='incomplete'` 的那些**不在这里**:飞书那边建出了文档但读回核对没过,
+ * 它不算「已放到飞书」—— 列出来会让甲方点开一份缺了尾巴的文档还以为那就是交付物。
+ */
+export interface DeliverableDocView {
+  readonly host: "feishu";
+  readonly docToken: string;
+  readonly url: string;
+  readonly publishedAt: number;
+  /** `body` = 发的是交付物自己的正文;`file` = 项目仓里的一份成稿(`sourcePath`)。 */
+  readonly source: "body" | "file";
+  readonly sourcePath: string | null;
+}
+
+/** 飞书此刻通不通(进程级内存状态,重启即清)。`unknown` 是「还没探过」,不是通也不是不通。 */
+export interface FeishuHealthView {
+  readonly state: "unknown" | "ready" | "unavailable";
+  readonly checkedAt: number | null;
+  readonly problem: string | null;
+  /** 不通时:到什么时候自动再探。 */
+  readonly retryAt: number | null;
+  readonly userName: string | null;
+}
+
+/** 设置页「飞书」那一节的数据(`GET /api/feishu/status`)。读不到就如实是读不到。 */
+export interface FeishuStatusView {
+  /** 这台机器上有没有 lark-cli。 */
+  readonly runtime: "available" | "unavailable";
+  readonly cliPath: string | null;
+  readonly health: FeishuHealthView;
+  readonly requirePublish: boolean;
+  readonly rootFolderToken: string;
+  readonly rootFolderUrl: string;
 }
 
 export interface ProjectDetail extends ProjectSummary {
@@ -395,6 +486,12 @@ export interface ArtifactView {
    * (`status='accepted'` 从前的语义就是这个)。
    */
   acceptance: ArtifactAcceptanceView | null;
+  /**
+   * 这份交付物在飞书的**第一份**文档(041,2026-11-29);没放到飞书 / 不是文档交付物
+   * 为 `null`。完整的清单在 `GET /api/projects/:id/deliverables`(一份交付物可以
+   * 对应多份文档)。**可选字段**:041 之前的读面与夹具没有它,前端按 `null` 读。
+   */
+  readonly doc?: DeliverableDocView | null;
 }
 
 /**
@@ -1758,6 +1855,12 @@ export type TriggerTodoKind =
   | "execute_work"
   | "review_work"
   | "integrate"
+  /**
+   * **有已定稿的文档交付物还没放到飞书 —— 项目经理去发**(041,2026-11-29 +
+   * `publish_deliverables` 规则)。整合与交付之间多出的一环;正文是工作记录,
+   * 不进甲方通道(它不在下面那个集合里)。
+   */
+  | "publish_docs"
   | "handover"
   | "report_downstream"
   /** 甲方答复了业务经理的提问、而他还没处置(020 + `resume_client` 规则) */

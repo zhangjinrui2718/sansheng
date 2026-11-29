@@ -31,6 +31,9 @@ import { resolveAllToolSets, strayToolSetFiles, toolSetForDataDir } from "../har
 import { mcpForDataDir, resolveAllGrants, strayMcpFiles } from "../mcp/grants.js";
 import { resolveMcpCatalog, mcpDir } from "../mcp/config.js";
 import { keyringSecretStore } from "../mcp/secrets.js";
+import { createFeishuDocs } from "../feishu/docs.js";
+import type { FeishuDocsPort } from "../feishu/port.js";
+import type { LarkRunner } from "../feishu/larkCli.js";
 import { log } from "../../shared/log.js";
 import type { PlatformModel } from "./agentRuntime/pi/session.js";
 import type { RuntimeDeps } from "./assembly.js";
@@ -65,6 +68,16 @@ export interface BootOptions {
    * 所以这里给的是「换一个实现」的口子,不是「可以不接」—— 缺省值就是真实现。
    */
   readonly workspace?: WorkspacePort;
+  /**
+   * **飞书文档的进程层**(041,测试缝)。缺省**不接** —— `createPlatformHost` 被
+   * 大量宿主级测试直接调用,它们不该在跑测试时摸到这台机器上真的 `lark-cli`
+   * (更不该在装了 CLI 的机器上与没装的机器上表现不同)。真实现只在 CLI 启动路径
+   * 上装配(`host/serve.ts` 的 `runPlatformServe`),测试要这一环就注入一个假的。
+   */
+  readonly feishuRunner?: LarkRunner;
+  /** 探通之后结论管多久 / 不通之后怎么退避(测试把它们调到几十毫秒观察恢复)。 */
+  readonly feishuProbeTtlMs?: number;
+  readonly feishuBackoffMs?: readonly number[];
 }
 
 export interface BootedPlatform {
@@ -206,6 +219,25 @@ export function bootPlatform(opts: BootOptions): BootedPlatform {
     );
   }
 
+  // 飞书文档端口(041)。只有显式给了进程层才接(理由见 `BootOptions.feishuRunner`)。
+  // 设置的读写都走 `settingsStore`:开关与根文件夹改了立刻生效,不用重启。
+  const feishuDocs: FeishuDocsPort | undefined = opts.feishuRunner === undefined ? undefined : createFeishuDocs({
+    runner: opts.feishuRunner,
+    settings: {
+      read: () => settingsStore.load().feishu,
+      saveRoot: (folderToken, url) => {
+        const cur = settingsStore.load();
+        settingsStore.save({
+          ...cur,
+          feishu: { ...cur.feishu, rootFolderToken: folderToken, rootFolderUrl: url ?? "" },
+        });
+      },
+    },
+    ...(opts.now !== undefined ? { now: opts.now } : {}),
+    ...(opts.feishuProbeTtlMs !== undefined ? { probeTtlMs: opts.feishuProbeTtlMs } : {}),
+    ...(opts.feishuBackoffMs !== undefined ? { backoffMs: opts.feishuBackoffMs } : {}),
+  });
+
   const deps: RuntimeDeps = {
     db,
     ...(memory !== undefined ? { memory } : {}),
@@ -226,6 +258,7 @@ export function bootPlatform(opts: BootOptions): BootedPlatform {
     // 两者**成对**:端口提供能力,根提供「相对哪个根」(见 `RuntimeDeps` 的注释)。
     workspace: opts.workspace ?? createGitWorkspace(),
     workspaceRoot: opts.workspaceRoot ?? settings.cwd,
+    ...(feishuDocs !== undefined ? { feishuDocs } : {}),
   };
 
   return {

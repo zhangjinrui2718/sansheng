@@ -94,7 +94,13 @@ const BASELINE: Record<string, number> = {
     // 2026-11-21(批次3):行内验收(待你验收⇒工件上直接展开)+ 已被替代降淡。
     // 2026-11-22(在跑标记):134 → 194(+60:「在跑」二字 + 两条悬停判据 ——
     // 呼吸点/灰点本体不带字,文字全部在 title,与工作项页 DAG 同一套措辞)。
-  "features/artifacts/ArtifactFlow.tsx": 194,
+    // 2026-11-29(交付物放到飞书,041):194 → 178(裁决态的五句话搬进 entities/deliverables.ts
+    // —— 交付物页与这里是同一份判据,同一个状态不许有两种说法)。
+  "features/artifacts/ArtifactFlow.tsx": 178,
+  // 2026-11-29(交付物放到飞书,041):「交付物」页 —— 一个项目的全部交付物在一处(用户原话
+  // 「让我验收的东西,我都找不到在哪里」)。页头两个数、视图切换两个标签、每张卡的
+  // 状态/飞书地址/查看正文/验收/裁决历史、三种空态与「飞书此刻连不上」一行。没有悬停。
+  "features/deliverables/DeliverableBoard.tsx": 204,
   "features/chat/StreamFacts.tsx": 24,
   "features/chat/ThinkingBlock.tsx": 25,
   "features/chat/ToolCallCard.tsx": 0,
@@ -107,7 +113,9 @@ const BASELINE: Record<string, number> = {
   // 2026-11-20(v5 Wave B):484 → 468 —— 一级条目拼接行被交付时点文件树取代
   // (树 + 选中预览;新增文案砍掉了悬停与尾巴短语后净降)。
     // 2026-11-21(批次3):验收面板抽成共享件(行动区+工件序列两处消费)。
-  "components/deliverable/AcceptancePanel.tsx": 8,
+    // 2026-11-29(交付物放到飞书,041):8 → 13(+5:验收前先给一个「在飞书打开」——
+    // 甲方在手机上点开的就是它,验收该先看的是它而不是沙箱里的正文)。
+  "components/deliverable/AcceptancePanel.tsx": 13,
   "components/deliverable/CodeService.tsx": 468,
   // 2026-11-20(v5 Wave B):从 routes/Works.tsx 搬出(流内展开共用一份),
   // 裸 <pre> 换 markdown;三态判据逐字继承。
@@ -160,12 +168,18 @@ const BASELINE: Record<string, number> = {
   "components/settings/DutySection.tsx": 143,
   // 同一批:屏上那几句话的**判据**(下次几点开工 / 上一轮怎么样 / 表单哪里没填)。
   "components/settings/dutyStatus.ts": 105,
+  // 2026-11-29(交付物放到飞书,041):设置页「飞书」那一节 —— 开关一句话 + 两句说明 +
+  // 根文件夹输入框与按钮 + 状态那一行的四种说法(已连接 / 连不上 / 没装 / 还没核对)。
+  // 没有悬停(说明在词汇表 settings.feishu)。
+  "components/settings/FeishuSection.tsx": 163,
   // 2026-11-17(S-A):「本项目」块删除 —— AgentPanel.tsx(52)整个移除。
   // 2026-11-20(v5):ChatRightRail.tsx(0)也退役了 —— 工作台恒两栏。
   "components/shell/EntityInspector.tsx": 8,
   // 2026-11-27(职责,039):210 → 212(+2,职责的工作间项目带一个「职责」标记 ——
   // 不然它在左栏里和一个普通项目长得一样)。
-  "components/shell/HistoryRail.tsx": 212,
+  // 2026-11-29(交付物放到飞书,041):212 → 215(+3:项目行上的「待验收」徽标 ——
+  // 它此前只影响分组、不出徽标,左栏看不出哪个项目有货等着验收)。
+  "components/shell/HistoryRail.tsx": 215,
   // 2026-11-17(F1):37 → 56(+19,Σ 的口径悬停 —— 「本次连接以来;权威值在项目页成本段」,
   // 防止把会话内合计读成全历史)。
   // 2026-11-21(V2):导航挪进左栏,TopBar 只剩状态条 —— 55 → 54(设置/关于
@@ -176,7 +190,9 @@ const BASELINE: Record<string, number> = {
   // 2026-11-22(移动端适配):滑出式左栏的 aria/title(打开/收起导航)。
   "app/AppShell.tsx": 30,
   // 2026-11-21(工件一等公民):导航 5→4 项(工作项/成员退到工件内部)。
-  "app/Sidebar.tsx": 11,
+  // 2026-11-29(交付物放到飞书,041):导航 4→5 项(交付物回到一级:用户要一个
+  // 「专门的页面」看交付物并验收)—— 11 → 14(+3,标签「交付物」;徽标里只有数字)。
+  "app/Sidebar.tsx": 14,
   "components/ui/DataState.tsx": 14,
   "components/ui/Help.tsx": 12,
   "components/ui/MetadataStrip.tsx": 0,
@@ -184,7 +200,9 @@ const BASELINE: Record<string, number> = {
   "lib/api.ts": 0,
   "lib/appSocket.ts": 0,
   "lib/artifactGraph.ts": 274,
-  "lib/dashboard.ts": 357,
+  // 2026-11-29(交付物放到飞书,041):357 → 355(「等甲方验收」那一档的动作话改短:
+  // 验收住在「交付物」页,不再是「对话页右栏」)。
+  "lib/dashboard.ts": 355,
   // 2026-11-17(D2):82 → 169(+87,「项目此刻」的片段文案生成器 projectNowOf ——
   // 「X 在跑「环节」(N 分钟)/ 在等你 N / 阻塞 N / 还有 N 个角色在跑 / 运行态读不到」;
   // 判据与屏上措辞同层(与 orgState/liveHeadline 同一条先例),词表拆出去会变成两处)。
@@ -194,12 +212,17 @@ const BASELINE: Record<string, number> = {
   "lib/deliverable.ts": 2,
     // 2026-11-17(D7):143 → 156(+13,环节面板的「质检 · 待质检」一格 ——
   // 只在 review_state = pending 时出现,none/done 是常态不上屏)。
-  "lib/entityMeta.ts": 156,
+  // 2026-11-29(交付物放到飞书,041):156 → 165(+9:抽屉身份条多一格「飞书文档 · 在飞书打开」——
+  // 放到飞书的交付物在抽屉里点得开,不用回交付物页去找)。
+  "lib/entityMeta.ts": 165,
   "lib/knowledgeState.ts": 210,
   "shared/lib/markdown.ts": 0,
   "lib/orgState.ts": 345,
   "lib/platformNotices.ts": 22,
   "entities/questionScope.ts": 0,
+  // 2026-11-29(交付物放到飞书,041):交付物五步的名字与两句说明(「还没放到飞书」两种)——
+  // 交付物页与工件序列行共用的那一份判据。
+  "entities/deliverables.ts": 34,
   "lib/relations.ts": 107,
   "app/router.ts": 0,
   "shared/lib/scroll.ts": 0,
@@ -216,7 +239,8 @@ const BASELINE: Record<string, number> = {
   // 活动判据(欠什么/为什么在跑/年龄)—— MemberCard 与 MemberPane 共用。
   // 2026-11-27(职责,039):190 → 204(+14,新待办名「职责到点:开工列功课 / 收工写自省」
   // —— 成员页是内部视图,待办名必须逐条有中文读法,否则显示英文)。
-  "components/members/activity.ts": 204,
+  // 2026-11-29(交付物放到飞书,041):204 → 214(+10,新待办名「把文档交付物放到飞书」)。
+  "components/members/activity.ts": 214,
   // 「此刻状态」三态行(读不到 ≠ 空闲;没拿到 ≠ 读不到)—— 板与面板共用一份。
   "components/members/TurnStatus.tsx": 53,
   // 全员并发板的卡面(谁在跑/手上活/欠什么/实时行;悬停只有角标口径)。
@@ -232,6 +256,9 @@ const BASELINE: Record<string, number> = {
   // 2026-11-20(v5 Wave B):1262 → 1209 —— 文本正文搬到 ArtifactTextBody
   // (markdown 化,流内展开共用)。
   "routes/Works.tsx": 1235,
+  // 2026-11-29(交付物放到飞书,041):「交付物」页的路由壳 —— 只读地址、不排版(屏上的字
+  // 都在 features/deliverables/DeliverableBoard.tsx)。
+  "routes/Deliverables.tsx": 0,
   "stores/chat.ts": 111,
   "stores/settings.ts": 0,
 };
@@ -239,7 +266,7 @@ const BASELINE: Record<string, number> = {
 const TOTAL_BASELINE = Object.values(BASELINE).reduce((a, b) => a + b, 0);
 
 describe("可见文字预算:屏上的中文只许减不许增", () => {
-  it("① 每个文件 ≤ 基线,总量 ≤ 10218", () => {
+  it("① 每个文件 ≤ 基线,总量 ≤ 10631", () => {
     const over: string[] = [];
     let total = 0;
     for (const abs of walk(WEB_SRC)) {
@@ -280,7 +307,12 @@ describe("可见文字预算:屏上的中文只许减不许增", () => {
     // 左栏「职责」标记 2)。这是新功能的全部界面文字,不是放水:那一段没有悬停、没有解释段。
     // 2026-11-28(自己的仓库与经验库,040):10,017 → 10,218(+201:OwnKitSection +193 ——
     // 折叠块的全部界面文字;RoleHarness 的折叠块标题 +8,仍在它自己的基线内)。没有悬停。
-    expect(total).toBeLessThanOrEqual(10218);
+    // 2026-11-29(交付物放到飞书,041):10,218 → 10,631(+413:新的「交付物」页 204 + 设置页
+    // 「飞书」一节 163 + 共用判据里的五步名字 34 + 路由壳 0;另有七处小幅 +12:左栏
+    // 「交付物」标签与「待验收」徽标、验收行的「在飞书打开」、抽屉的「飞书文档」一格、
+    // 成员页的新待办名;ArtifactFlow −16 与 dashboard −2 是同一件事的减法)。这是新功能的
+    // 全部界面文字,不是放水:没有悬停,每一句都对着一个用户要看的数或要做的动作。
+    expect(total).toBeLessThanOrEqual(10631);
   });
 
   it("② 基线表覆盖所有文件(不许有文件悄悄逃出仪器)", () => {

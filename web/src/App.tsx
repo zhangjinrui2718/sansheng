@@ -24,6 +24,7 @@ import { Sidebar } from "./app/Sidebar";
 import { TopBar } from "./components/shell/TopBar";
 import { ChatSurface } from "./features/chat/ChatSurface";
 import { ArtifactFlowPage } from "./features/artifacts/ArtifactFlow";
+import { DeliverablesPage } from "./routes/Deliverables";
 import { SettingsPanel } from "./components/settings/SettingsPanel";
 import { ProjectDetailPage } from "./routes/ProjectDetail";
 import { WorksPage } from "./routes/Works";
@@ -143,6 +144,8 @@ export function App() {
         page(<ProjectDetailPage />)
       ) : route === "artifacts" ? (
         page(<ArtifactFlowPage />)
+      ) : route === "deliverables" ? (
+        page(<DeliverablesPage />)
       ) : route === "works" ? (
         page(<WorksPage />)
       ) : route === "members" ? (

@@ -1253,6 +1253,11 @@ export type Capability =
   | "own.write"       // 往自己仓库里写文件(项目仓的 code.write 一点没放开)
   | "experience.read" // 查自己的经验库(按角色隔离)
   | "experience.write"// 记自己的经验库
+  // 交付物放到飞书(041,2026-11-29):用户裁决「交付物一定是要飞书文档……我想项目经理
+  // 来操作」。只给项目经理 —— 它没有 `code.*`(跑不了 lark-cli),由平台替它发、
+  // 读回核对之后记账;发的只能是一条已定稿的文档交付物,不是任意文件(见本文件
+  // 「交付物放到飞书」一节)。
+  | "deliverable.publish" // deliverable_publish:导入飞书 + 读回核对 + 记账
 ```
 
 > **2026-10-03 补录**:上表在首版里漏了 8 条,全部属于同一类缺陷 —— **有动词却无法发现动词的输入**。最严重的两条是 `collab.meeting.respond` / `collab.meeting.conclude`:§5.4 描述了完整的会议流程并引用了这两个动词,但联合里没有定义,意味着**会议一旦发起就永远无法表态、无法收尾**。另外 `collab.read` 是修这一批时发现的同类问题:`collab.answer` 要 `askId`,但没有任何能力能**发现**待答的提问。
@@ -1307,8 +1312,9 @@ export type Capability =
 | `experience.read` | `experience_search`, `experience_read` | `experience_search`: query, limit?, kind? · `experience_read`: noteId | 自己的经验库里最相关的片段(标题 + 出处 + 摘录 + noteId)/ 一条全文 |
 | `experience.write` | `experience_save`, `experience_retire` | `experience_save`: kind(lesson\|research), title, content, source?, noteId?, sourceProjectId? · `experience_retire`: noteId, reason | 新建或改写一条(research 必带 source;在用上限 500 条)/ 把一条标成退休(不再被检索到,读得到、改得活) |
 | `duty.run` | `duty_run_open`, `duty_run_close` | `duty_run_open`: steps[]（title, criterion, 1–3 步）· `duty_run_close`: done, notDone, nextChange, gaps, learned, cause?, steps[]（done, note?） | 功课记录:开工写下这一轮的功课、收工写自省(有失败时 `cause` 必填)。只给业务经理(039) |
+| `deliverable.publish` | `deliverable_publish` | artifactId, file?(项目仓里的 Markdown 成稿,相对路径), retryIncomplete? | 飞书文档的地址(平台导入、读回核对过是完整的、记了账);「导入不完整」如实报并给出处置。只给项目经理(041) |
 
-**43 条 capability 展开成 59 个工具。**
+**44 条 capability 展开成 60 个工具。**
 
 > 2026-10-16:35 → 37 条(MCP 的 `mcp.read` / `mcp.grant`)、45 → **48** 个工具
 > (新增 `mcp_list` / `mcp_grant` / `mcp_revoke` 三条 —— **是三条不是两条**,
@@ -1321,6 +1327,8 @@ export type Capability =
 > `experience.write`)、53 → **59** 个工具(`own_read` / `own_write` +
 > `experience_save` / `experience_retire` / `experience_search` / `experience_read`
 > —— 自己的仓库与经验库)。
+> 2026-11-29(041):43 → **44** 条(`deliverable.publish`)、59 → **60** 个工具
+> (`deliverable_publish` —— 把文档交付物放到飞书,只给项目经理)。
 
 ### 3.3 角色解析:工具收角色,存储存 agent
 
@@ -1786,6 +1794,68 @@ export type DeliverableType =
 ⚠️ **没接上核对面时拒绝,不放行**(`tools/blackboard.ts` 的 `verifyCodeService`)。
 缺省放行等于「在这台机器上写一条假交付物是合法的」—— 而那种环境差异不会有人发现,
 正是本项目反复栽的那个坑(7-E:声明必须有读者)。
+
+### 6.4′ 交付物放到飞书(migration 041,2026-11-29)
+
+> **用户的要求**：「交付物一定是要飞书文档,不要单独放在本地了,我在手机上也能看到……
+> 我想项目经理来操作。」
+
+交付物此前只有**本地**一份(`artifacts/<id>.<ext>`,甲方在沙箱 iframe 里看)⇒ 手机上看不到,
+而「等我验收的东西」散在一条条对话线里,左栏没有入口。这一节讲机制,界面在
+`docs/DOMAIN-MODEL.md` §5。
+
+#### ① 为什么是**平台保证**,而不是提示词里的要求
+
+「文档交付物要先放到飞书」如果只写在提示词里,它取决于模型当下想不想做 —— 本项目为
+「靠模型自觉的约定已经被真机证伪过一次」付过代价(第 24 行的四类表态卡事件)。
+所以它落成**库里的行 + 两条规则**:
+
+```
+「已放到飞书」 ⟺ deliverable_publications 里存在 status='ok' 的行
+```
+
+`status='incomplete'`(飞书那边建出了文档、但读回核对没过)**不算** —— 否则一份缺了尾巴的
+文档会被当成成品交出去。
+
+| 环节 | 落点 |
+|---|---|
+| 叫醒项目经理去发 | 规则 `publish_deliverables`:一条待办带上**全部**没发的定稿(不是一个回合一份) |
+| 拦住交付 | 规则 `handover_deliverable` 里的 `awaitsFeishuDoc(...)`;**开交付线那处再判一次**(`handoverAllowed`) |
+| 开关 | 设置页「飞书」那一节(`requirePublish`,缺省**开**) |
+
+⚠️ **两道门读同一个函数** —— 两份定义会漂,而这个项目为「两份定义迟早漂」付过好几次代价。
+⚠️ **代码服务不在这条限制内**:它的主体是仓库坐标,不是文档。
+
+#### ② 端口与真实现(`src/platform/feishu/`)
+
+与 `codeservice/` 同一条思路:**工具是纯函数,依赖显式注入**。
+
+- `port.ts` —— `FeishuDocsPort`(发布 / 建文件夹 / 探健康 / 读设置)+ 失败分类
+  (`infra` 那几类 = 没装 / 没登录 / 连不上 / 限流 / 超时 ⇒ **不烧**「叫醒三次」的额度,
+  与 provider 刹车同一条纪律)。
+- `larkCli.ts` —— **唯一**调 `lark-cli` 的地方:参数用数组不走 shell、显式 `--as user`
+  (文档必须建在**甲方自己**的云空间里)、成功看 `ok === true`、成功在 stdout / 错误在 stderr
+  (**两路不合流**)、退出码即分类(3 = 没登录、4/5 = 网络、2 = 参数、10 = 要人工确认 ——
+  **绝不自动加 `--yes`**)、异步(`lark-cli` 是 `src/platform` 里第一个异步子进程:
+  导入一份 500 KB 的文档真机要 20–40 秒,同步会卡住宿主)。
+- `docs.ts` —— 真实现:准备(拆表)→ 导入 → **读回核对** → 记账;健康探测与退避
+  (探通有有效期;不通则 5 → 15 → 60 分钟退避,到期自动再探 —— 不需要人来重启)。
+- `markdown.ts` —— 两个纯函数:`splitLargeTables`(拆过大的表)与 `docLooksComplete`(结尾指纹)。
+
+#### ③ 真机测出来的三条硬事实(2026-11-29,已实测并清理)
+
+1. **飞书导入对单张表格约有 2000 个单元格的上限**:超了会把那张表**连同后面的全部内容**
+   丢掉,而 `lark-cli` 报 `success`。⇒ 发送前拆成几张续表;**「建出来了」不等于「发好了」**,
+   所以必须读回核对。
+2. **飞书读回来的是带标签的 Markdown** ⇒ 指纹比对时**两侧都要剥标签**(否则标签名里的字母
+   混进正文,指纹永远对不上 —— 这个 bug 是被变异自检当场抓出来的)。
+3. **临时目录必须在字面的 `/tmp` 之下**:macOS 上 `os.tmpdir()` 是 `/var/folders/…`,
+   而 `lark-cli` 的允许根判断是字面的(放在那儿一律被拒 `unsafe file path`)。
+
+#### ④ 工件为什么不能自己改
+
+工件**不可原地改**(`board_write` 永远插一行新的)⇒ 发布是工件写完**之后**才发生的另一件事,
+它自己的账就该是自己的表(`deliverable_publications`,append-only,与 029 的裁决表同形)。
 
 ---
 

@@ -24,6 +24,7 @@ import {
 import { isArtifactKind, ARTIFACT_KINDS, type ArtifactKind } from "../identity/role.js";
 import { latestReviewVerdict } from "../storage/repo/reviewVerdicts.js";
 import { latestDeliveryVerdict } from "../storage/repo/deliveryVerdicts.js";
+import { needsFeishuDoc, okDocsOfArtifact, publicationsByArtifact } from "../storage/repo/deliverablePublications.js";
 import { CODE_SERVICE_REQUIRED_META, type CodeServiceFacts } from "../codeservice/port.js";
 import { getWork } from "../storage/repo/works.js";
 import {
@@ -102,9 +103,18 @@ const boardList: PlatformTool = {
     const summary = Object.entries(counts).map(([k, n]) => `${k}:${n}`).join(" · ");
     // 交付物那条行**额外标出类型** —— 甲方的技术方案与一份代码仓库在 kind 上
 // 完全一样,`board_read` 之前拿不到区分(读 `body` 开头是不是 `<html` 是猜测)。
+//
+// 041:已放到飞书的交付物**额外标出地址** —— 业务经理交付时要把它原样给甲方,
+// 而他了解「有什么交付物」的主要途径就是这一张清单(一次查全,不逐条问)。
+const docUrls = new Map<string, string>();
+for (const [artifactId, pubs] of publicationsByArtifact(ctx.db, pid)) {
+  const first = pubs.find((p) => p.status === "ok");
+  if (first !== undefined) docUrls.set(artifactId, first.url);
+}
 const lines = rows.map((a) =>
       `[${a.status}] ${a.kind} ${a.id} · ${a.title}(作者 ${a.authorAgentId}` +
-      `${a.deliverableType !== null ? ` · 类型:${a.deliverableType}` : ""})`,
+      `${a.deliverableType !== null ? ` · 类型:${a.deliverableType}` : ""}` +
+      `${docUrls.has(a.id) ? ` · 飞书:${docUrls.get(a.id)}` : ""})`,
     );
     return ok(
       `项目 ${pid} 工件共 ${Object.values(counts).reduce((x, y) => x + y, 0)} 条(${summary})\n` +
@@ -152,6 +162,15 @@ const boardRead: PlatformTool = {
         `- kind:${a.kind} · status:${a.status}`,
         ...(a.kind === "deliverable"
           ? [`- 交付物类型:${a.deliverableType ?? "(存量 · 未声明类型,正文按 markdown 读)"}`]
+          : []),
+        // 041:放到飞书的地址(只认 ok 的);该放而没放的也如实说 —— 业务经理据此
+        // 知道「这份还不能交付」,而不是去催一个不存在的地址。
+        ...(a.kind === "deliverable"
+          ? (() => {
+              const docs = okDocsOfArtifact(ctx.db, a.id);
+              if (docs.length > 0) return [`- 飞书文档:${docs.map((d) => d.url).join(" ; ")}`];
+              return needsFeishuDoc(a) ? ["- 飞书文档:(还没放到飞书)"] : [];
+            })()
           : []),
         `- 项目:${a.projectId}`,
         `- 作者:${a.authorAgentId}`,

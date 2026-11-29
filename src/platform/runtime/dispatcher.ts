@@ -102,6 +102,8 @@
  * 但**不值得为每一条单独叫醒一次**。
  */
 import type Database from "better-sqlite3";
+import { readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { collectPendingWork, type PendingWork } from "./pendingWork.js";
 import { getAgent } from "../storage/repo/agents.js";
 import {
@@ -124,6 +126,9 @@ import {
 import {
   listArtifacts, getArtifact, type ArtifactRow,
 } from "../storage/repo/artifacts.js";
+import {
+  listDeliverablePublications, needsFeishuDoc, okPublishedArtifactIds,
+} from "../storage/repo/deliverablePublications.js";
 import {
   bumpAttempt, consumePendingDispatchEvents, listAttempts,
   listPendingDispatchEvents, markAttemptNotified, pruneAttempts, resetAttempt,
@@ -161,6 +166,9 @@ import type { ToolCallRecord } from "./turn.js";
  * 因此是一条断言,而不是一句注释。类型仍然是同一个联合(`TodoKind`),
  * `PRIORITY` 的 `Record<TodoKind, number>` 照样强制穷尽。
  */
+/** 「放到飞书」那条待办的 key(041):一个项目一条,带上全部还没发的定稿。 */
+export const PUBLISH_DOCS_TODO_KEY = "publish_docs";
+
 export const TODO_KINDS = [
   /** 有人提问,我在等答 —— 有人因此停着,最高优先级 */
   "answer_ask",
@@ -250,6 +258,18 @@ export const TODO_KINDS = [
    * 是**限流不是判据**)。
    */
   "integrate",
+  /**
+   * **有已定稿的文档交付物还没放到飞书 —— 项目经理去发**(041,2026-11-29)。
+   *
+   * 用户裁决:「交付物一定是要飞书文档,不要单独放在本地了……我想项目经理来操作」。
+   * 整合与交付之间因此多出一环:项目经理 `deliverable_publish`,平台替它导入、
+   * 读回核对、记账。终止判据是 `deliverable_publications` 里那一行(`status='ok'`)。
+   *
+   * ⚠️ 开关关着(设置页「文档交付物必须先放到飞书」)、或飞书此刻不通时**不产出**
+   * 这条待办 —— 前者是用户要的老行为;后者是为了不在飞书不通的时候每 10 秒把
+   * 项目经理叫起来撞一次墙、把「叫醒三次」的额度烧光(飞书恢复后自动续上)。
+   */
+  "publish_docs",
   /**
    * 存在**已验收**的 `deliverable` 工件,而它还没有交付会话 —— 该业务经理出面了(C3)。
    *
@@ -424,6 +444,9 @@ const PRIORITY: Readonly<Record<TodoKind, number>> = {
   // 那种情况下先让质检把 `review_work` 跑掉,再叫项目经理整合(否则会在
   // 「还有一条 done 没审」时提前整合 —— 而 ② 那一条判据正是禁止这个的)。
   integrate: 10,
+  // 041:放在整合与交付**之间** —— 整合刚写出的定稿先放飞书,业务经理才拿得到地址。
+  // 取 10.5 而不是把后面整排挪一位:别的档位数字有各自的注释与对照,不为插一档全改。
+  publish_docs: 10.5,
   handover: 11,
   report_downstream: 12,
   // 定时唤醒与汇报同档:都是业务经理**自己的节奏**类活,排在执行/审查之后。
@@ -558,6 +581,14 @@ export const NUDGE_CAPABILITIES: readonly Capability[] = [
    * pass、outbox 空,而 `projects.status` 永远是 `active`。
    */
   "project.close",
+  /**
+   * 放到飞书(041,2026-11-29)→ 叫醒一次「这份交付物可以交付了没有」的重新评估。
+   *
+   * 交付规则读的是 `deliverable_publications` 里那一行;发布是**工具写库**,
+   * 不敲这一下就得等 10 秒的兜底 tick —— 不改判据,只是把「刚放到飞书」的交付
+   * 推迟一格。与 `work.review_verdict` 那条同一条理由。
+   */
+  "deliverable.publish",
 ];
 
 // ── 判定:纯查询 ─────────────────────────────────────────────────
@@ -580,6 +611,21 @@ export interface CollectTodosOptions {
    * 缺省 {@link DEFAULT_REPORT_MAX_DELAY_MS}。
    */
   readonly reportMaxDelayMs?: number;
+  /**
+   * **飞书那一环的门**(041,2026-11-29):`required` = 设置里「文档交付物必须先放到
+   * 飞书」开着;`ready` = 飞书此刻探得通。
+   *
+   * ⚠️ **不给默认值是刻意的**:不传 = 这一环没接线(宿主库的直接调用方、绝大多数
+   * 存量测试)⇒ 发布规则不产出、交付规则不加条件 —— 与 041 之前的行为逐字相同。
+   * 生产由 `drainProject` 从宿主那里传真值(见 `DrainProjectDeps.feishu`)。
+   */
+  readonly feishu?: FeishuGate;
+}
+
+/** 见 {@link CollectTodosOptions.feishu}。 */
+export interface FeishuGate {
+  readonly required: boolean;
+  readonly ready: boolean;
 }
 
 /**
@@ -754,6 +800,14 @@ export interface RuleFacts {
    * (而预算是**限流,不是判据**)。
    */
   readonly deliverableWorkIds: ReadonlySet<string>;
+  /**
+   * **已经放到飞书的**交付物 id(041):`deliverable_publications` 里有 `status='ok'`
+   * 的行。与「已交付」那列一样是一条边 —— 发布规则靠它终止,交付规则靠它放行。
+   * 判据只有 `okPublishedArtifactIds` 一份定义(`repo/deliverablePublications.ts`)。
+   */
+  readonly publishedDocIds: ReadonlySet<string>;
+  /** 飞书那一环的门(开关 + 通不通)。`undefined` = 没接线。 */
+  readonly feishu: FeishuGate | undefined;
   // ── `resolve_blocked_work` 要读的两条结构化事实(见下面那条规则)──────
   /**
    * **有人正在等甲方回话** —— 库里唯一一条真正表示「球在甲方那边」的结构化事实。
@@ -1567,6 +1621,43 @@ export const RULES: readonly Rule[] = [
       "等于让流水线静默停在一个「看起来跑过很多次」的地方(§2.11.4 末)。",
   },
   {
+    id: "publish_deliverables",
+    // 与 `handover_deliverable` 同一组触发:资格是「定稿的文档交付物」,终止判据是
+    // 发布记录那一行(工具写库 + 敲门铃);`tick` 是重启后补跑与飞书恢复后续跑的载体。
+    on: ["artifact_inserted", "tick"],
+    if: (q) => {
+      // 三种「不叫人」,各有一个理由:没接线(存量调用方)/ 开关关着(用户要的老行为)/
+      // 飞书此刻不通(叫起来也只会撞墙 —— 退避到期探通之后这条待办自己回来)。
+      if (q.feishu === undefined || !q.feishu.required || !q.feishu.ready) return [];
+      const pm = q.members.find((m) => m.role === "project_manager");
+      if (pm === undefined) return [];
+      // 例行产出的职责项目不交付(与 `handover_deliverable` 同一条口径),也就没有要放的文档。
+      if (q.duty !== null && !q.duty.formal) return [];
+      const waiting = q.acceptedDeliverables.filter(
+        (a) => needsFeishuDoc(a) && !q.publishedDocIds.has(a.id),
+      );
+      if (waiting.length === 0) return [];
+      // ⚠️ **一条待办带上全部没发的**(不是一份一条):真机一次冒出 10 份定稿,
+      // 一份一条就是 10 个回合;一条待办、一个回合里连着发完,便宜得多。
+      // 预算照常按这一个 key 记 —— 发出去几份之后这条待办自然消失。
+      return [{
+        agentId: pm.agentId, role: "project_manager", kind: "publish_docs",
+        key: PUBLISH_DOCS_TODO_KEY, target: null, refs: waiting.map((a) => a.id),
+        targetState: null,
+        label: `把 ${waiting.length} 份文档交付物放到飞书`,
+      }];
+    },
+    then: { kind: "publish_docs", targetRole: "project_manager" },
+    why:
+      "整合与交付之间多出的一环(用户裁决 2026-11-29:「交付物一定是要飞书文档,不要单独" +
+      "放在本地了……我想项目经理来操作」)。项目经理的 ceiling 里没有 `code.*`,跑不了" +
+      "`lark-cli` —— 所以它被叫醒之后调 `deliverable_publish`,由平台替它发、读回核对、" +
+      "记账。终止判据是 `deliverable_publications` 里 `status='ok'` 的那一行:没发出去" +
+      "这条待办就一直在(预算 3 次兜住「叫了三次都发不出去」);飞书不通时**不产出**" +
+      "这条待办 —— 否则每 10 秒把它叫起来撞一次墙,三次就把额度烧光,而那额度是给" +
+      "「组织试过了没进展」用的,不是给「外面在拒绝」用的(与 provider 刹车同一条纪律)。",
+  },
+  {
     id: "handover_deliverable",
     // 只可能因为「新落了一条工件」而变:资格是 `deliverable` + `accepted`,
     // 而 `status` 今天**写完之后基本改不了**(唯一的生产变更点是 client_question 那条;
@@ -1598,6 +1689,12 @@ export const RULES: readonly Rule[] = [
         // 本回合的产出里带 —— 一个回合的产出只有执行角色那条路、只有挂了 014 边的
         // 行、而且只有增量(B3 实测),拿它当触发会让交付这一环**静默不可见**。
         if (q.deliveredArtifactIds.has(a.id)) continue;
+        // ── 041(2026-11-29):没放到飞书的文档交付物不交付 ──────────────
+        //
+        // 用户裁决「交付物一定是要飞书文档」。开关开着时,文档交付物要先有
+        // `status='ok'` 的发布记录才进这条待办;在那之前它由 `publish_deliverables`
+        // 交给项目经理去发。开关关着 / 这一环没接线 ⇒ 这一行为 041 之前的行为。
+        if (awaitsFeishuDoc(a, q.feishu, q.publishedDocIds)) continue;
         out.push({
           agentId: bm.agentId, role: "business_manager", kind: "handover",
           key: `handover:${a.id}`, target: a.id, refs: [a.id], targetState: a.updatedAt,
@@ -2231,6 +2328,9 @@ function collectRuleFacts(
     deliverableWorkIds: new Set(
       deliverables.map((a) => a.workId).filter((id): id is string => id !== null),
     ),
+    // 041:已经放到飞书的交付物(只有 ok 的行算),与飞书那一环的门(没接线 = undefined)。
+    publishedDocIds: okPublishedArtifactIds(db, projectId),
+    feishu: opts.feishu,
     awaitingClient: listArtifacts(db, projectId, {
       kind: "client_question",
       status: "open",
@@ -2446,7 +2546,13 @@ export function collectTodos(opts: CollectTodosOptions): TodoBoard {
  * 它读库(`db`)只为把「下游刚刚发生了什么 / 哪些产出等着审」渲染成现场 ——
  * 那是**查出来的事实**,不是从上一轮传下来的状态。
  */
-export function renderTask(db: Database.Database, todo: DriverTodo): string {
+/** `renderTask` 的可选上下文。目前只有「项目根在哪」—— 发布那一轮的任务正文要扫
+ *  「项目仓里更像成稿的 Markdown」,而项目经理自己没有列文件的工具。 */
+export interface RenderTaskContext {
+  readonly projectRoot?: string;
+}
+
+export function renderTask(db: Database.Database, todo: DriverTodo, ctx: RenderTaskContext = {}): string {
   switch (todo.kind) {
     case "answer_ask":
       return (
@@ -2758,6 +2864,8 @@ export function renderTask(db: Database.Database, todo: DriverTodo): string {
         "**不要自己动手补做子项里的活** —— 你持 `work.update`(该关的关掉、该登记的阻塞登记)," +
         "但执行是执行角色的事。写完之后交付由业务经理接手,不需要你去催。"
       );
+    case "publish_docs":
+      return renderPublishTask(db, todo, ctx);
     case "handover":
       // 这一支只说**事实**与**职责**,不承诺平台行为:建交付会话是 C4 的活
       // (migration 017 + `ensureSession` 的显式通道),而这里的话必须在 C4 之前
@@ -2770,7 +2878,9 @@ export function renderTask(db: Database.Database, todo: DriverTodo): string {
         "1. 先 `board_read` 读它的正文 —— 你要交代的是它的**内容**,不是它的 id\n" +
         "2. 用你自己的话把它交代给甲方:交付了什么、依据是什么、甲方接下来能做什么、\n" +
         "   还剩什么没解决(有就直说,不要粉饰)\n" +
-        "3. 甲方的追问用 `ask_client`(会等他回答)—— 不要自己假设他会怎么答\n\n" +
+        "3. 上面列了「飞书文档」地址的,**把地址原样交给甲方** —— 那是他在手机上、在这台\n" +
+        "   电脑之外唯一能打开它的地方;复述正文不能代替地址\n" +
+        "4. 甲方的追问用 `ask_client`(会等他回答)—— 不要自己假设他会怎么答\n\n" +
         "**不要在这里重新整合或改写它**,也不要替项目经理补做子项里的活。" +
         "你的价值在于**让甲方听懂这份交付**,不在于再写一份。"
       );
@@ -2996,11 +3106,117 @@ function renderAnsweredQuestions(db: Database.Database, todo: DriverTodo): strin
 function renderDeliverable(db: Database.Database, todo: DriverTodo): string {
   const a = todo.target === null ? null : getArtifact(db, todo.target);
   if (a === null) return "";
+  // 041:放到飞书的地址(只认 ok 的那些)—— 业务经理交代时要把它原样给甲方。
+  const docs = listDeliverablePublications(db, a.projectId)
+    .filter((p) => p.artifactId === a.id && p.status === "ok");
   return [
     "## 已验收的交付物(库里查出来的)",
     "",
     `- \`${a.id}\`「${a.title}」(${a.kind} · ${a.status} · 作者 ${a.authorAgentId})` +
       (a.workId !== null ? `\n- 挂在根工作项 \`${a.workId}\` 上` : "\n- 没有挂工作项(产出边为空)"),
+    ...(docs.length > 0
+      ? [`- **飞书文档(交给甲方时把地址原样给他)**:${docs.map((d) => d.url).join(" ; ")}`]
+      : needsFeishuDoc(a)
+        ? ["- ⚠️ 这份文档**没放到飞书**(设置里没开「必须先放到飞书」)—— 甲方只能在三生界面里看正文"]
+        : []),
+  ].join("\n");
+}
+
+/** 「更像成稿」的门槛:比这小的多半是笔记 / 清单,不是要交给甲方的那一份。 */
+const CANDIDATE_DOC_MIN_BYTES = 8 * 1024;
+const CANDIDATE_DOC_MAX = 8;
+const CANDIDATE_DOC_MAX_DEPTH = 3;
+/** 平台自己写的东西与依赖目录 —— 里面的 Markdown 不是成稿。 */
+const CANDIDATE_SKIP_DIRS: ReadonlySet<string> = new Set([
+  ".git", "node_modules", "artifacts", "work",
+]);
+
+/**
+ * 扫项目仓里**更像成稿**的 Markdown 文档:按大小取前几个。
+ *
+ * 为什么由平台扫:项目经理没有 `read` / `ls` / `bash`,自己列不了文件;而真机上
+ * 交付物的正文常常只是一页导读,真正的成稿是仓里单独一份 `.md`(GMSR 攻略:
+ * 正文 25 KB,成稿 516 KB)。摆出来的是**事实**(路径 + 字节数),哪一份才是成稿
+ * 仍由它判断 —— 平台不替它选。
+ */
+export function listCandidateDocs(projectRoot: string): string[] {
+  const found: Array<{ path: string; bytes: number }> = [];
+  const walk = (dir: string, rel: string, depth: number): void => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return; // 读不到这个目录就不扫它(不是「里面没有文档」,只是没扫到)
+    }
+    for (const e of entries) {
+      const relPath = rel === "" ? e.name : `${rel}/${e.name}`;
+      if (e.isDirectory()) {
+        if (depth >= CANDIDATE_DOC_MAX_DEPTH || CANDIDATE_SKIP_DIRS.has(e.name)) continue;
+        walk(join(dir, e.name), relPath, depth + 1);
+        continue;
+      }
+      if (!e.isFile() || !/\.md$/i.test(e.name) || e.name === "README.md") continue;
+      try {
+        const bytes = statSync(join(dir, e.name)).size;
+        if (bytes >= CANDIDATE_DOC_MIN_BYTES) found.push({ path: relPath, bytes });
+      } catch {
+        // 单个文件读不到大小:跳过它,不中断整次扫描
+      }
+    }
+  };
+  walk(projectRoot, "", 0);
+  return found
+    .sort((x, y) => y.bytes - x.bytes)
+    .slice(0, CANDIDATE_DOC_MAX)
+    .map((f) => `- ${f.path}(${f.bytes} 字节)`);
+}
+
+/**
+ * `publish_docs` 那一轮的任务正文(041)。
+ *
+ * ⚠️ **指令写在这里,不只写在提示词里**:已安装的实例读的是数据目录里那一份提示词
+ * (工厂文件改了不会自动同步过去),而任务正文是代码 —— 它保证这一环在每一台机器
+ * 上都以同一套说法到达模型(与 `renderDutyTask` 同一条理由)。
+ */
+function renderPublishTask(db: Database.Database, todo: DriverTodo, ctx: RenderTaskContext): string {
+  const pid = todo.projectId;
+  const published = okPublishedArtifactIds(db, pid);
+  const waiting = listArtifacts(db, pid, { kind: "deliverable", status: "accepted", limit: 500 })
+    .filter((a) => needsFeishuDoc(a) && !published.has(a.id));
+  if (waiting.length === 0) {
+    return "# 现在轮到你了:把文档交付物放到飞书\n\n⚠️ 库里已经没有等着放到飞书的文档交付物 —— 无事可做。";
+  }
+  const candidates = ctx.projectRoot === undefined ? null : listCandidateDocs(ctx.projectRoot);
+  return [
+    "# 现在轮到你了:把这些文档交付物放到飞书",
+    "",
+    "## 还没放到飞书的文档交付物(库里查出来的)",
+    "",
+    ...waiting.map((a) =>
+      `- \`${a.id}\`「${a.title}」(正文 ${a.bodyPath} · ${a.bodyBytes} 字节` +
+      (a.workId !== null ? ` · 挂在工作项 \`${a.workId}\` 上` : "") + ")"),
+    "",
+    "## 项目仓里更像成稿的 Markdown 文档(平台扫的,不是猜的)",
+    ...(candidates === null
+      ? ["- (这一轮没扫项目仓)"]
+      : candidates.length === 0
+        ? ["- 没有比 8 KB 更大的 Markdown 文档 —— 成稿多半就是交付物正文本身"]
+        : candidates),
+    "",
+    "## 怎么做",
+    "1. 对上面**每一份**调 `deliverable_publish({ artifactId })` —— 发的是交付物自己的正文。",
+    "2. 如果某一份的正文只是一页导读 / 交付说明,而真正的成稿是上面「更像成稿」里的某一份," +
+      "就对它**再发一次**并带上 `file`(项目仓里的相对路径):" +
+      "`deliverable_publish({ artifactId, file: \"docs/…/成稿.md\" })`。" +
+      "拿不准就先 `board_read` 看交付物正文里写没写成稿在哪。",
+    "3. 平台会导入飞书、读回核对是否完整、把地址记账;每发成一份,地址会回给你。",
+    "4. **没放到飞书的文档交付物不会被交付给甲方**(平台保证)—— 这一步是必经的,不是可选的。",
+    "5. 工具回「没放到飞书」且原因在飞书那边(没登录 / 断网 / 限流 / 超时):**不要重试**," +
+      "平台已经暂停这一步、恢复后自动续上;用 `blocker_open`(severity: high)登记一条,业务经理会告诉甲方。",
+    "6. 工具回「导入不完整」:照它给的处置办(多半是把成稿拆成几份更小的文件,分别用 `file` 发)," +
+      "再带 `retryIncomplete: true` 重发。",
+    "",
+    "发完这一轮就结束 —— 交付由业务经理接手,你不用催。",
   ].join("\n");
 }
 
@@ -3348,6 +3564,65 @@ export interface DrainDeps {
    * 不是判据:它不改库里任何状态。
    */
   readonly providerBrakeActive?: () => boolean;
+  /**
+   * 飞书那一环(041,2026-11-29):门(开关 + 通不通)与「这一回合里飞书是不是变成了
+   * 不通」。宿主不接 = 没接线 = 发布规则不产出、交付规则不加条件(041 之前的行为)。
+   */
+  readonly feishu?: DrainFeishuHooks;
+  /**
+   * 项目根的**绝对路径** —— 只给发布那一轮的任务正文用(扫「项目仓里可能的成稿」,
+   * 项目经理自己没有列文件的工具)。不传就不扫,正文如实写「没扫」。
+   */
+  readonly projectRoot?: string;
+}
+
+/** 见 {@link DrainProjectDeps.feishu}。 */
+export interface DrainFeishuHooks {
+  /** 此刻的门:`required`(设置开关)+ `ready`(飞书探得通)。**每一轮排空现问**,不缓存。 */
+  gate(): FeishuGate;
+  /**
+   * 刚跑完的这一回合里飞书是不是变成了「不通」(端口在撞上基础设施类失败时
+   * 自己标记的)。为真时发布那一条待办**不烧尝试预算** —— 飞书不通是「外面在拒绝」。
+   */
+  unavailable(): boolean;
+}
+
+/**
+ * 这次交付**许不许**开交付线(041,2026-11-29):规则那一侧判过一次,这里再判一次。
+ *
+ * 「没放到飞书的文档交付物不交付给甲方」是用户要的**平台保证**。待办是上一轮查出来
+ * 的,而发布记录在这中间不会变少(只增);可设置开关会被人关、待办也会在重启之后
+ * 补跑 —— 所以开线之前按**此刻**的门与库再读一遍,不拿上一轮的结论当现在的。
+ * 判据与规则同一个函数({@link awaitsFeishuDoc}),不另写一份。
+ *
+ * ⚠️ **导出是为了给它一条判据**:它是一条纵深防线(规则那侧已经拦过一次),
+ * 没有读者的话它就是「有声明没读者」—— 而本项目为那类病付过好几次代价。
+ */
+export function handoverAllowed(deps: DrainDeps, artifactId: string): boolean {
+  const gate = deps.feishu?.gate();
+  if (gate === undefined || !gate.required) return true;
+  const row = getArtifact(deps.db, artifactId);
+  if (row === null || !needsFeishuDoc(row)) return true;
+  if (okPublishedArtifactIds(deps.db, deps.projectId).has(artifactId)) return true;
+  deps.log(
+    `dispatcher: 交付物 ${artifactId} 还没放到飞书 —— 不开交付线` +
+      (gate.ready ? "(业务经理交付那一轮之后它被撤下了?下一轮排空会重新叫项目经理发布)" : "(飞书此刻不通,恢复后自动续上)"),
+  );
+  return false;
+}
+
+/**
+ * 这份定稿的文档交付物是不是「按设置必须先放到飞书、而还没放」(041)。
+ *
+ * 发布规则靠它算「还差哪些没发」(取反),交付规则靠它拦住交付。两个方向一份判据。
+ * `gate` 没接线 / 开关关着 ⇒ 恒为 false(041 之前的行为)。
+ */
+function awaitsFeishuDoc(
+  a: Pick<ArtifactRow, "id" | "kind" | "deliverableType">,
+  gate: FeishuGate | undefined,
+  publishedDocIds: ReadonlySet<string>,
+): boolean {
+  return gate !== undefined && gate.required && needsFeishuDoc(a) && !publishedDocIds.has(a.id);
 }
 
 export type DrainStopReason =
@@ -3568,6 +3843,8 @@ export async function drainProject(deps: DrainDeps): Promise<DrainResult> {
       db: deps.db, projectId: deps.projectId, now: deps.now(), maxAttemptsPerTodo: maxAttempts,
       ...(deps.reportBatchSize !== undefined ? { reportBatchSize: deps.reportBatchSize } : {}),
       ...(deps.reportMaxDelayMs !== undefined ? { reportMaxDelayMs: deps.reportMaxDelayMs } : {}),
+      // 041:飞书那一环的门每一轮现问(开关可能刚被关掉、飞书可能刚恢复)。
+      ...(deps.feishu !== undefined ? { feishu: deps.feishu.gate() } : {}),
     });
     // 账本只保留还存在的待办 —— 待办消失即预算作废(将来再次出现就是新预算)
     pruneAttempts(deps.db, deps.projectId, [
@@ -3657,7 +3934,7 @@ export async function drainProject(deps: DrainDeps): Promise<DrainResult> {
         // 那条线上 —— 缺省 undefined = 主对话(其余全部待办的纪律)。
         const r = await deps.runAgentTurn(
           todo.agentId,
-          renderTask(deps.db, todo),
+          renderTask(deps.db, todo, deps.projectRoot !== undefined ? { projectRoot: deps.projectRoot } : undefined),
           todo.kind,
           todo.sessionId,
         );
@@ -3704,6 +3981,16 @@ export async function drainProject(deps: DrainDeps): Promise<DrainResult> {
       deps.log(
         `dispatcher: 这条待办(${todo.label})刚被 provider 拒绝(退避期内自动重试)—— ` +
           `尝试预算归零,工作项留在 in_progress`,
+      );
+    } else if (todo.kind === "publish_docs" && deps.feishu?.unavailable() === true) {
+      // ── 飞书不通(041):同一条纪律的第三种形态 ──────────────────────
+      // 发布这一回合撞上「没装 / 没登录 / 断网 / 限流 / 超时」,端口已把自己标成不通
+      // 并进入退避:下一轮排空读到它就不再产出发布待办(不叫醒任何人),到期自动再探。
+      // 这次派发不该烧「叫醒三次」的预算 —— 它是「外面在拒绝」,不是「组织试过了没进展」。
+      resetAttempt(deps.db, deps.projectId, todo.key);
+      deps.log(
+        `dispatcher: 这条待办(${todo.label})撞上飞书不通 —— 尝试预算归零;` +
+          `飞书恢复后自动续上,期间不再叫醒`,
       );
     }
 
@@ -3812,7 +4099,7 @@ export async function drainProject(deps: DrainDeps): Promise<DrainResult> {
       // 为 `null` 时**什么都不做**:那是装配错误(这条待办一定带 target),
       // 此刻悄悄开一条不挂边的会话,只会让下一次排空再产出同一条待办 —— 那才是
       // 「静默」的正确形态:规则如实地说「还没交付」,由预算兜住。
-      if (todo.kind === "handover" && todo.target !== null) {
+      if (todo.kind === "handover" && todo.target !== null && handoverAllowed(deps, todo.target)) {
         const r = openDeliverableSession(deps.db, {
           projectId: deps.projectId,
           deliverableArtifactId: todo.target,

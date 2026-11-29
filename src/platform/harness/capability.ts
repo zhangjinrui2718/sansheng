@@ -97,7 +97,12 @@ export type Capability =
   | "own.read"
   | "own.write"
   | "experience.read"
-  | "experience.write";
+  | "experience.write"
+  // ── 041(2026-11-29):把文档交付物放到飞书(`deliverable_publish`)。
+  // 用户裁决:「交付物一定是要飞书文档……我想项目经理来操作」。只给项目经理 ——
+  // 它的 ceiling 里没有 `code.*`(跑不了 lark-cli),所以由平台替它调、核对之后记账。
+  // 粒度是工具级:它发的是**一条已定稿的交付物**,不是「往甲方的飞书里写任意文件」。
+  | "deliverable.publish";
 
 /** 闭合集数组形式 —— 遍历/校验用。顺序与设计文档一致。 */
 export const CAPABILITIES = [
@@ -144,6 +149,7 @@ export const CAPABILITIES = [
   "own.write",
   "experience.read",
   "experience.write",
+  "deliverable.publish",
 ] as const satisfies readonly Capability[];
 
 /**
@@ -215,6 +221,7 @@ export const CAPABILITY_GROUP: Readonly<Record<Capability, string>> = {
   "own.write": "自己的仓库",
   "experience.read": "经验库",
   "experience.write": "经验库",
+  "deliverable.publish": "交付",
 };
 
 /** 一个能力的中文分组(界面用)。键是闭合联合,所以这里不会漏项。 */
@@ -250,7 +257,8 @@ export type PlatformToolName =
   | "wakeup_create" | "wakeup_list" | "wakeup_cancel"
   | "duty_run_open" | "duty_run_close"
   | "own_read" | "own_write"
-  | "experience_save" | "experience_retire" | "experience_search" | "experience_read";
+  | "experience_save" | "experience_retire" | "experience_search" | "experience_read"
+  | "deliverable_publish";
 
 export type ToolName = SdkToolName | PlatformToolName;
 
@@ -330,6 +338,8 @@ export const CAPABILITY_TOOLS: Readonly<Record<Capability, readonly ToolName[]>>
   "own.write": ["own_write"],
   "experience.read": ["experience_search", "experience_read"],
   "experience.write": ["experience_save", "experience_retire"],
+  // 041:把一条已定稿的文档交付物放到飞书(导入 + 读回核对 + 记账,都在这一个工具里)。
+  "deliverable.publish": ["deliverable_publish"],
 };
 
 /** SDK 内置工具名集合。**必须先于 PLATFORM_TOOLS 初始化** —— 后者在模块加载期

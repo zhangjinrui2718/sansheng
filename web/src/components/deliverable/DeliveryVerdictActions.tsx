@@ -35,16 +35,28 @@ export function DeliveryVerdictActions({
   artifactId,
   title,
   acceptance,
+  compact = false,
 }: {
   artifactId: string;
   /** 只用于按钮文案与无障碍标题(「接受《xxx》」) */
   title: string;
   acceptance: ArtifactAcceptanceView;
+  /**
+   * **紧凑形态**(2026-11-29,交付物页):理由输入框默认收起,点「要改」才展开。
+   *
+   * ⚠️ 为什么:「待你验收」那一侧常常有**一屏**的交付物(真机:9 份),每张卡都摊开
+   * 一个输入框 + 说明文字,页面就只剩表单了 —— 「找到」这件事做到了,「看得懂」没了。
+   * 紧凑形态下默认只有两个按钮;要写理由再点「要改」—— 而「要改」本来就要理由,
+   * 展开的那一刻正是他要写的时候。
+   */
+  compact?: boolean;
 }) {
   const submitVerdict = useChatStore((s) => s.submitVerdict);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  /** 紧凑形态:理由框是不是展开着(点「要改」就展开)。 */
+  const [reasonOpen, setReasonOpen] = useState(false);
 
   async function send(verdict: "accept" | "reject") {
     if (busy) return;
@@ -60,6 +72,7 @@ export function DeliveryVerdictActions({
       return;
     }
     setNote("");
+    setReasonOpen(false);
   }
 
   // ── 项目已收口:入口关着,而且**要说清这是历史事实**(029 之后的存量库常态)──
@@ -126,24 +139,27 @@ export function DeliveryVerdictActions({
       )}
 
       <div className="mt-1.5 flex items-start gap-2 flex-wrap">
-        <textarea
-          rows={2}
-          value={note}
-          placeholder="要改的话,写一句哪里不行 —— 这句话会原样进作者的任务(不写也行,那时他只知道你拒收了)"
-          onChange={(e) => setNote(e.target.value)}
-          style={{
-            flex: "1 1 220px",
-            minWidth: 180,
-            background: "var(--ink-1)",
-            border: "1px solid var(--ink-3)",
-            borderRadius: 6,
-            padding: "5px 7px",
-            fontSize: 12,
-            color: "var(--bone)",
-            outline: "none",
-            resize: "vertical",
-          }}
-        />
+        {/* 紧凑形态:理由框默认收起(点「要改」展开);展开态与原来逐字相同。 */}
+        {(!compact || reasonOpen) && (
+          <textarea
+            rows={2}
+            value={note}
+            placeholder="要改的话,写一句哪里不行 —— 这句话会原样进作者的任务(不写也行,那时他只知道你拒收了)"
+            onChange={(e) => setNote(e.target.value)}
+            style={{
+              flex: "1 1 220px",
+              minWidth: 180,
+              background: "var(--ink-1)",
+              border: "1px solid var(--ink-3)",
+              borderRadius: 6,
+              padding: "5px 7px",
+              fontSize: 12,
+              color: "var(--bone)",
+              outline: "none",
+              resize: "vertical",
+            }}
+          />
+        )}
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -161,7 +177,14 @@ export function DeliveryVerdictActions({
             style={{ padding: "4px 12px", fontSize: 12 }}
             disabled={busy}
             title={`要改《${title}》—— 平台会退回给写它的人重做`}
-            onClick={() => void send("reject")}
+            onClick={() => {
+              if (compact && !reasonOpen) {
+                // 先展开理由框,让甲方能写一句 —— 再点一次才真的提交。
+                setReasonOpen(true);
+                return;
+              }
+              void send("reject");
+            }}
           >
             要改
           </button>

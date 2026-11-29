@@ -38,6 +38,9 @@ import type {
   ChangeView,
   ClientQuestionView,
   DutyView,
+  // 飞书文档(041):设置页那一节的现状;「交付物」那一页的整份数据。
+  FeishuStatusView,
+  ProjectDeliverablesView,
   HarnessView,
   MemberConversationView,
   MemberView,
@@ -151,6 +154,37 @@ export function useArtifactContent(
     [artifactId, at ?? null, revision],
   );
   return { data: r.data, loading: r.loading, error: r.error };
+}
+
+/**
+ * 一个项目的**全部交付物**(041)—— 「交付物」那一页唯一的数据入口。
+ *
+ * revision 变化(裁决一落 / 项目列表刷新)就重拉;再带一个慢轮询 ——
+ * 「放到飞书」是项目经理在自己的回合里做的,那件事前端收不到事件,只能回查。
+ */
+export function useProjectDeliverables(
+  projectId: string | null,
+  options?: { pollMs?: number },
+): Loaded<ProjectDeliverablesView | null> {
+  const revision = useChatStore((s) => s.projectRevision);
+  const projectsRevision = useChatStore((s) => s.projectsRevision);
+  return useLoad<ProjectDeliverablesView | null>(
+    () =>
+      projectId === null
+        ? Promise.resolve(null)
+        : api.getProjectDeliverables(projectId).then((r) => r.deliverables),
+    [projectId, revision, projectsRevision],
+    options?.pollMs ?? 0,
+  );
+}
+
+/** 飞书文档的现状(041)—— 设置页那一节。没有项目维度,只随设置重拉。 */
+export function useFeishuStatus(): Loaded<FeishuStatusView | null> {
+  const settingsRevision = useChatStore((s) => s.projectsRevision);
+  return useLoad<FeishuStatusView | null>(
+    () => api.getFeishuStatus().then((r) => r.feishu),
+    [settingsRevision],
+  );
 }
 
 export function useWorks(projectId?: string | null): Loaded<WorkView[]> {

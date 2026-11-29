@@ -50,6 +50,9 @@ import { insertTurnEvents } from "../../src/platform/storage/repo/turnEvents.js"
 import { insertQueuedClientMessage } from "../../src/platform/storage/repo/queuedClientMessages.js";
 import { insertWakeup } from "../../src/platform/storage/repo/wakeups.js";
 import { insertDuty, insertDutyRun } from "../../src/platform/storage/repo/duties.js";
+import {
+  insertDeliverablePublication, upsertProjectDocFolder,
+} from "../../src/platform/storage/repo/deliverablePublications.js";
 import { insertAgentNote } from "../../src/platform/storage/repo/agentNotes.js";
 import { setOwnToolDisabled } from "../../src/platform/storage/repo/agentTools.js";
 import { insertBlocker } from "../../src/platform/storage/repo/blockers.js";
@@ -324,6 +327,16 @@ async function seedEverything(): Promise<{ project: string; work: string; agent:
     note: { kind: "lesson", title: "夹具经验", content: "审 HTML 报告先看有没有脚本", source: null, sourceProjectId: project },
   });
   setOwnToolDisabled(db, { id: "atd_test", agentId: reviewer, toolName: "check-report", disabled: true, now: NOW });
+  // 2026-11-29(交付物放到飞书,041)两张新表:交付物的一份飞书文档,与项目在飞书的文件夹。
+  insertDeliverablePublication(db, {
+    projectId: project, artifactId: "art_deliv", host: "feishu", docToken: "docc_test",
+    url: "https://example.feishu.cn/docx/docc_test", status: "ok",
+    source: "body", sourcePath: null, sourceSha256: "0".repeat(64),
+    publishedBy: agent, publishedAt: NOW,
+  });
+  upsertProjectDocFolder(db, {
+    projectId: project, host: "feishu", folderToken: "fld_test", url: null, createdAt: NOW,
+  });
 
   return { project, work: root, agent };
 }

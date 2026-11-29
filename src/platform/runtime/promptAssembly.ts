@@ -147,6 +147,7 @@ const CAPABILITY_LABEL: Readonly<Record<Capability, string>> = {
   "mcp.grant": "给某个角色开 / 关一个已登记的外部工具(MCP)",
   "work.review_verdict": "给出审查结论(通过 / 不通过)",
   "schedule.manage": "排一个到点的自我提醒",
+  "deliverable.publish": "把一份定稿的文档交付物放到飞书",
 };
 
 /*

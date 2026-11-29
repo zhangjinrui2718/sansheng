@@ -339,6 +339,13 @@ function ProjectNode(props: {
                   待答 {pending}
                 </Pill>
               )}
+              {/* 041(2026-11-29):「待验收」此前只影响分组、不出徽标 —— 于是左栏看不出
+                  哪个项目有货等着验收(用户原话「让我验收的东西,我都找不到在哪里」)。 */}
+              {p.counts.pendingAcceptance > 0 && (
+                <span data-role="acceptance-badge" className="flex-none">
+                  <Pill tone="amber">待验收 {p.counts.pendingAcceptance}</Pill>
+                </span>
+              )}
             </span>
           </div>
         </button>

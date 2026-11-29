@@ -42,6 +42,7 @@ import { SCHEDULE_TOOLS } from "./schedule.js";
 import { DUTY_TOOLS } from "./duty.js";
 import { OWN_TOOLS } from "./own.js";
 import { EXPERIENCE_TOOLS } from "./experience.js";
+import { DELIVERABLE_PUBLISH_TOOLS } from "./deliverable.js";
 import { fail, type PlatformTool, type ToolResult, type ToolRunContext } from "./types.js";
 
 /** 已实现的全部平台工具。BC2 / BC7 的工具在各自批次落地后并入这里。 */
@@ -66,6 +67,8 @@ export const ALL_PLATFORM_TOOLS: readonly PlatformTool[] = [
   // 040:自己的仓库(own_read / own_write)与经验库(experience_*)—— 三个执行角色都有。
   ...OWN_TOOLS,
   ...EXPERIENCE_TOOLS,
+  // 041:把文档交付物放到飞书(deliverable.publish,只给项目经理)。
+  ...DELIVERABLE_PUBLISH_TOOLS,
 ];
 
 /** 工具名 → 工具定义 */

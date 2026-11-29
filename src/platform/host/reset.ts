@@ -90,6 +90,13 @@ export const PLATFORM_DATA_TABLES: readonly string[] = [
   // 清掉项目,而「一个不存在的项目的验收裁决」没有任何意义,所以照样要清。
   // 漏登记的后果与 021 那条同形:「重置」在有验收记录的库上直接 500。
   "delivery_verdicts",
+  // 交付物的飞书文档(migration 041)
+  //
+  // ⚠️ `deliverable_publications` 引 `projects`(CASCADE)、`artifacts`(**NO ACTION**)
+  // 与 `agents`;`project_doc_folders` 引 `projects`(CASCADE)⇒ 都排在三张父表之前。
+  // 与 029 那条同形:漏登记的后果是「重置」在有发布记录的库上直接 500。
+  "deliverable_publications",
+  "project_doc_folders",
   // 知识语料(migration 028,`docs/DESIGN-KNOWLEDGE.md`)
   //
   // ⚠️ 它引 `projects`(ON DELETE CASCADE)⇒ 排在父表之前。它是**派生数据**

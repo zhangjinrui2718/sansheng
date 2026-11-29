@@ -277,6 +277,10 @@ export const ROLE_SPECS: Readonly<Record<ProjectRole, RoleSpec>> = {
       // 它不持有 `code.*`、不执行外部工具,只是替人把授权开关按需求落地 ——
       // 「谁授权」与「谁能用」是分开的(见 `mcp/grants.ts` 文件头)。
       "mcp.read", "mcp.grant",
+      // 041(2026-11-29):把文档交付物放到飞书。用户裁决「我想项目经理来操作」——
+      // 它仍然没有 `code.*`(跑不了 lark-cli),是平台替它调、读回核对之后记账;
+      // 发的只能是**一条已定稿的交付物**,不是任意文件。
+      "deliverable.publish",
     ],
     // `deliverable` = **整合的产物**(把子项产出收成一份交付)。
     // ⚠️ 2026-10-08 起它不再是项目经理独有:两个执行角色都持有它,因为它们

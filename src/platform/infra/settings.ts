@@ -11,6 +11,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { log } from "../../shared/log.js";
+import type { FeishuSettings } from "@shared/types/settings.js";
 import { Keyring, isEncrypted } from "./keyring.js";
 
 /**
@@ -75,6 +76,45 @@ export interface Settings {
   costBudgetUsd?: number;
   monthlySpentUsd?: number;
   lastResetAt?: number;
+  /** 飞书文档(2026-11-29):文档类交付物放到飞书的开关与落点。恒有值(旧文件读出来是缺省)。 */
+  feishu: FeishuSettings;
+}
+
+/**
+ * 飞书那一节的缺省:**开关是开的** —— 用户裁决(2026-11-29)「交付物一定是要
+ * 飞书文档,不要单独放在本地了」。旧 settings.json 里没有这一节,读出来就是它。
+ */
+export function defaultFeishuSettings(): FeishuSettings {
+  return { requirePublish: true, rootFolderToken: "", rootFolderUrl: "" };
+}
+
+/**
+ * 文件夹地址规整:甲方在设置页可能贴的是整条链接
+ * (`https://xxx.feishu.cn/drive/folder/<token>`),也可能只贴 token —— 两种都认,
+ * 存的永远是 token(`lark-cli --folder-token` 只认它)。
+ */
+export function feishuFolderTokenOf(v: unknown): string {
+  if (typeof v !== "string") return "";
+  const s = v.trim();
+  // 飞书的文件夹 token 是字母数字串;这里把下划线与连字符也认上(用户手写的
+  // 占位串、别的服务的 token 形态)—— 宁可多认一点,别把一个真 token 截断。
+  const m = s.match(/folder\/([A-Za-z0-9_-]+)/);
+  return m !== null ? m[1]! : s;
+}
+
+/** 读盘上的 `feishu` 一节(字段缺失 / 类型不对都退回缺省,不抛)。 */
+export function readFeishuSettings(v: unknown): FeishuSettings {
+  const d = defaultFeishuSettings();
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return d;
+  const o = v as Record<string, unknown>;
+  const raw = o["requirePublish"];
+  return {
+    // ⚠️ **只认 true / false**:写成别的类型(手改坏了)就退回缺省(开着),
+    // 不把它当成「关」—— 读不出用户的意思时,退回出厂那一侧比猜一个安全。
+    requirePublish: raw === undefined ? d.requirePublish : typeof raw === "boolean" ? raw : d.requirePublish,
+    rootFolderToken: feishuFolderTokenOf(o["rootFolderToken"]),
+    rootFolderUrl: typeof o["rootFolderUrl"] === "string" ? o["rootFolderUrl"] : "",
+  };
 }
 
 export function genProviderId(): string {
@@ -125,6 +165,7 @@ function defaultSettings(): Settings {
     activeProviderId: "",
     cwd: defaultWorkspaceDir(),
     personaName: "三生",
+    feishu: defaultFeishuSettings(),
   };
 }
 
@@ -279,6 +320,7 @@ export class SettingsStore {
         costBudgetUsd: raw.costBudgetUsd as number | undefined,
         monthlySpentUsd: raw.monthlySpentUsd as number | undefined,
         lastResetAt: raw.lastResetAt as number | undefined,
+        feishu: readFeishuSettings(raw.feishu),
       };
     }
 
@@ -286,6 +328,7 @@ export class SettingsStore {
     const legacyProvider = raw.provider as string | undefined;
     const legacyModel = raw.modelId as string | undefined;
     const legacyKey = raw.apiKey as string | undefined;
+    const feishu = readFeishuSettings(raw.feishu);
     if (legacyProvider && legacyModel) {
       const id = genProviderId();
       const provider: ProviderConfig = {
@@ -299,10 +342,10 @@ export class SettingsStore {
         thinkingLevel: (raw.thinkingLevel as ThinkingLevel) ?? "medium",
       };
       log.info(`migrated legacy single-provider settings → providers[0] (${legacyProvider}/${legacyModel})`);
-      return { providers: [provider], activeProviderId: id, cwd, personaName, agentDir };
+      return { providers: [provider], activeProviderId: id, cwd, personaName, agentDir, feishu };
     }
 
-    return { providers: [], activeProviderId: "", cwd, personaName, agentDir };
+    return { providers: [], activeProviderId: "", cwd, personaName, agentDir, feishu };
   }
 
   private sanitizeProvider(p: Partial<ProviderConfig>): ProviderConfig {

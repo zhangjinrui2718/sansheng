@@ -48,6 +48,8 @@ import { listOwnToolDisableRows, setOwnToolDisabled } from "../storage/repo/agen
 import { scanWorkspace, type WorkspaceScan } from "../workspace/scan.js";
 import type { WorkspacePort } from "../workspace/port.js";
 import type { CodeServicePort } from "../codeservice/port.js";
+import type { FeishuDocsPort } from "../feishu/port.js";
+import type { FeishuHealthView, FeishuStatusView } from "@shared/types/platform.js";
 import { resolveClientQuestion } from "../tools/client.js";
 import { ensureOrg, ensureProjectOrg, orgReady, roleDisplayName } from "../runtime/org.js";
 import { loadPromptUnits, unitPath } from "../runtime/promptAssembly.js";
@@ -69,6 +71,7 @@ import {
   listProjectMessages, listProjectSummaries, toArtifactView, toProjectLiveView,
   toIntakeLiveView,
   toProjectSummary,
+  toProjectDeliverables,
   toMessageView, toProjectUsageView,
   toWorkView,
   toKnowledgeOverview, listKnowledgeChunkViews,
@@ -188,6 +191,14 @@ export interface HttpDeps {
    */
   readonly workspace?: WorkspacePort;
   /**
+   * **飞书文档端口**(041,2026-11-29)。设置页「飞书」那一节读它的现状;交付物页
+   * 读「开关开着没有、飞书此刻通不通」。
+   *
+   * ⚠️ **可选**:只挂 HTTP 的装配(测试、诊断)拿不到它 —— 那时状态如实回
+   * 「本次没有装配」,交付物页按「开关关着」显示。**不许**编一个「已就绪」。
+   */
+  readonly feishuDocs?: FeishuDocsPort;
+  /**
    * **立项之后把工作区(目录 + 仓库)建起来**(设计 §2 / §6 第 3 步)。
    *
    * ⚠️ **为什么这条依赖存在**:建仓此前只挂在 `project_open` **工具**那条路上,
@@ -226,6 +237,35 @@ const err = (code: string, message: string, status: 400 | 404 | 409 | 500 = 400)
   body: { error: { code, message } },
   status,
 });
+
+// ── 飞书那一环的两个小读法(041)────────────────────────────────
+
+/** 没接线时的健康状态:「还没探过」—— **不是**通,也**不是**不通。 */
+const UNKNOWN_FEISHU_HEALTH: FeishuHealthView = {
+  state: "unknown", checkedAt: null, problem: null, retryAt: null, userName: null,
+};
+
+/** 交付物页要的两格:开关 + 健康状态。没接线 ⇒ 开关按关着、健康按未知(不编「已就绪」)。 */
+function feishuOf(deps: HttpDeps): { readonly requirePublish: boolean; readonly health: FeishuHealthView } {
+  const port = deps.feishuDocs;
+  if (port === undefined) return { requirePublish: false, health: UNKNOWN_FEISHU_HEALTH };
+  const s = port.status();
+  return { requirePublish: s.policy.requirePublish, health: s.health };
+}
+
+interface SettingsFeishuSlice {
+  readonly requirePublish?: boolean;
+  readonly rootFolderToken?: string;
+  readonly rootFolderUrl?: string;
+}
+
+/** 设置里的飞书那一节。`deps.settings.read()` 的类型是 `unknown`,所以宽容读取。 */
+function settingsFeishu(deps: HttpDeps): SettingsFeishuSlice | undefined {
+  const s: unknown = deps.settings.read();
+  if (s === null || typeof s !== "object") return undefined;
+  const f = (s as Record<string, unknown>)["feishu"];
+  return f !== null && typeof f === "object" ? (f as SettingsFeishuSlice) : undefined;
+}
 
 /** 职责工作间项目的 `client` 字段:职责不是某次委托的一次性活,这一栏如实写「职责」。 */
 const DUTY_PROJECT_CLIENT = "职责";
@@ -774,6 +814,53 @@ export function createPlatformApp(deps: HttpDeps): Hono {
       ...(Number.isFinite(limitRaw) && limitRaw > 0 ? { limit: Math.min(limitRaw, 500) } : {}),
     });
     return c.json({ artifacts });
+  });
+
+  /**
+   * 一个项目的**全部交付物**(041,2026-11-29)—— 「交付物」那一页的整份数据。
+   *
+   * 一份不多、一份不少:每份带它的飞书文档、交付线、全部裁决;计数由服务端算。
+   * ⚠️ 飞书那一环没接线时按「开关关着」渲染(`docRequired` 恒 false)—— 那是
+   * 「这个装配里没有这一环」,不是「飞书不通」。
+   */
+  app.get("/api/projects/:id/deliverables", (c) => {
+    const row = getProjectRow(db, c.req.param("id"));
+    if (row === null) return c.json(err("not_found", "项目不存在", 404).body, 404);
+    return c.json({ deliverables: toProjectDeliverables(db, row, feishuOf(deps)) });
+  });
+
+  /**
+   * 飞书文档的现状(041)—— 设置页那一节的数据。**先探一次再答**(带有效期与退避,
+   * 所以不会每次刷新都去敲飞书):设置页说「已登录」得是刚核对过的。
+   */
+  app.get("/api/feishu/status", async (c) => {
+    const port = deps.feishuDocs;
+    if (port === undefined) {
+      return c.json({
+        feishu: {
+          runtime: "unavailable", cliPath: null,
+          health: UNKNOWN_FEISHU_HEALTH,
+          requirePublish: settingsFeishu(deps)?.requirePublish ?? false,
+          rootFolderToken: settingsFeishu(deps)?.rootFolderToken ?? "",
+          rootFolderUrl: settingsFeishu(deps)?.rootFolderUrl ?? "",
+        } satisfies FeishuStatusView,
+      });
+    }
+    await port.probe();
+    const s = port.status();
+    return c.json({
+      feishu: {
+        runtime: s.runtime,
+        cliPath: s.cliPath,
+        health: {
+          state: s.health.state, checkedAt: s.health.checkedAt, problem: s.health.problem,
+          retryAt: s.health.retryAt, userName: s.health.userName,
+        },
+        requirePublish: s.policy.requirePublish,
+        rootFolderToken: s.policy.rootFolderToken,
+        rootFolderUrl: settingsFeishu(deps)?.rootFolderUrl ?? "",
+      } satisfies FeishuStatusView,
+    });
   });
 
   app.get("/api/projects/:id/messages", (c) => {

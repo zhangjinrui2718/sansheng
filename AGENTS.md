@@ -19,8 +19,12 @@
   (`hub.runningTurns()`,重启即清零)/ 库里的工作项与 `collectTodos` 的待办 / 落库痕迹。
   `runtime: "unavailable"` 是**读不到**,不是「空闲」—— 前端不许把它渲染成后者。
   工件页的产出图靠 `ArtifactView.workId`(migration 014 的产出边)把工件挂回环节。
-- **导航现在是左栏 4 项**:对话 / 项目 / 工件 / 记忆(2026-11-21 前端 V2 重做定的;
-  判据是 `web/src/app/Sidebar.tsx` 的 `TABS`,`tests/web/about-page.test.ts` 钉住「恒 4 项」)。
+- **导航现在是左栏 5 项**:对话 / 项目 / **交付物** / 工件 / 记忆(2026-11-29 加「交付物」:
+  用户原话「让我验收的东西,我都找不到在哪里……应该有一个专门的页面来展示项目交付物」——
+  验收原先散在一条条对话线里,左栏没有入口;新页 `web/src/routes/Deliverables.tsx`
+  + `web/src/features/deliverables/DeliverableBoard.tsx`,带「待你验收 N」的徽标,
+  判据在 `web/src/entities/deliverables.ts`。**左栏 4 项是 2026-11-21 到 2026-11-29 之间的形态**,
+  `tests/web/about-page.test.ts` 现在钉住「恒 5 项」)。
   设置退为顶栏图标,关于在顶栏的 `?`;工作项 / 成员 / harness 的路由保留作深链过程视图,
   不占一级导航。⚠️ 下面这句「6 个 tab」是 2026-10 的旧形态,`TopBar.tsx` 里已经没有 `TABS`
   (2026-11-28 核对时改准)。此前的收编史:
@@ -148,7 +152,10 @@
   (`SKILL.md` + 可选脚本 / `mcp.json`),角色自己写、**不经放行**下一轮生效(用户裁决),人只有「停用」这一个刹车
   (成员页角色 harness 卡);经验库按角色隔离、跨项目,每轮开工前把最相关的三条旧经验摆在任务前面。
   同批关掉了 SDK 对项目目录的自动装载(`.pi/`、`AGENTS.md`):**会话里进什么只由平台决定**。
-- 基线:**3086 passed / 4 failed / 176 test files**(2026-11-28「真模型实验之后修掉的四个问题」+ abort 路径三处误报修完时实测,在分支 `feat/own-kit` 上;该分支已快进并入 master)。4 条红:3 条是 model-catalog(工作区里 pi-ai 版本漂移,先于 2026-11-22 批次存在);1 条是 `d1-d4-parallel-projects` 的 ③b —— **全量负载下才红,单跑恒绿**(「职责」那批之前就有这条记录)。
+- 基线:**3176 passed / 4 failed / 180 test files**(2026-11-29「交付物放到飞书」批次实测,
+  分支 `feat/feishu-deliverables`)。4 条红:3 条是 model-catalog(工作区里 pi-ai 版本漂移,
+  先于 2026-11-22 批次存在);1 条是 `d1-d4-parallel-projects` 的 ③b ——
+  **全量负载下才红,单跑恒绿**(「职责」那批之前就有这条记录)。
 - **角色中文名只有一处**:`src/platform/runtime/org.ts` 的 `ORG`(播种 / `roleDisplayName()` /
   `RoleHarnessView.displayName` / **系统提示里的「# 你的角色:X」**全走它);
   前端兜底表 `web/src/lib/vocab.ts` 的 `ROLE_LABEL` 必须逐项相同,由
@@ -179,9 +186,11 @@ src/platform/runtime/agentRuntime/  AgentRuntime 端口(types.ts:RuntimeSession 
                          (session 工厂 / events 翻译 / toolsAdapter / mcpConfig /
                          providers)—— 换运行时 = 在这里加一个适配器目录(见下
                          「AgentRuntime 端口」一节)
-src/platform/tools/      工具层:`ls *.ts` 18 个文件、**52** 个平台工具定义 + registry.ts 的 dispatch()
+src/platform/tools/      工具层:`ls *.ts` 19 个文件、**53** 个平台工具定义 + registry.ts 的 dispatch()
 src/platform/mcp/        MCP:server 目录 / secret 存储 / 角色授权 / 求解 / pi 配置转换(见下「MCP」一节)
 src/platform/codeservice/ 代码服务:port.ts(端口)+ git.ts(真实现,盘上核对仓库)
+src/platform/feishu/     飞书文档:port.ts(端口)/ larkCli.ts(进程层)/ docs.ts(真实现:导入·读回核对·健康退避)/
+                         markdown.ts(拆表与结尾指纹 —— 见下「交付物放到飞书」一节)
 src/platform/harness/    授权:capability(能力↔工具表)/ authorize(三道门)/ toolSet(L2 集合文件读盘)/ write(提示词写盘)
                          ownTools(自己的仓库:扫描与校验,「仓库就是真相」)
 
@@ -196,7 +205,7 @@ src/platform/client/     ClientChannel 端口
 shared/types/            跨端协议类型(platform.ts / settings.ts)
 ```
 
-工具表合计 **59 个工具 = 52 平台 + 7 SDK 内置**,能力 **43** 条 —— 这几个数字由 `check:design`
+工具表合计 **60 个工具 = 53 平台 + 7 SDK 内置**,能力 **44** 条 —— 这几个数字由 `check:design`
 (能力/工具)与 `tests/platform/client.test.ts` 的哨兵(已实现工具数)每次核对。
 
 > **不要按「单向分层」的假设推理依赖方向。** 实测 `identity ↔ harness` 之间有**值级 import 环**(`src/platform/identity/role.ts` 从 `src/platform/harness/capability.ts` 取能力表,`src/platform/harness/authorize.ts` 从 `src/platform/identity/role.ts` 取 `ROLE_SPECS`),`transport` 也会向上引 `host`。这是现状,不代表可以随手加新的反向依赖。
@@ -898,6 +907,88 @@ H1–H4 / T1–T18 / R1);`mutation-multica-borrow.py` 14/14(见上节更正)。w
   判据只摆给质检看,执行者要到返工那一轮才第一次见到。~~ **已修**(2026-11-27,随「职责」一批):
   `composeWorkPrompt` 逐条带上工作项的验收判据(判据在动手前就到做事的人手上)。
   ⚠️ 上面唤醒(038)的几条**仍然没动** —— 职责(039)是另一套机制(有自己的表与规则),没有顺手修唤醒。
+
+## 交付物放到飞书(2026-11-29 · 041:飞书文档 + 「交付物」页)
+
+**用户原话**：「你看看 sansheng 现在让我验收的东西,我都找不到在哪里。我觉得要正式一点,
+我们应该有一个专门的页面来展示项目交付物,以及交付物一定是要飞书文档,不要单独放在本地了,
+我在手机上也能看到,本地已经装了飞书的 cli,我想项目经理来操作,
+将所有的文档相关的交付物都放到飞书文档上面。」
+
+**这一批做三件事**:① 一个**交付物页**(左栏第 5 项),一个项目的全部交付物在一处;
+② 文档交付物**放到飞书**(项目经理操作,平台代他调 `lark-cli` 并读回核对);
+③ **平台保证**:没放到飞书的文档交付物**不交付给甲方**。
+
+### ① 平台保证:没放到飞书就不交付
+
+| 环节 | 落点 |
+|---|---|
+| 「已放到飞书」的判据 | `okPublishedArtifactIds()`(`storage/repo/deliverablePublications.ts`)—— **只有 `status='ok'` 的行才算**;`incomplete` 不算 |
+| 叫醒项目经理去发 | 规则 `publish_deliverables`(`runtime/dispatcher.ts`)—— 一条待办带上**全部**没发的定稿,不是一个回合一份 |
+| 拦住交付 | 规则 `handover_deliverable` 里 `awaitsFeishuDoc(...)`;**开交付线那处再判一次**(`handoverAllowed`,纵深防线) |
+| 开关 | 设置页「飞书」那一节(`requirePublish`,缺省**开**) |
+
+⚠️ **两道门都读同一个函数**(`awaitsFeishuDoc`)—— 两份定义会漂,而这个项目为「两份定义迟早漂」
+付过好几次代价。⚠️ **代码服务不在这条限制内**(`needsFeishuDoc` 只认 `html_report`):
+它的主体是仓库坐标,不是文档。
+
+⚠️ **飞书不通时**:不产出发布待办、**不烧**那条待办的尝试预算(基础设施故障不烧
+「组织试过了没进展」的额度,与 provider 刹车同一条纪律)、落一条 `⚠️ 飞书` 平台通知
+(同一轮故障只播一次)、退避 5 → 15 → 60 分钟**自动探通后续跑** —— 不需要人来重启
+(用户裁决 2026-11-14:「有一个周期性检查的机制,能够恢复起来」)。
+
+### ② 项目经理怎么「操作飞书」
+
+他**没有 `code.*`**(跑不了命令)⇒ 做成工具 `deliverable_publish`(能力 `deliverable.publish`,
+**只给项目经理**):平台替他调 `lark-cli`,读回核对,然后把地址记进库。
+
+- 发**交付物自己的正文**(`html_report` ⇒ 项目仓里那份 `.html`),或用 `file` 指向
+  **项目仓里的 Markdown 成稿**(正文只是一页导读、成稿是单独文件时 —— 真机:GMSR 攻略的
+  成稿是 516 KB 的 `docs/GMSR-Q-Corsair-Guide.md`,交付物正文只是 25 KB 的交付说明页)。
+- **同一份内容不重复发**;上一次「导入不完整」的,**默认不再拿同样的内容重发**(免得堆出一堆残缺文档)。
+- ⚠️ **「发成功了」是平台核对出来的,不是模型说的**:读回来比对**结尾指纹**
+  (`feishu/markdown.ts` 的 `docLooksComplete`)。截断只丢尾巴,所以核对结尾就够。
+
+⚠️ **真机测出来的两条硬事实**(2026-11-29,已实测):
+1. **飞书导入对单张表格约有 2000 个单元格的上限**,超了会把那张表**连同后面的全部内容**
+   丢掉,而 `lark-cli` 报的是 `success`。⇒ 发送前把过大的表拆成几张续表
+   (`splitLargeTables`),并在**读回**时核对结尾。
+2. **飞书读回来的是带标签的 Markdown**(`<h1>…</h1>`)⇒ 指纹比对时**两侧都要剥标签**,
+   否则标签名里的字母混进正文,指纹永远对不上(这个 bug 被变异自检当场抓出来)。
+3. ⚠️ **临时目录必须在字面的 `/tmp` 之下**:macOS 上 `os.tmpdir()` 是 `/var/folders/…`,
+   而 `lark-cli` 的允许根判断是字面的(放在那儿一律被拒 `unsafe file path`)。
+
+### ③ 交付物页(左栏第 5 项)
+
+- 路由 `#/deliverables`(`?view=awaiting|all` 与 `?artifact=` 进地址,缺省**不写进地址**)。
+- 页面 `web/src/features/deliverables/DeliverableBoard.tsx`;判据层
+  `web/src/entities/deliverables.ts`(交付物五步的名字/筛选/文案 —— 与工件序列行**共用一份**,
+  同一个状态不许有两种说法)。
+- 读面:`GET /api/projects/:id/deliverables`(**服务端算计数**,前端不自己数)、
+  `GET /api/feishu/status`(设置页那一节)。
+- 飞书文档只给**外链**(新标签 + `noreferrer`),**不内嵌**(全站不许出现带 `src=` 的 iframe)。
+- 验收动作**就在那张卡上**(紧凑形态:理由框默认收起,点「要改」才展开 —— 一屏 9 份时
+  每张都摊开一个输入框,页面就只剩表单了)。
+
+### 回归与变异
+
+`tests/platform/feishu-docs.test.ts`(34:进程层分类 / 拆表 / 读回核对 / 健康退避)·
+`feishu-publish.test.ts`(33:工具 / 规则 / 交付条件 / 读面)· `feishu-host.test.ts`(9:宿主级端到端 +
+设置往返)· `tests/web/deliverables-page.test.ts`(19:判据层 + 页面接线)。
+变异 `.probe/mutation-feishu-deliverables.py`(**34 条全部实测变红**)。
+
+### 没做的 / 没验证的(如实记)
+
+- **「工序说明不再送验收」另开一批**(用户裁决):真机那 9 份全是内部工序说明
+  (取证摸底、各章节小结),真正的成稿反而没交付。这一批只解决「找得到」与「放到飞书」。
+- **没有与真模型实测**:「叫醒项目经理 → 他调 `deliverable_publish`」这一段,宿主级测试里
+  是**测试扮演模型**去调工具(证明接线,不证明模型会不会照做)。真机上第一次跑的时候盯:
+  项目经理被叫醒后**有没有真的调那个工具**(任务正文里已经写明怎么调),以及他**会不会**
+  把正文当成成稿(成稿在仓里另一份文件时)。
+- **「三生交付物」根文件夹由平台自动建**(设置页可指定别的);真机联调建过的那一个留在
+  用户的云空间里(空的),测试文档与测试项目文件夹已删除。
+- **飞书登录的续期凭据 12 月 6 日到期** —— 届时需要 `lark-cli auth login` 重新登录一次,
+  否则发布会以「没登录」停住(平台会播报并自动续)。
 
 ## 职责:三生自己找活干(2026-11-27 · 数字员工 + 曾国藩性情机制,039)
 
@@ -1798,7 +1889,12 @@ cron 与条件唤醒如实不做)。
 **040 自己的仓库与经验库**(`agent_notes` + FTS5 `agent_notes_fts` + 三个同步触发器:一个角色自己的条目,
 **直接存正文**(条目本身就是内容,别处没有一份原文可指 —— 与 028 的「只存偏移」相反);
 `agent_tool_disables`:人踩的刹车。两张都引 `agents`(CASCADE),`agent_notes` 另引 `projects`(SET NULL);
-取值域闭集在 TS、不建 CHECK;详见「自己的仓库与经验库」一节)。
+取值域闭集在 TS、不建 CHECK;详见「自己的仓库与经验库」一节),
+**041 交付物放到飞书**(`deliverable_publications`:交付物 → 飞书文档,append-only,
+`status='ok'` 才算「已放到飞书」;`project_doc_folders`:每个项目在飞书里的文件夹。
+两张都引 `projects`(CASCADE),前者另引 `artifacts`(NO ACTION:删交付物不抹掉
+「它被放到过飞书」这件事,与 029 对裁决的处理同一条理由)与 `agents`;
+取值域闭集在 TS、不建 CHECK;详见「交付物放到飞书」一节)。
 - ⚠️ **`artifacts.work_id` 一条边承载两个语义**(「产出」∪「关于」,migration 014):执行角色写 `evidence` 是产出,质检把 `review_finding` 挂到**被审的那条**上是「关于」。取「这条工作项交付了什么」必须自己区分(`runtime/execution.ts` 用 `work_id` + 作者 + `kind ∉ ABOUT_ONLY_ARTIFACT_KINDS` 三条判据);**不要删那些边** —— 它是 `review_finding` 唯一能表达「审的是哪一条」的地方。
 - `artifacts` 直接挂项目 —— **没有 blackboard 容器层**。记忆在 `memory_fragments` / `memory_profile`,不是 `fragments`:`fragments` 是旧名字,001 已占用。
 - 平台表**不得复用旧表名**:`CREATE TABLE IF NOT EXISTS` 撞名时静默无操作,新表根本建不出来(见下 §三类静默失败)。加表前先 `ls migrations/` 查名。

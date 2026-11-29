@@ -24,6 +24,7 @@ import type { Agent, Project } from "../harness/authorize.js";
 import type { MemoryPort } from "../memory/port.js";
 import type { ClientChannel } from "../client/port.js";
 import type { CodeServicePort } from "../codeservice/port.js";
+import type { FeishuDocsPort } from "../feishu/port.js";
 import type { WorkspacePort } from "../workspace/port.js";
 import type { Capability, ToolName } from "../harness/capability.js";
 import type { TSchema } from "@sinclair/typebox";
@@ -117,6 +118,16 @@ export interface ToolRunContext {
    * 「读不到」与「没有」是两种不同的回答(见 `ProjectLiveView.runtime`)。
    */
   readonly dataDir?: string;
+
+  /**
+   * **飞书文档端口**(041,2026-11-29):`deliverable_publish` 替项目经理调 `lark-cli`
+   * 的那一面。与 `codeService` 同一条注入理由 —— 出网、钥匙串、几十秒的等待
+   * 都关在端口后面,工具层与测试都不直接碰。
+   *
+   * 缺省(未注入)⇒ `deliverable_publish` **拒绝并如实报装配错误**,而不是假装
+   * 发出去了(7-E:声明必须有读者)。生产只在 CLI 启动路径上装配真实现。
+   */
+  readonly feishuDocs?: FeishuDocsPort;
 }
 
 /**

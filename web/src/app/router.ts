@@ -35,6 +35,10 @@ export type Route =
   | "chat"
   | "project"
   | "artifacts"
+  /* 「交付物」(2026-11-29,041):一个项目的全部交付物在一处,带飞书地址与验收。
+     用户原话「让我验收的东西,我都找不到在哪里……应该有一个专门的页面来展示项目
+     交付物」。左栏第 5 项;`?view=`(待你验收 / 全部)与 `?artifact=` 进地址。 */
+  | "deliverables"
   | "works"
   | "members"
   | "memory"
@@ -53,6 +57,7 @@ export const ROUTES: readonly Route[] = [
   "chat",
   "project",
   "artifacts",
+  "deliverables",
   "works",
   "members",
   "memory",

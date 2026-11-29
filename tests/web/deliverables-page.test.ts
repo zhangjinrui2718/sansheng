@@ -1,0 +1,225 @@
+/**
+ * 「交付物」页(2026-11-29,041)—— 判据层与页面
+ *
+ * ── 它盯的是三件事 ──────────────────────────────────────────────
+ *
+ *   ① **一处看全**:用户原话「让我验收的东西,我都找不到在哪里」⇒ 这一页是交付物的
+ *      唯一清单:每份一行,先看「待你验收」,主操作是「在飞书打开」。
+ *   ② **状态不许有两种说法**:交付物页与工件序列页共用一份判据
+ *      (`entities/deliverables.ts`)—— 同一个状态在两个页面各说各话,用户会以为是两件事。
+ *   ③ **飞书文档只给外链,不内嵌**:全站不许出现带 `src=` 的 iframe
+ *      (`deliverable-render.test.ts` 钉着);飞书文档在甲方手机上打开,不是嵌进来。
+ */
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ArtifactView, DeliverableRowView, ProjectDeliverablesView } from "@shared/types/platform";
+import {
+  acceptanceOpen, defaultDeliverablesFilter, deliverableStateOf, deliverablesFilterLabel,
+  deliverablesHeadline, docNoteOf, filterDeliverables, isDeliverablesView,
+} from "@/entities/deliverables";
+
+const WEB_SRC = join(process.cwd(), "web/src");
+const source = (rel: string): string =>
+  readFileSync(join(WEB_SRC, rel), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+// ── 夹具 ────────────────────────────────────────────────────────
+
+function artifact(over: Partial<ArtifactView> = {}): ArtifactView {
+  return {
+    id: "art_1", projectId: "p1", kind: "deliverable", status: "accepted",
+    title: "《GMSR Q区船长攻略》成稿", bodyPath: "artifacts/art_1.html", bodyBytes: 100,
+    commitSha: null, authorAgentId: "wk", authorName: "研究员", createdAt: 1, updatedAt: 2,
+    links: [], workId: "wk_1", deliverableType: "html_report", codeService: null,
+    acceptance: { handedOver: true, verdict: null, note: null, at: null, projectClosed: false },
+    ...over,
+  } as ArtifactView;
+}
+
+function row(over: Partial<DeliverableRowView> = {}): DeliverableRowView {
+  return {
+    artifact: artifact(),
+    docs: [],
+    docRequired: false,
+    delivery: null,
+    verdicts: [],
+    workTitle: null,
+    ...over,
+  };
+}
+
+function view(over: Partial<ProjectDeliverablesView> = {}): ProjectDeliverablesView {
+  return {
+    projectId: "p1", projectName: "GMSR 攻略", projectStatus: "active",
+    publishRequired: true,
+    feishu: { state: "ready", checkedAt: 1, problem: null, retryAt: null, userName: "Fuyao" },
+    items: [],
+    counts: { total: 0, awaitingAcceptance: 0, accepted: 0, rejected: 0, notDelivered: 0, unpublished: 0 },
+    folder: null,
+    ...over,
+  } as ProjectDeliverablesView;
+}
+
+// ── ① 一处看全 ──────────────────────────────────────────────────
+
+describe("① 判据层:五个状态各说各的,不混", () => {
+  it("等你验收 / 已接受 / 要改 / 未交付 / 已被替代", () => {
+    expect(deliverableStateOf(artifact())).toBe("awaiting");
+    expect(deliverableStateOf(artifact({
+      acceptance: { handedOver: true, verdict: "accept", note: null, at: 2, projectClosed: false },
+    }))).toBe("accepted");
+    expect(deliverableStateOf(artifact({
+      acceptance: { handedOver: true, verdict: "reject", note: "不行", at: 2, projectClosed: false },
+    }))).toBe("rejected");
+    expect(deliverableStateOf(artifact({
+      acceptance: { handedOver: false, verdict: null, note: null, at: null, projectClosed: false },
+    }))).toBe("undelivered");
+    expect(deliverableStateOf(artifact({ status: "superseded" }))).toBe("superseded");
+  });
+
+  it("非交付物 / 没声明类型的存量 ⇒ null(调用方照旧显示工件的定稿状态)", () => {
+    expect(deliverableStateOf(artifact({ kind: "evidence", deliverableType: null }))).toBeNull();
+  });
+
+  it("⚠️ 已收口的项目上「等你验收」是兑现不了的话 ⇒ 不进待验收清单", () => {
+    const closed = row({
+      artifact: artifact({
+        acceptance: { handedOver: true, verdict: null, note: null, at: null, projectClosed: true },
+      }),
+    });
+    expect(filterDeliverables([closed], "awaiting")).toHaveLength(0);
+    expect(filterDeliverables([closed], "all")).toHaveLength(1);
+  });
+
+  it("筛选:待你验收 / 全部;缺省看「有等你验收的就先看它」", () => {
+    const awaiting = row();
+    const accepted = row({
+      artifact: artifact({
+        id: "art_2",
+        acceptance: { handedOver: true, verdict: "accept", note: null, at: 2, projectClosed: false },
+      }),
+    });
+    expect(filterDeliverables([awaiting, accepted], "awaiting")).toHaveLength(1);
+    expect(filterDeliverables([awaiting, accepted], "all")).toHaveLength(2);
+    expect(defaultDeliverablesFilter(view({ counts: { total: 2, awaitingAcceptance: 1, accepted: 1, rejected: 0, notDelivered: 0, unpublished: 0 } }))).toBe("awaiting");
+    expect(defaultDeliverablesFilter(view({ counts: { total: 1, awaitingAcceptance: 0, accepted: 1, rejected: 0, notDelivered: 0, unpublished: 0 } }))).toBe("all");
+  });
+
+  it("页头那一句只报服务端算好的数(前端不自己数)", () => {
+    const headline = deliverablesHeadline(view({
+      counts: { total: 9, awaitingAcceptance: 9, accepted: 0, rejected: 0, notDelivered: 1, unpublished: 0 },
+    }).counts);
+    expect(headline).toContain("共 9 份");
+    expect(headline).toContain("待你验收 9");
+  });
+
+  it("视图名两个:待你验收 N / 全部 M", () => {
+    const counts = view({ counts: { total: 9, awaitingAcceptance: 4, accepted: 3, rejected: 1, notDelivered: 1, unpublished: 0 } }).counts;
+    expect(deliverablesFilterLabel("awaiting", counts)).toBe("待你验收 4");
+    expect(deliverablesFilterLabel("all", counts)).toBe("全部 9");
+    expect(isDeliverablesView("awaiting")).toBe(true);
+    expect(isDeliverablesView("nope")).toBe(false);
+  });
+});
+
+// ── ② 飞书那一栏:四种事实各说各的 ──────────────────────────────
+
+describe("② 飞书那一栏:「还没放」与「放不上去」不是一件事", () => {
+  it("已放到飞书 ⇒ 说「已放到」", () => {
+    const note = docNoteOf(row({ docs: [{ host: "feishu", docToken: "d1", url: "u", publishedAt: 1, source: "body", sourcePath: null }] }), "ready");
+    expect(note).toEqual({ kind: "published" });
+  });
+
+  it("按设置必须放、而还没放 ⇒ 「还没放到飞书」", () => {
+    const note = docNoteOf(row({ docRequired: true }), "ready");
+    expect(note).toEqual({ kind: "unpublished", feishuDown: false });
+  });
+
+  it("飞书此刻不通 ⇒ 明说「放不上去」(**不是**「没发」)", () => {
+    const note = docNoteOf(row({ docRequired: true }), "unavailable");
+    expect(note).toEqual({ kind: "unpublished", feishuDown: true });
+  });
+
+  it("不是文档 / 没开这条要求 ⇒ 整栏不出现(不给一句空话)", () => {
+    expect(docNoteOf(row({ docRequired: false }), "ready")).toBeNull();
+    // 旧版本也不提醒
+    expect(docNoteOf(row({ docRequired: true, artifact: artifact({ status: "superseded" }) }), "ready")).toBeNull();
+  });
+
+  it("验收按钮只在「等你验收、且项目没收口」时给", () => {
+    expect(acceptanceOpen(row())).toBe(true);
+    expect(acceptanceOpen(row({
+      artifact: artifact({
+        acceptance: { handedOver: true, verdict: null, note: null, at: null, projectClosed: true },
+      }),
+    }))).toBe(false);
+    expect(acceptanceOpen(row({
+      artifact: artifact({
+        acceptance: { handedOver: true, verdict: "accept", note: null, at: 2, projectClosed: false },
+      }),
+    }))).toBe(false);
+  });
+});
+
+// ── ③ 页面接线 ──────────────────────────────────────────────────
+
+describe("③ 页面:导航、路由、飞书链接", () => {
+  it("左栏第 5 项是「交付物」,带「待你验收」徽标(数来自服务端)", () => {
+    const s = source("app/Sidebar.tsx");
+    expect(s).toContain('route: "deliverables", label: "交付物"');
+    expect(s).toContain("pendingAcceptance");
+    expect(s).toContain("ss-nav-badge");
+  });
+
+  it("路由表里有它,App 接了分支(声明与分支分居两个文件,各自都要在)", () => {
+    expect(source("app/router.ts")).toMatch(/\| "deliverables"/);
+    expect(source("App.tsx")).toContain('route === "deliverables"');
+    expect(source("App.tsx")).toContain("<DeliverablesPage />");
+  });
+
+  it("地址里带 view 与 artifact(可分享)", () => {
+    const s = source("routes/Deliverables.tsx");
+    expect(s).toContain('paramOf(loc, "view")');
+    expect(s).toContain('paramOf(loc, "artifact")');
+    expect(s).toContain("shouldClearSelection");
+  });
+
+  it("飞书文档是外链(新标签 + noreferrer),**不是** iframe", () => {
+    const s = source("features/deliverables/DeliverableBoard.tsx");
+    expect(s).toContain("在飞书打开");
+    expect(s).toContain('target="_blank"');
+    expect(s).toContain('rel="noopener noreferrer"');
+    expect(s).not.toMatch(/<iframe/);
+    expect(s).not.toMatch(/\bsrc=/);
+  });
+
+  it("验收行(对话页行动区)也带飞书链接 —— 甲方在对话里被问到时不必跳页", () => {
+    const s = source("components/deliverable/AcceptancePanel.tsx");
+    expect(s).toContain("在飞书打开");
+    expect(s).toContain("docUrl");
+    expect(s).not.toMatch(/<iframe/);
+  });
+
+  it("项目页的「待验收」指向这一页(不再绕回对话页)", () => {
+    const s = source("lib/dashboard.ts");
+    expect(s).toContain('route: "deliverables"');
+  });
+
+  it("左栏项目行上有「待验收」徽标(此前只影响分组、不出徽标)", () => {
+    const s = source("components/shell/HistoryRail.tsx");
+    // ⚠️ 判据要够锋利:只查 "pendingAcceptance" 会命中分组那一处(它本来就读这一列),
+    // 徽标被摘掉也照样绿 —— **徽标的条件与它的标记要绑在一起**才咬得住。
+    expect(s).toContain('data-role="acceptance-badge"');
+    expect(s).toContain("pendingAcceptance > 0 && (");
+    expect(s).toContain("待验收");
+  });
+
+  it("⚠️ 对话面不许出现角色名(甲方只与「三生」说话)", () => {
+    const s = source("features/deliverables/DeliverableBoard.tsx");
+    for (const name of ["业务经理", "项目经理", "研究员", "工程师", "质检"]) {
+      expect(s.includes(name), `交付物页是甲方看的界面,不该出现「${name}」`).toBe(false);
+    }
+  });
+});

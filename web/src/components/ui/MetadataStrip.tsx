@@ -30,11 +30,18 @@ function MetaCell({ item }: { item: MetaItem }) {
       <span className="flex items-baseline gap-1.5 min-w-0">
         <span className="ss-meta flex-none">{item.label}</span>
         <span className="flex items-baseline gap-1.5 min-w-0 flex-wrap">
-          {item.links.map((l) => (
-            <a key={l.to.route + JSON.stringify(l.to.params)} className="ss-link truncate" href={toHash(l.to)}>
-              {l.label}
-            </a>
-          ))}
+          {item.links.map((l) =>
+            "href" in l ? (
+              // 外部地址(041:飞书文档):新标签打开;`noreferrer` —— 不把本应用的地址带给外面。
+              <a key={l.href} className="ss-link truncate" href={l.href} target="_blank" rel="noopener noreferrer">
+                {l.label}
+              </a>
+            ) : (
+              <a key={l.to.route + JSON.stringify(l.to.params)} className="ss-link truncate" href={toHash(l.to)}>
+                {l.label}
+              </a>
+            ),
+          )}
         </span>
       </span>
     );

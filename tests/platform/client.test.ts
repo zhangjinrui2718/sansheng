@@ -163,7 +163,8 @@ describe("能力面已完整(BC5 接线前置)", () => {
     // 那一刻它就不再是「有没有人偷偷加了工具」的哨兵了。
     // 46 → 52:2026-11-28 的自己的仓库两条(own_read / own_write)与经验库四条
     // (experience_save / experience_retire / experience_search / experience_read,040)。
-    expect(registrySnapshot().implemented).toBe(52);
+    // 52 → 53:2026-11-29 的把文档交付物放到飞书一条(deliverable_publish,041)。
+    expect(registrySnapshot().implemented).toBe(53);
   });
 
   it("client 工具已注册", () => {
