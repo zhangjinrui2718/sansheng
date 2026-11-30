@@ -82,13 +82,27 @@ export function deliverablesFilterLabel(
  * 「待你验收」那一侧留哪几行。**已收口的项目一行都不留** —— 那时验收接口会 409,
  * 服务端的计数也是 0;清单若还列着,就又出现「徽标 0、清单不空」。
  */
+/**
+ * 这份交付物是不是**内部记录**(042):留档给质检与作者看,**不交给甲方**。
+ *
+ * ⚠️ `audience` 为 `null`(没声明)⇒ **不是**内部记录 —— 没声明按交给甲方处理
+ * (旧行为);判错方向要让甲方**看不见**东西,而不是凭空多出验收项。
+ */
+export function isInternal(row: Pick<DeliverableRowView, "artifact">): boolean {
+  return row.artifact.audience === "internal";
+}
+
+/** 「待你验收」那一侧留哪几行(内部记录一律不留)。 */
 export function filterDeliverables(
   items: readonly DeliverableRowView[],
   filter: DeliverableFilter,
 ): readonly DeliverableRowView[] {
   if (filter === "all") return items;
   return items.filter(
-    (i) => deliverableStateOf(i.artifact) === "awaiting" && i.artifact.acceptance?.projectClosed === false,
+    (i) =>
+      !isInternal(i) &&
+      deliverableStateOf(i.artifact) === "awaiting" &&
+      i.artifact.acceptance?.projectClosed === false,
   );
 }
 
@@ -109,6 +123,7 @@ export function deliverablesHeadline(counts: ProjectDeliverablesView["counts"]):
   if (counts.awaitingAcceptance > 0) parts.push(`待你验收 ${counts.awaitingAcceptance}`);
   if (counts.rejected > 0) parts.push(`要改 ${counts.rejected}`);
   if (counts.notDelivered > 0) parts.push(`还没交付 ${counts.notDelivered}`);
+  if (counts.internal > 0) parts.push(`内部记录 ${counts.internal}`);
   return parts.join(" · ");
 }
 

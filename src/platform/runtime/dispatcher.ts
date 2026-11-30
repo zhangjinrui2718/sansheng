@@ -124,7 +124,7 @@ import {
   deliveryAcceptance, deliveredDeliverableIds,
 } from "../storage/repo/deliveryVerdicts.js";
 import {
-  listArtifacts, getArtifact, type ArtifactRow,
+  listArtifacts, getArtifact, isForClient, type ArtifactRow,
 } from "../storage/repo/artifacts.js";
 import {
   listDeliverablePublications, needsFeishuDoc, okPublishedArtifactIds,
@@ -258,6 +258,22 @@ export const TODO_KINDS = [
    * 是**限流不是判据**)。
    */
   "integrate",
+  /**
+   * **该整合而没整合 —— 项目经理去把交付物收敛**(042,2026-11-30)。
+   *
+   * 真机现场:一个项目交出了 **16 份**交付物,甲方在验收清单里看到 9 份,
+   * 而**该给的只有一份**(成稿)。根因:项目经理建过一个「整合交付」的根工作项
+   * (下面挂七条章节子项),但**整棵树被取消**,范围重划成 15 条**平级**工作项,
+   * 每条自己写一份交付物 ⇒ 平台那条「根的子树收口 ⇒ 写一份整合交付物」的判据
+   * 失去了对象(每条平级项自己就是根、自己写一份就算整合完了)。
+   *
+   * 判据:**≥3 份客户端交付物各自独占一棵树**(挂在没有子项的工作项上)。
+   * 门槛是 3 而不是 2:一个项目交 1–2 份独立交付物是常态,不该被叫醒。
+   *
+   * 终止判据:数量降到门槛以下(PM 收敛了 / 标成内部记录了)⇒ 这条待办自己消失;
+   * 数量没降 ⇒ 它按尝试预算被叫三次,然后由升级规则换人(与其它规则同一条纪律)。
+   */
+  "check_integration",
   /**
    * **有已定稿的文档交付物还没放到飞书 —— 项目经理去发**(041,2026-11-29)。
    *
@@ -444,6 +460,9 @@ const PRIORITY: Readonly<Record<TodoKind, number>> = {
   // 那种情况下先让质检把 `review_work` 跑掉,再叫项目经理整合(否则会在
   // 「还有一条 done 没审」时提前整合 —— 而 ② 那一条判据正是禁止这个的)。
   integrate: 10,
+  // 042:「该整合而没整合」排在整合之后 —— 它是**回头**收拾已经交出去的东西,
+  // 不该抢在正常整合前面。
+  check_integration: 10.5,
   // 041:放在整合与交付**之间** —— 整合刚写出的定稿先放飞书,业务经理才拿得到地址。
   // 取 10.5 而不是把后面整排挪一位:别的档位数字有各自的注释与对照,不为插一档全改。
   publish_docs: 10.5,
@@ -806,6 +825,17 @@ export interface RuleFacts {
    * 判据只有 `okPublishedArtifactIds` 一份定义(`repo/deliverablePublications.ts`)。
    */
   readonly publishedDocIds: ReadonlySet<string>;
+  /**
+   * **「各自独占一棵树」的客户端交付物**(042):挂在**没有子项**的工作项上的交付物。
+   *
+   * ⚠️ 它是「该整合而没整合」的信号:真机上 16 份交付物挂在 15 条**平级**工作项上
+   * (项目经理建过一棵整合树,后来整棵树被取消、范围重划成平级项)⇒ 平台判不出
+   * 哪一份才是交给甲方的正式交付物,于是它们照样被交付、照样进验收、照样进飞书。
+   *
+   * 一份交付物若挂在**有子项**的工作项上,那它就是「一棵树的整合结果」——
+   * 那是健康形态,不算这里的事。
+   */
+  readonly unintegratedDeliverables: readonly ArtifactRow[];
   /** 飞书那一环的门(开关 + 通不通)。`undefined` = 没接线。 */
   readonly feishu: FeishuGate | undefined;
   // ── `resolve_blocked_work` 要读的两条结构化事实(见下面那条规则)──────
@@ -1621,6 +1651,43 @@ export const RULES: readonly Rule[] = [
       "等于让流水线静默停在一个「看起来跑过很多次」的地方(§2.11.4 末)。",
   },
   {
+    id: "check_delivery_integration",
+    // 判据是**库里的一组行**(客户端交付物各自独占一棵树),不是一个事件 ——
+    // 所以 `tick` 是唯一的触发名(`artifact_inserted` 只在「刚交出一份」时响一次,
+    // 而「树被拍平」这件事是在**重划范围之后**才成立的)。
+    on: ["tick"],
+    if: (q) => {
+      // ⚠️ **门槛 3**:一个项目交 1–2 份独立交付物是常态,不该被叫醒去「整合」。
+      const scattered = q.unintegratedDeliverables;
+      if (scattered.length < 3) return [];
+      const pm = q.members.find((m) => m.role === "project_manager");
+      if (pm === undefined) return [];
+      // 例行产出的职责项目不交付(与 `handover_deliverable` 同一条口径)。
+      if (q.duty !== null && !q.duty.formal) return [];
+      const ids = scattered.map((a) => a.id).sort();
+      return [{
+        agentId: pm.agentId, role: "project_manager", kind: "check_integration",
+        // key 带集合:收敛掉几份 ⇒ 集合变了 ⇒ 自动拿到新预算(at-least-once,不会漏)。
+        key: `check_integration:${ids.join("+")}`, target: null, refs: ids,
+        targetState: null,
+        label: `${scattered.length} 份交付物各自独占一棵树 —— 收敛成一份`,
+      }];
+    },
+    then: { kind: "check_integration", targetRole: "project_manager" },
+    why:
+      "「一个项目交几份东西给甲方」与「一份东西被拆成了几份」在库里**长得一样**:" +
+      "两者的 kind 都是 deliverable、status 都是 accepted。唯一的差别是**产出边**:" +
+      "健康的形态是「若干子项挂在一棵根下,只在根上写一份交付物」,而拆开了的形态是" +
+      "「每条平级工作项自己写一份」—— 平台于是判不出哪一份才是交给甲方的正式交付物," +
+      "它们会**一起**被交付、一起进验收清单、一起被发到飞书(真机:16 份交付物 → " +
+      "9 份进验收 → 30 份飞书文档,而该给的只有 1 份)。" +
+      "⚠️ 这一条**只能发现、不能替它决定**:是不是同一个交付物被拆开了,平台不知道" +
+      "(它不读标题、也不判断主题)。所以它叫醒的是**项目经理**:" +
+      "若确实是同一个交付物,请把工作项挂成树、只在根上写一份 `audience: client` 的交付物," +
+      "各节的小结写成 `audience: internal`(那些是证据,不是成品);" +
+      "若确实是 N 份独立的东西,那就都留着 —— 这条提醒会在数量降下来后停。",
+  },
+  {
     id: "publish_deliverables",
     // 与 `handover_deliverable` 同一组触发:资格是「定稿的文档交付物」,终止判据是
     // 发布记录那一行(工具写库 + 敲门铃);`tick` 是重启后补跑与飞书恢复后续跑的载体。
@@ -2346,7 +2413,20 @@ function collectRuleFacts(
       kind: "deliverable",
       status: "accepted",
       limit: 500,
-    }),
+      // ⚠️ **只含「交给甲方」的**(042):内部记录是证据,不是成品。
+      // 这一处过滤让交付规则、发布规则、收口门**自动**一致 —— 三个消费者各写一份
+      // 过滤就会漂(而「两份定义迟早漂」是本项目反复付过代价的病)。
+    }).filter((a) => isForClient(a)),
+    // 042:「各自独占一棵树」的交付物(见 `RuleFacts.unintegratedDeliverables`)。
+    unintegratedDeliverables: (() => {
+      const parents = new Set(
+        works.filter((w) => w.parentWorkId !== null).map((w) => w.parentWorkId as string),
+      );
+      const accepted = listArtifacts(db, projectId, {
+        kind: "deliverable", status: "accepted", limit: 500,
+      }).filter((a) => isForClient(a));
+      return accepted.filter((a) => a.workId === null || !parents.has(a.workId));
+    })(),
     deliveredArtifactIds: new Set(deliveredDeliverableIds(db, projectId)),
     // ── 甲方收货这件事(029,2026-10-08)────────────────────────────
     //
@@ -2864,6 +2944,32 @@ export function renderTask(db: Database.Database, todo: DriverTodo, ctx: RenderT
         "**不要自己动手补做子项里的活** —— 你持 `work.update`(该关的关掉、该登记的阻塞登记)," +
         "但执行是执行角色的事。写完之后交付由业务经理接手,不需要你去催。"
       );
+    case "check_integration":
+      return (
+        "# 现在轮到你了:这几份交付物该收敛成一份\n\n" +
+        "下面这 " + String(todo.refs.length) + " 份交付物**各自独占一棵树** —— " +
+        "每份都挂在自己那条没有子项的工作项上。\n\n" +
+        renderScatteredDeliverables(db, todo) +
+        "\n\n**为什么叫醒你**:平台判「哪一份是交给甲方的正式交付物」靠的是**产出边** —— " +
+        "健康的形态是「若干子项挂在一棵根下,只在根上写一份交付物」。而现在每一份都自成一棵," +
+        "平台**分不出**哪一份才是那个成品,于是它们会**一起**被交付、一起进甲方的验收清单、" +
+        "一起被发到飞书(真机:16 份交付物 → 9 份进验收 → 30 份飞书文档,而该给的只有 1 份)。\n\n" +
+        "**怎么收敛**(两份可能,先判断再动手):\n\n" +
+        "1. **如果它们其实是同一个交付物被拆开了**(同一份成稿的各节小结 / 证据记录 / " +
+        "返工记录):\n" +
+        "   - 把同属一个交付物的工作项**挂到一条根工作项下面**(`work_create` 的 `parentWorkId`;" +
+        "平台判「整合完了没有」看的正是根上有没有 `deliverable` 工件)\n" +
+        "   - **只在根上写一份** `board_write({ kind: \"deliverable\", deliverableType: \"html_report\", " +
+        "status: \"accepted\", audience: \"client\", workId: <根工作项 id> })` —— " +
+        "这一份是**交给甲方的成品**\n" +
+        "   - 其它几份(各节小结 / 证据 / 返工记录)是**内部记录**:" +
+        "`board_write({ kind: \"deliverable\", ..., audience: \"internal\" })`。" +
+        "它们是证据,留档给质检与作者看,**不进甲方的验收清单、不进飞书**\n" +
+        "2. **如果它们确实是几份独立的东西**(甲方要的就是好几份),那不用改 —— " +
+        "把提醒留给业务经理去跟甲方确认一句。这条提醒会在数量降下来后停。\n\n" +
+        "⚠️ **别把每条工作项的产出都当成交付物** —— 一个交付物的各节产出应挂在**一条根工作项**下," +
+        "只在根上写一份给甲方的成品,各节的小结写成内部记录。"
+      );
     case "publish_docs":
       return renderPublishTask(db, todo, ctx);
     case "handover":
@@ -3169,6 +3275,21 @@ export function listCandidateDocs(projectRoot: string): string[] {
     .sort((x, y) => y.bytes - x.bytes)
     .slice(0, CANDIDATE_DOC_MAX)
     .map((f) => `- ${f.path}(${f.bytes} 字节)`);
+}
+
+/** 「各自独占一棵树」的那些交付物(042 那一轮的现场清单)。 */
+function renderScatteredDeliverables(db: Database.Database, todo: DriverTodo): string {
+  const rows = todo.refs
+    .map((id) => getArtifact(db, id))
+    .filter((a): a is ArtifactRow => a !== null);
+  if (rows.length === 0) return "(库里已经没有了)";
+  return [
+    "## 各自独占一树的交付物(库里查出来的)",
+    "",
+    ...rows.map((a) =>
+      `- \`${a.id}\`「${a.title}」(${a.status} · 产出边 ${a.workId ?? "无"} · ` +
+      `${a.bodyBytes} 字节)`),
+  ].join("\n");
 }
 
 /**

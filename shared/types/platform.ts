@@ -136,6 +136,18 @@ export type ArtifactStatus = "open" | "accepted" | "rejected" | "superseded";
  */
 export type DeliverableType = "html_report" | "code_service";
 
+/**
+ * 交付物**给谁看**(042,2026-11-30)。
+ *
+ * ⚠️ 真机现场:一个项目交出 17 份交付物,甲方在验收清单里看到 9 份,飞书里躺着
+ * 30 份文档 —— 而**该给的只有一份**(成稿)。其余是「工序记录」(取证摸底 / 某一节的
+ * 写作小结 / 返工记录):它们是**证据**,不是成品。
+ *
+ * 两者在库里原本**完全同形**(kind/status/产出边都一样)⇒ 平台分不出,于是它们
+ * 照样被交付、照样进验收、照样进飞书。这一维就是那个「分不出」的解药。
+ */
+export type DeliverableAudience = "client" | "internal";
+
 export type AskStatus =
   | "open"
   | "answered"
@@ -275,6 +287,11 @@ export interface ProjectDeliverablesView {
     readonly notDelivered: number;
     /** 按设置必须先放到飞书、而还没放成功的 */
     readonly unpublished: number;
+    /**
+     * **内部记录**有几份(042,2026-11-30):取证摸底 / 某一节的小结 / 返工记录 ——
+     * 留档给质检与作者看,**不交给甲方**。它们在列表里,但不占上面任何一个数。
+     */
+    readonly internal: number;
   };
   /** 这个项目在飞书的文件夹(还没建过就是 null)。 */
   readonly folder: { readonly url: string | null } | null;
@@ -465,6 +482,15 @@ export interface ArtifactView {
    * `kind` 再看类型,不能只按类型分支。
    */
   deliverableType: DeliverableType | null;
+  /**
+   * **这份交付物给谁看**(042,2026-11-30)。
+   *
+   *   · `'client'`   —— 交给甲方的正式交付物(会被交付、会被验收、会被发到飞书);
+   *   · `'internal'` —— 内部记录(取证摸底 / 某一节的小结 / 返工记录):留档,
+   *     **不进验收清单、不进飞书**;
+   *   · `null`      —— 没声明,**按 `'client'` 处理**(旧行为)。
+   */
+  audience?: DeliverableAudience | null;
   /**
    * **代码服务的坐标**(`deliverableType === 'code_service'` 时非 null)。
    *
@@ -1855,6 +1881,12 @@ export type TriggerTodoKind =
   | "execute_work"
   | "review_work"
   | "integrate"
+  /**
+   * **该整合而没整合 —— 项目经理去收敛交付物**(042,2026-11-30 +
+   * `check_delivery_integration` 规则)。多份交付物各自独占一棵树,平台分不出
+   * 哪一份才是交给甲方的正式交付物。
+   */
+  | "check_integration"
   /**
    * **有已定稿的文档交付物还没放到飞书 —— 项目经理去发**(041,2026-11-29 +
    * `publish_deliverables` 规则)。整合与交付之间多出的一环;正文是工作记录,

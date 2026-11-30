@@ -29,7 +29,7 @@ import { deliverableTypeLabel, fmtTime } from "@/lib/vocab";
 import {
   DELIVERABLE_STATE_COLOR, DELIVERABLE_STATE_LABEL,
   acceptanceOpen, defaultDeliverablesFilter, deliverableStateOf, deliverablesFilterLabel,
-  deliverablesHeadline, docNoteOf, filterDeliverables,
+  deliverablesHeadline, docNoteOf, filterDeliverables, isInternal,
   type DeliverableFilter,
 } from "@/entities/deliverables";
 import type { DeliverableRowView, ProjectDeliverablesView } from "@shared/types/platform";
@@ -187,6 +187,9 @@ function DeliverableCard(props: {
         ? "未验收 · 项目已收口"
         : DELIVERABLE_STATE_LABEL[st];
   const note = docNoteOf(row, props.feishuDown ? "unavailable" : "ready");
+  // ⚠️ 内部记录(042):留档给质检与作者看,**不交给甲方** —— 它不占验收清单、
+  // 不进飞书,页面上标出来就是了。
+  const internal = isInternal(row);
   const when = row.delivery ? `交付于 ${fmtTime(row.delivery.deliveredAt)}` : `定稿于 ${fmtTime(row.artifact.createdAt)}`;
   return (
     <div
@@ -194,11 +197,17 @@ function DeliverableCard(props: {
       data-role="deliverable"
       data-state={st ?? "none"}
       data-superseded={st === "superseded" ? "true" : undefined}
+      data-internal={internal ? "true" : undefined}
     >
       <div className="ss-deliverable-head">
         {label !== null && st !== null && (
           <span className="ss-deliverable-state" style={{ color: DELIVERABLE_STATE_COLOR[st] }}>
             {label}
+          </span>
+        )}
+        {internal && (
+          <span className="ss-deliverable-state" style={{ color: "var(--text-3)" }}>
+            内部记录
           </span>
         )}
         <span className="ss-deliverable-title">{row.artifact.title || row.artifact.id}</span>

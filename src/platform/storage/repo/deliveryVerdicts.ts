@@ -205,6 +205,26 @@ export function deliveredDeliverableIds(
 }
 
 /**
+ * 这个项目里**给甲方**的交付物 id(042:`audience !== 'internal'`)。
+ *
+ * ⚠️ **内部记录不进这一层**:它们是证据(取证摸底 / 某一节的写作小结 / 返工记录),
+ * 不是交给甲方的成品 —— 让它们进验收清单,甲方就会收到一屏「工序说明」等他签收
+ * (真机:9 份工序说明占了整个验收清单,而真正该给的只有一份成稿)。
+ *
+ * ⚠️ **没声明(`NULL`)算「给甲方」** —— 见 `ArtifactRow.audience`。
+ */
+export function clientDeliverableIds(db: Database.Database, projectId: string): string[] {
+  const rows = db
+    .prepare(
+      `SELECT id FROM artifacts
+       WHERE project_id = ? AND kind = 'deliverable'
+         AND (audience IS NULL OR audience != 'internal')`,
+    )
+    .all(projectId) as Array<{ id: string }>;
+  return rows.map((r) => r.id);
+}
+
+/**
  * 「这个项目的货,甲方收了没有」—— **唯一的那条判据**。
  *
  * 三个消费者读的是同一个答案(少一处就会漂):
@@ -216,8 +236,7 @@ export function deliveredDeliverableIds(
  * 甲方没收到货,谈不上验收。所以 `pending` 的完整含义是
  * **「已经交到你手上、你还没表态」**。
  *
- * ⚠️ `pending` 非空就是「待收货」的判据。它与 `projects.status` 无关:
- * 项目在库里仍然是 `active`(见 029 文件头那段「为什么不加 status 取值」)。
+ * ⚠️ `projects.status` 无关:项目在库里仍然是 `active`(见 029 文件头那段「为什么不加 status 取值」)。
  */
 export interface DeliveryAcceptance {
   /** 有交付会话的交付物 id(平台已经把货交出去了) */
@@ -235,15 +254,19 @@ export function deliveryAcceptance(
   projectId: string,
 ): DeliveryAcceptance {
   const delivered = deliveredDeliverableIds(db, projectId);
+  // ⚠️ **内部记录不算「货」**:它们可能被交付过(历史),但那不是给甲方的成品 ——
+  // 算进来会让验收清单出现甲方永远不该签收的东西(真机:9 份工序说明)。
+  const clientIds = new Set(clientDeliverableIds(db, projectId));
+  const clientDelivered = delivered.filter((id) => clientIds.has(id));
   const latest = latestVerdictsByArtifact(db, projectId);
   const accepted: string[] = [];
   const rejected: string[] = [];
   const pending: string[] = [];
-  for (const id of delivered) {
+  for (const id of clientDelivered) {
     const v = latest.get(id);
     if (v === undefined) pending.push(id);
     else if (v.verdict === "accept") accepted.push(id);
     else rejected.push(id);
   }
-  return { delivered, pending, accepted, rejected };
+  return { delivered: clientDelivered, pending, accepted, rejected };
 }

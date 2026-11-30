@@ -196,6 +196,8 @@ export function toArtifactView(
     // migration 025。**`null` 原样透出** —— 非交付物工件没有类型,
     // 交付物也可能是存量 NULL(016 之后写的 markdown 正文)。
     deliverableType: row.deliverableType,
+    // 042:这份交付物给谁看(`null` = 没声明 ⇒ 交给甲方)。
+    audience: row.audience,
     // migration 026。**只有 `code_service` 才有坐标**,其余一律 null
     // (不给一个「空对象」—— 空对象在界面上会被读成「有坐标但全是空」,
     //  而 `null` 读成「这不是代码服务」,两者是不同的信息)。
@@ -287,6 +289,9 @@ export function toProjectDeliverables(
     };
   });
   const isCurrent = (i: DeliverableRowView): boolean => i.artifact.status === "accepted";
+  // ⚠️ **内部记录不进那几个计数**(042):它们是证据,不是交给甲方的成品 ——
+  // 计进去会让页头说「共 17 份、待你验收 9 份」,而甲方真正要看的只有一份。
+  const isClient = (i: DeliverableRowView): boolean => i.artifact.audience !== "internal";
   const folder = getProjectDocFolder(db, projectId);
   return {
     projectId,
@@ -296,12 +301,14 @@ export function toProjectDeliverables(
     feishu: feishu.health,
     items,
     counts: {
-      total: items.length,
+      total: items.filter(isClient).length,
       awaitingAcceptance: actionableAcceptance(row, acceptance).length,
-      accepted: items.filter((i) => isCurrent(i) && i.artifact.acceptance?.verdict === "accept").length,
-      rejected: items.filter((i) => isCurrent(i) && i.artifact.acceptance?.verdict === "reject").length,
-      notDelivered: items.filter((i) => isCurrent(i) && i.delivery === null).length,
-      unpublished: items.filter((i) => isCurrent(i) && i.docRequired && i.docs.length === 0).length,
+      accepted: items.filter((i) => isCurrent(i) && isClient(i) && i.artifact.acceptance?.verdict === "accept").length,
+      rejected: items.filter((i) => isCurrent(i) && isClient(i) && i.artifact.acceptance?.verdict === "reject").length,
+      notDelivered: items.filter((i) => isCurrent(i) && isClient(i) && i.delivery === null).length,
+      unpublished: items.filter((i) => isCurrent(i) && isClient(i) && i.docRequired && i.docs.length === 0).length,
+      /** 内部记录有几份(042):它们在列表里,但不占上面任何一个数。 */
+      internal: items.filter((i) => !isClient(i)).length,
     },
     folder: folder === null ? null : { url: folder.url },
   };

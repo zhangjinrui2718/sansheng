@@ -16,10 +16,10 @@ import { Type } from "@sinclair/typebox";
 import {
   insertArtifact, getArtifact, listArtifacts, setArtifactStatus,
   addArtifactLink, listLinks, listBackLinks, countArtifactsByKind,
-  ARTIFACT_STATUSES, ARTIFACT_LINK_RELS, DELIVERABLE_TYPES,
-  isArtifactStatus, isArtifactLinkRel, isDeliverableType,
+  ARTIFACT_STATUSES, ARTIFACT_LINK_RELS, DELIVERABLE_TYPES, DELIVERABLE_AUDIENCES,
+  isArtifactStatus, isArtifactLinkRel, isDeliverableType, isDeliverableAudience,
   validateDeliverableBody,
-  type ArtifactStatus, type ArtifactLinkRel, type DeliverableType,
+  type ArtifactStatus, type ArtifactLinkRel, type DeliverableType, type DeliverableAudience,
 } from "../storage/repo/artifacts.js";
 import { isArtifactKind, ARTIFACT_KINDS, type ArtifactKind } from "../identity/role.js";
 import { latestReviewVerdict } from "../storage/repo/reviewVerdicts.js";
@@ -335,13 +335,24 @@ const boardWrite: PlatformTool = {
       }),
     ),
     title: Type.String(),
-    body: Type.String({
-      description:
+    body: Type.String({      description:
         "正文。要能被事后独立读懂 —— 见不到现场等于没有现场。" +
         "`html_report` 时它是一份 HTML 文档;`code_service` 时它是一份 markdown " +
         "说明(这个服务是什么 / 怎么构建 / 怎么部署到 Docker / 端口与外部依赖)。",
     }),
     status: Type.Optional(Type.String({ description: `${ARTIFACT_STATUSES.join(" | ")}(默认 open)` })),
+    audience: Type.Optional(
+      Type.String({
+        description:
+          `**kind='deliverable' 时可选**:这份交付物给谁看。合法值:${DELIVERABLE_AUDIENCES.join(" | ")}。` +
+          "`client` = **交给甲方的正式交付物**(会被交付、会被验收、会被发到飞书);" +
+          "`internal` = **内部记录**(取证摸底 / 某一节的写作小结 / 返工记录):留档、给质检看," +
+          "**不进甲方的验收清单、不进飞书**。" +
+          "⚠️ 不传 = 按 `client` 处理(没声明不等于内部)。" +
+          "⚠️ **别把每条工作项的产出都当成交付物**:同一个交付物的各节产出应挂在**一条根工作项**下," +
+          "只在根上写一份 `client` 交付物;各节的小结写成 `internal`。",
+      }),
+    ),
     metadata: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
     workId: Type.Optional(
       Type.String({
@@ -457,6 +468,30 @@ const boardWrite: PlatformTool = {
       return fail("invalid_args", `未知状态「${statusRaw}」`, ARTIFACT_STATUSES);
     }
 
+    // ── 这份交付物给谁看(migration 042)──────────────────────────
+    //
+    // ⚠️ **只对交付物有意义**:非交付物工件传它是参数错(拒收,不做「静默忽略」——
+    // 静默忽略参数就是替模型把它没做的事抹平了,7-D)。
+    const audienceRaw = readString(args, "audience");
+    let audience: DeliverableAudience | null = null;
+    if (audienceRaw !== undefined) {
+      if (kind !== "deliverable") {
+        return fail(
+          "invalid_args",
+          `audience 只对交付物有意义,而这次写的是 ${kind} —— 非交付物没有「给谁看」这一说。`,
+          DELIVERABLE_AUDIENCES,
+        );
+      }
+      if (!isDeliverableAudience(audienceRaw)) {
+        return fail(
+          "invalid_args",
+          `未知 audience「${audienceRaw}」。合法值:${DELIVERABLE_AUDIENCES.join(" | ")}。`,
+          DELIVERABLE_AUDIENCES,
+        );
+      }
+      audience = audienceRaw;
+    }
+
     // ── 产出边(migration 014)─────────────────────────────────────
     //
     // **每次调用显式指名**。不用会话级的「当前工作项」默认值:一条会话会连跑
@@ -530,6 +565,7 @@ const boardWrite: PlatformTool = {
         updatedAt: at,
         workId,
         deliverableType,
+        audience,
       });
     } catch (err) {
       // 外键失败必须**指名道姓** —— 裸的 "FOREIGN KEY constraint failed" 不说是哪条,

@@ -18,7 +18,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ArtifactView, DeliverableRowView, ProjectDeliverablesView } from "@shared/types/platform";
 import {
   acceptanceOpen, defaultDeliverablesFilter, deliverableStateOf, deliverablesFilterLabel,
-  deliverablesHeadline, docNoteOf, filterDeliverables, isDeliverablesView,
+  deliverablesHeadline, docNoteOf, filterDeliverables, isDeliverablesView, isInternal,
 } from "@/entities/deliverables";
 
 const WEB_SRC = join(process.cwd(), "web/src");
@@ -161,6 +161,28 @@ describe("② 飞书那一栏:「还没放」与「放不上去」不是一件�
       }),
     }))).toBe(false);
   });
+
+  it("内部记录(042):不算交给甲方 —— 不进「待你验收」那一侧、也不进任何计数", () => {
+    const internal = row({
+      artifact: artifact({ audience: "internal" }),
+    });
+    expect(isInternal(internal)).toBe(true);
+    expect(isInternal(row())).toBe(false);
+    // 「待你验收」那一侧不留内部记录
+    expect(filterDeliverables([internal], "awaiting")).toHaveLength(0);
+    // 「没声明」不是内部记录(旧行为:按交给甲方处理)
+    expect(isInternal(row({ artifact: artifact({ audience: null }) }))).toBe(false);
+  });
+
+  it("页头那一句把「内部记录」单列出来(它是事实,不该藏)", () => {
+    const counts = {
+      total: 1, awaitingAcceptance: 1, accepted: 0, rejected: 0,
+      notDelivered: 0, unpublished: 0, internal: 14,
+    };
+    const headline = deliverablesHeadline(counts);
+    expect(headline).toContain("共 1 份");
+    expect(headline).toContain("内部记录 14");
+  });
 });
 
 // ── ③ 页面接线 ──────────────────────────────────────────────────
@@ -214,6 +236,15 @@ describe("③ 页面:导航、路由、飞书链接", () => {
     expect(s).toContain('data-role="acceptance-badge"');
     expect(s).toContain("pendingAcceptance > 0 && (");
     expect(s).toContain("待验收");
+  });
+
+  it("页面上把内部记录标出来(甲方看得见它是留档,不是漏给他)", () => {
+    const s = source("features/deliverables/DeliverableBoard.tsx");
+    // ⚠️ 判据要**绑定**:只查「内部记录」这几个字不够 —— 把它写死在一个永远不渲染的
+    // 分支里,那一行照样在。所以钉的是「这个标记由 internal 这个判断驱动」。
+    expect(s).toContain("{internal && (");
+    expect(s).toContain("data-internal");
+    expect(s).toContain("内部记录");
   });
 
   it("⚠️ 对话面不许出现角色名(甲方只与「三生」说话)", () => {

@@ -162,8 +162,10 @@ describe("B1 · 规则表:每个 `TodoKind` 恰好一条规则(C3 之后 10 条,
     // 同一条待办的两种形态(此前「一摊常设的事,到点你该去做」在库里没有行)。
     // 2026-11-29(041)补上第 22 条 `publish_docs`:有已定稿的文档交付物还没放到飞书 ——
     // 整合与交付之间多出的一环(用户裁决「交付物一定是要飞书文档」)。
-    expect(RULES).toHaveLength(22);
-    expect(TODO_KINDS).toHaveLength(22);
+    // 2026-11-30(042)补上第 23 条 `check_integration`:「该整合而没整合」——
+    // 多份交付物各自独占一棵树,平台判不出哪一份才是交给甲方的正式交付物。
+    expect(RULES).toHaveLength(23);
+    expect(TODO_KINDS).toHaveLength(23);
     // 集合相等 ⇒ 「表产出的 kind」与「闭集」是同一个集合
     expect([...kinds].sort()).toEqual([...TODO_KINDS].sort());
     // 且没有两条规则争同一个 kind(否则「谁负责这一条」没有答案)

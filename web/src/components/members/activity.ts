@@ -28,6 +28,8 @@ const TODO_KIND_LABEL: Record<TriggerTodoKind, string> = {
   rework_rejected: "重做(甲方拒收了交付物)",
   review_work: "审查产出",
   integrate: "整合成果",
+  // 042:该整合而没整合 —— 收敛成一份给甲方的交付物。
+  check_integration: "收敛交付物(该整合而没整合)",
   // 041(2026-11-29):整合与交付之间多出的一环 —— 文档交付物先放到飞书。
   publish_docs: "把文档交付物放到飞书",
   handover: "交付交接",

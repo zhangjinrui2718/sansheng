@@ -242,10 +242,42 @@ export interface ArtifactRow {
    * 那 23 条会得到 23 片空白。
    */
   deliverableType: DeliverableType | null;
+  /**
+   * **这份交付物给谁看**(migration 042)。
+   *
+   *   · `'client'`   —— 交给甲方的正式交付物:会被交付、会被验收、会被发到飞书;
+   *   · `'internal'` —— **内部记录**(取证摸底 / 某一节的写作小结 / 返工记录):
+   *     留档、给质检与作者看,**不进验收清单、不进飞书**;
+   *   · `null`      —— 没声明。**按 `'client'` 处理**(旧行为,向后兼容):
+   *     没声明不等于「内部」—— 判错方向要让甲方**看不见**东西,而不是凭空多出验收项。
+   *
+   * ⚠️ 为什么需要它:真机上 17 份交付物里只有 1 份该给甲方,其余是工序记录,
+   * 而两者在库里**完全同形**(kind/status/产出边都一样)⇒ 平台分不出,于是它们
+   * 照样被交付、照样进验收、照样进飞书。**这一列是那个「分不出」的解药。**
+   */
+  audience: DeliverableAudience | null;
+}
+
+/** 交付物给谁看。闭集在 TS 里(与 025/026 的 `deliverable_type` 同一套路)。 */
+export type DeliverableAudience = "client" | "internal";
+export const DELIVERABLE_AUDIENCES: readonly DeliverableAudience[] = ["client", "internal"];
+
+export function isDeliverableAudience(v: unknown): v is DeliverableAudience {
+  return typeof v === "string" && (DELIVERABLE_AUDIENCES as readonly string[]).includes(v);
 }
 
 /**
- * 插入用的一行。`workId` / `deliverableType` / `commitSha` 可省:
+ * 这份交付物**是不是给甲方的**。
+ *
+ * ⚠️ **`null` ⇒ 是**(没声明按交给甲方处理,见 {@link ArtifactRow.audience})。
+ * 这条判据只有这一份定义:交付规则、发布规则、验收清单、读面计数都调它。
+ */
+export function isForClient(a: Pick<ArtifactRow, "audience">): boolean {
+  return a.audience !== "internal";
+}
+
+/**
+ * 插入用的一行。`workId` / `deliverableType` / `commitSha` / `audience` 可省:
  * 多数工件不是「某条工作项的产出」,而**所有非交付物工件都没有类型**;
  * `commitSha` 则总是**后填**的(提交发生在回合边界,插行发生在工具调用里)。
  *
@@ -254,10 +286,14 @@ export interface ArtifactRow {
  * 这把 `bodyPath` / `bodySha256` / `bodyBytes` 三个事实交进来。仓储**不碰磁盘**、
  * 也**不自己算哈希**:它只回答「schema 允许的 kind」与「数据完整性」。
  */
-export type NewArtifactRow = Omit<ArtifactRow, "workId" | "deliverableType" | "commitSha"> & {
+export type NewArtifactRow = Omit<
+  ArtifactRow,
+  "workId" | "deliverableType" | "commitSha" | "audience"
+> & {
   readonly workId?: string | null;
   readonly deliverableType?: DeliverableType | null;
   readonly commitSha?: string | null;
+  readonly audience?: DeliverableAudience | null;
 };
 
 interface RawArtifact {
@@ -277,6 +313,8 @@ interface RawArtifact {
   work_id: string | null;
   deliverable_type: string | null;
   commit_sha: string | null;
+  /** 042 之后的列;更早的库读出来是 undefined ⇒ `?? null` ⇒「没声明」。 */
+  audience: string | null;
 }
 
 /** 行 → 领域对象。边界处校验闭合集,不让未定义的 kind/status/类型冒充类型。 */
@@ -330,6 +368,15 @@ function rowToArtifact(raw: RawArtifact): ArtifactRow {
     // 「没有产出工作项」,不让字段名缺失变成类型层的一句谎话。
     workId: raw.work_id ?? null,
     deliverableType,
+    // 042 之前建的库读出来是 undefined ⇒ 如实当成「没声明」(= 交给甲方)。
+    audience: raw.audience === undefined || raw.audience === null
+      ? null
+      : (() => {
+          if (!isDeliverableAudience(raw.audience)) {
+            throw new Error(`artifacts 表里出现未定义 audience「${raw.audience}」(id=${raw.id})`);
+          }
+          return raw.audience;
+        })(),
   };
 }
 
@@ -339,8 +386,8 @@ export function insertArtifact(db: Database.Database, row: NewArtifactRow): void
   db.prepare(
     `INSERT INTO artifacts (id, project_id, conversation_id, kind, status, author_agent_id,
                             title, body_path, body_sha256, body_bytes, metadata_json,
-                            created_at, updated_at, work_id, deliverable_type, commit_sha)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                            created_at, updated_at, work_id, deliverable_type, commit_sha, audience)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     row.id, row.projectId, row.conversationId, row.kind, row.status, row.authorAgentId,
     row.title, row.bodyPath, row.bodySha256, row.bodyBytes, row.metadataJson,
@@ -348,6 +395,7 @@ export function insertArtifact(db: Database.Database, row: NewArtifactRow): void
     row.workId ?? null,
     row.deliverableType ?? null,
     row.commitSha ?? null,
+    row.audience ?? null,
   );
 }
 

@@ -100,7 +100,7 @@ const BASELINE: Record<string, number> = {
   // 2026-11-29(交付物放到飞书,041):「交付物」页 —— 一个项目的全部交付物在一处(用户原话
   // 「让我验收的东西,我都找不到在哪里」)。页头两个数、视图切换两个标签、每张卡的
   // 状态/飞书地址/查看正文/验收/裁决历史、三种空态与「飞书此刻连不上」一行。没有悬停。
-  "features/deliverables/DeliverableBoard.tsx": 204,
+  "features/deliverables/DeliverableBoard.tsx": 208,
   "features/chat/StreamFacts.tsx": 24,
   "features/chat/ThinkingBlock.tsx": 25,
   "features/chat/ToolCallCard.tsx": 0,
@@ -222,7 +222,7 @@ const BASELINE: Record<string, number> = {
   "entities/questionScope.ts": 0,
   // 2026-11-29(交付物放到飞书,041):交付物五步的名字与两句说明(「还没放到飞书」两种)——
   // 交付物页与工件序列行共用的那一份判据。
-  "entities/deliverables.ts": 34,
+  "entities/deliverables.ts": 38,
   "lib/relations.ts": 107,
   "app/router.ts": 0,
   "shared/lib/scroll.ts": 0,
@@ -240,7 +240,7 @@ const BASELINE: Record<string, number> = {
   // 2026-11-27(职责,039):190 → 204(+14,新待办名「职责到点:开工列功课 / 收工写自省」
   // —— 成员页是内部视图,待办名必须逐条有中文读法,否则显示英文)。
   // 2026-11-29(交付物放到飞书,041):204 → 214(+10,新待办名「把文档交付物放到飞书」)。
-  "components/members/activity.ts": 214,
+  "components/members/activity.ts": 226,
   // 「此刻状态」三态行(读不到 ≠ 空闲;没拿到 ≠ 读不到)—— 板与面板共用一份。
   "components/members/TurnStatus.tsx": 53,
   // 全员并发板的卡面(谁在跑/手上活/欠什么/实时行;悬停只有角标口径)。
@@ -266,7 +266,7 @@ const BASELINE: Record<string, number> = {
 const TOTAL_BASELINE = Object.values(BASELINE).reduce((a, b) => a + b, 0);
 
 describe("可见文字预算:屏上的中文只许减不许增", () => {
-  it("① 每个文件 ≤ 基线,总量 ≤ 10631", () => {
+  it("① 每个文件 ≤ 基线,总量 ≤ 10651", () => {
     const over: string[] = [];
     let total = 0;
     for (const abs of walk(WEB_SRC)) {
@@ -312,7 +312,7 @@ describe("可见文字预算:屏上的中文只许减不许增", () => {
     // 「交付物」标签与「待验收」徽标、验收行的「在飞书打开」、抽屉的「飞书文档」一格、
     // 成员页的新待办名;ArtifactFlow −16 与 dashboard −2 是同一件事的减法)。这是新功能的
     // 全部界面文字,不是放水:没有悬停,每一句都对着一个用户要看的数或要做的动作。
-    expect(total).toBeLessThanOrEqual(10631);
+    expect(total).toBeLessThanOrEqual(10651);
   });
 
   it("② 基线表覆盖所有文件(不许有文件悄悄逃出仪器)", () => {
