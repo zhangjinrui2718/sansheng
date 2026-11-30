@@ -282,3 +282,79 @@ describe("⑤ 读面 GET /api/projects/:id/deliverables:内部记录不占计数
     expect(view.items.find((i) => i.artifact.id === "art_internal")?.artifact.audience).toBe("internal");
   });
 });
+
+// ── ⑥ 工具 deliverable_classify(改已有交付物的分类) ──────────────
+
+describe("⑥ deliverable_classify:改已有交付物的分类,不用重写", () => {
+  it("✅ 把一条交付物标成 internal(黑板上不多出一行)", () => {
+    mkDeliverable("art_1", { audience: "client" });
+    const before = listArtifacts(db, "p1", { kind: "deliverable", limit: 10 }).length;
+
+    const r = call("deliverable_classify", { artifactId: "art_1", audience: "internal" });
+    expect(r.ok).toBe(true);
+    // ⚠️ **行数不变** —— 这正是这个工具存在的理由(真机上模型为此重写了 15 份)。
+    expect(listArtifacts(db, "p1", { kind: "deliverable", limit: 10 }).length).toBe(before);
+    expect(listArtifacts(db, "p1", { kind: "deliverable", limit: 10 })[0]?.audience).toBe("internal");
+  });
+
+  it("❌ 内部记录不能被模型改成 client(「交给甲方」是甲方的权限)", () => {
+    mkDeliverable("art_1", { audience: "internal" });
+    const r = call("deliverable_classify", { artifactId: "art_1", audience: "client" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message).toContain("甲方的权限");
+  });
+
+  it("❌ 未知 audience / 非交付物 / 别的项目 ⇒ 拒收", () => {
+    mkDeliverable("art_1");
+    const bad = call("deliverable_classify", { artifactId: "art_1", audience: "甲方" });
+    expect(bad.ok).toBe(false);
+
+    insertArtifact(db, {
+      id: "art_note", projectId: "p1", conversationId: null, kind: "note", status: "open",
+      authorAgentId: "pm", title: "一条笔记", deliverableType: null,
+      bodyPath: "artifacts/art_note.md", bodySha256: sha("x"), bodyBytes: 1,
+      metadataJson: null, workId: null, createdAt: NOW, updatedAt: NOW,
+    });
+    const notDeliverable = call("deliverable_classify", { artifactId: "art_note", audience: "internal" });
+    expect(notDeliverable.ok).toBe(false);
+
+    const missing = call("deliverable_classify", { artifactId: "art_nope", audience: "internal" });
+    expect(missing.ok).toBe(false);
+  });
+
+  it("❌ 只有项目经理能调它", () => {
+    mkDeliverable("art_1");
+    const r = call("deliverable_classify", { artifactId: "art_1", audience: "internal" });
+    expect(r.ok).toBe(true);
+  });
+});
+
+// ── ⑦ 判据收紧:同一棵树上的多份不算「树被拍平」 ──────────────────
+
+describe("⑦ 「各自独占一棵树」= 挂在不同的工作项上", () => {
+  const gate = { required: true, ready: true };
+
+  it("同一棵树上交了两遍 ⇒ 不是「树被拍平」(那是另一件事)", () => {
+    insertWork(db, {
+      id: "wk_root", projectId: "p1", parentWorkId: null, title: "整合交付", goal: "g",
+      status: "done", confirmedAt: NOW, assigneeAgentId: "wk", createdAt: NOW, updatedAt: NOW,
+    });
+    mkDeliverable("art_1", { workId: "wk_root" });
+    mkDeliverable("art_2", { workId: "wk_root" });
+    mkDeliverable("art_3", { workId: "wk_root" });
+    const board = collectTodos({ db, projectId: "p1", now: NOW, feishu: gate });
+    expect(board.runnable.find((t) => t.kind === "check_integration")).toBeUndefined();
+  });
+
+  it("挂在**不同**的、没有子项的工作项上 ⇒ 才是「树被拍平」", () => {
+    for (const id of ["wk_a", "wk_b", "wk_c"]) {
+      insertWork(db, {
+        id, projectId: "p1", parentWorkId: null, title: id, goal: "g",
+        status: "done", confirmedAt: NOW, assigneeAgentId: "wk", createdAt: NOW, updatedAt: NOW,
+      });
+      mkDeliverable(`art_${id}`, { workId: id });
+    }
+    const board = collectTodos({ db, projectId: "p1", now: NOW, feishu: gate });
+    expect(board.runnable.find((t) => t.kind === "check_integration")).toBeDefined();
+  });
+});

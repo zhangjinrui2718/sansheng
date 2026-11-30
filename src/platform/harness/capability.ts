@@ -258,7 +258,8 @@ export type PlatformToolName =
   | "duty_run_open" | "duty_run_close"
   | "own_read" | "own_write"
   | "experience_save" | "experience_retire" | "experience_search" | "experience_read"
-  | "deliverable_publish";
+  | "deliverable_publish"
+  | "deliverable_classify";
 
 export type ToolName = SdkToolName | PlatformToolName;
 
@@ -339,7 +340,10 @@ export const CAPABILITY_TOOLS: Readonly<Record<Capability, readonly ToolName[]>>
   "experience.read": ["experience_search", "experience_read"],
   "experience.write": ["experience_save", "experience_retire"],
   // 041:把一条已定稿的文档交付物放到飞书(导入 + 读回核对 + 记账,都在这一个工具里)。
-  "deliverable.publish": ["deliverable_publish"],
+  // 042:`deliverable_classify` 挂在这一族 —— 它改的是一条交付物的**分类标签**
+  // (给谁看),不是正文(正文仍然不可原地改:那条原则守的是正文与它的哈希 / 产出边)。
+  // 与「放到飞书」同一族是刻意的:两件都是**交付物这一族的事**,只给项目经理。
+  "deliverable.publish": ["deliverable_publish", "deliverable_classify"],
 };
 
 /** SDK 内置工具名集合。**必须先于 PLATFORM_TOOLS 初始化** —— 后者在模块加载期

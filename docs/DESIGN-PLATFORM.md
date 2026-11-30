@@ -1286,7 +1286,7 @@ export type Capability =
 | `collab.meeting.conclude` | `meeting_conclude` | meetingId, summary, decisions[], actions[] | 会议落终态 + 纪要入黑板 |
 | `collab.escalate` | `escalate` | reason, context, hypothesis, options[] | `{ escalationId, escalatedTo }` |
 | `blackboard.read` | `board_list` / `board_read` | 见下 | |
-| `blackboard.write` | `board_write` | projectId, kind, title, body, status?, links? | artifact id |
+| `blackboard.write` | `board_write` | projectId, kind, title, body, status?, links?, deliverableType?, audience? | artifact id |
 | `change.propose` | `change_propose` | projectId, title, rationale, impact[], affectedWorkIds[] | changeId |
 | `change.review` | `change_review` | changeId, verdict, comment | |
 | `change.read` | `change_list` / `change_read` | projectId, status? / changeId | 变更的列表 / 详情 |
@@ -1312,9 +1312,9 @@ export type Capability =
 | `experience.read` | `experience_search`, `experience_read` | `experience_search`: query, limit?, kind? · `experience_read`: noteId | 自己的经验库里最相关的片段(标题 + 出处 + 摘录 + noteId)/ 一条全文 |
 | `experience.write` | `experience_save`, `experience_retire` | `experience_save`: kind(lesson\|research), title, content, source?, noteId?, sourceProjectId? · `experience_retire`: noteId, reason | 新建或改写一条(research 必带 source;在用上限 500 条)/ 把一条标成退休(不再被检索到,读得到、改得活) |
 | `duty.run` | `duty_run_open`, `duty_run_close` | `duty_run_open`: steps[]（title, criterion, 1–3 步）· `duty_run_close`: done, notDone, nextChange, gaps, learned, cause?, steps[]（done, note?） | 功课记录:开工写下这一轮的功课、收工写自省(有失败时 `cause` 必填)。只给业务经理(039) |
-| `deliverable.publish` | `deliverable_publish` | artifactId, file?(项目仓里的 Markdown 成稿,相对路径), retryIncomplete? | 飞书文档的地址(平台导入、读回核对过是完整的、记了账);「导入不完整」如实报并给出处置。只给项目经理(041) |
+| `deliverable.publish` | `deliverable_publish`, `deliverable_classify` | `deliverable_publish`: artifactId, file?(项目仓里的 Markdown 成稿,相对路径), retryIncomplete? · `deliverable_classify`: artifactId, audience | 飞书文档的地址(平台导入、读回核对过是完整的、记了账);「导入不完整」如实报并给出处置 / 改了分类的确认。只给项目经理(041、042) |
 
-**44 条 capability 展开成 60 个工具。**
+**44 条 capability 展开成 61 个工具。**
 
 > 2026-10-16:35 → 37 条(MCP 的 `mcp.read` / `mcp.grant`)、45 → **48** 个工具
 > (新增 `mcp_list` / `mcp_grant` / `mcp_revoke` 三条 —— **是三条不是两条**,
@@ -1329,6 +1329,8 @@ export type Capability =
 > —— 自己的仓库与经验库)。
 > 2026-11-29(041):43 → **44** 条(`deliverable.publish`)、59 → **60** 个工具
 > (`deliverable_publish` —— 把文档交付物放到飞书,只给项目经理)。
+> 2026-11-30(042):44 条不变、60 → **61** 个工具(`deliverable_classify` —— 给**已有**的
+> 交付物改分类;挂在 `blackboard.write` 下,因为它改的是一条工件的**分类标签**而不是正文)。
 
 ### 3.3 角色解析:工具收角色,存储存 agent
 

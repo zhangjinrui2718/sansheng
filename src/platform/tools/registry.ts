@@ -43,6 +43,7 @@ import { DUTY_TOOLS } from "./duty.js";
 import { OWN_TOOLS } from "./own.js";
 import { EXPERIENCE_TOOLS } from "./experience.js";
 import { DELIVERABLE_PUBLISH_TOOLS } from "./deliverable.js";
+import { DELIVERABLE_CLASSIFY_TOOLS } from "./deliverableClassify.js";
 import { fail, type PlatformTool, type ToolResult, type ToolRunContext } from "./types.js";
 
 /** 已实现的全部平台工具。BC2 / BC7 的工具在各自批次落地后并入这里。 */
@@ -69,6 +70,8 @@ export const ALL_PLATFORM_TOOLS: readonly PlatformTool[] = [
   ...EXPERIENCE_TOOLS,
   // 041:把文档交付物放到飞书(deliverable.publish,只给项目经理)。
   ...DELIVERABLE_PUBLISH_TOOLS,
+  // 042:给已有的交付物改分类(否则模型只能重写一份,黑板上会多出重复的留档)。
+  ...DELIVERABLE_CLASSIFY_TOOLS,
 ];
 
 /** 工具名 → 工具定义 */

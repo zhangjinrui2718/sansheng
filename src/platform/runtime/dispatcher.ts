@@ -2425,7 +2425,22 @@ function collectRuleFacts(
       const accepted = listArtifacts(db, projectId, {
         kind: "deliverable", status: "accepted", limit: 500,
       }).filter((a) => isForClient(a));
-      return accepted.filter((a) => a.workId === null || !parents.has(a.workId));
+      // ⚠️ **同一棵树上交了好几遍不算「树被拍平」** —— 那是另一个问题
+      // (「同一份东西交了几次」),不是这一条要说的。判据要钉住「**各自**」:
+      // 挂在**不同的**工作项上、且那些工作项都没有子项。
+      const soloWorkIds = new Set(
+        works.filter((w) => w.parentWorkId === null && !parents.has(w.id)).map((w) => w.id),
+      );
+      const hit = new Map<string, number>();
+      for (const a of accepted) {
+        if (a.workId !== null && soloWorkIds.has(a.workId)) {
+          hit.set(a.workId, (hit.get(a.workId) ?? 0) + 1);
+        }
+      }
+      // 只有「被独占的工作项」≥ 2 个 ⇒ 才是「树被拍平了」(一个工作项上多份不算)。
+      const soloWorkIdsHit = [...hit.entries()].filter(([, n]) => n >= 1).map(([id]) => id);
+      if (soloWorkIdsHit.length < 2) return [];
+      return accepted.filter((a) => a.workId !== null && soloWorkIdsHit.includes(a.workId));
     })(),
     deliveredArtifactIds: new Set(deliveredDeliverableIds(db, projectId)),
     // ── 甲方收货这件事(029,2026-10-08)────────────────────────────

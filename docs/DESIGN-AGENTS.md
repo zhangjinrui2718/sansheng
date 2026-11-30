@@ -194,13 +194,13 @@
     "blocker_open", "blocker_update", "blocker_list", "blocker_read",
     "memory_search", "knowledge_search", "knowledge_read",
     "mcp_list", "mcp_grant", "mcp_revoke",
-    "deliverable_publish"
+    "deliverable_publish", "deliverable_classify"
   ],
   "deny": ["ask_client", "tell_client", "project_update", "project_close"]
 }
 ```
 
-**35 个工具。** `deny` 里显式列了四项,都是**它拿不到且不该拿到**的:对甲方说话的两个,和改项目范围的两个(改范围要走 `change_propose`)。这是有意的可见性 —— 比让它们在 UI 上「不存在」更能说明边界。
+**36 个工具。** `deny` 里显式列了四项,都是**它拿不到且不该拿到**的:对甲方说话的两个,和改项目范围的两个(改范围要走 `change_propose`)。这是有意的可见性 —— 比让它们在 UI 上「不存在」更能说明边界。
 
 > 2026-11-29(041):多一条 `deliverable_publish` —— 把已定稿的文档交付物放到飞书(平台代调 lark-cli、读回核对、记账)。
 

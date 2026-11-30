@@ -21,6 +21,10 @@ ROOT = Path(__file__).resolve().parent.parent
 # 误判成「没改坏」,Wave 2d 的教训)。
 TESTS = [
     "tests/platform/deliverable-audience.test.ts",
+    # 工具注册与能力映射的一致性(新工具挂在哪条能力下,被谁持有)
+    "tests/platform/client.test.ts",
+    "tests/platform/tool-briefs.test.ts",
+    "tests/platform/design-conformance.test.ts",
     # 交付 / 发布 / 验收三处读的是同一个判据 —— 动任何一处都要被这几份抓到
     "tests/platform/feishu-publish.test.ts",
     "tests/platform/feishu-host.test.ts",
@@ -91,9 +95,15 @@ MUTATIONS = [
     ),
     (
         "A7", DISP,
-        J("      return accepted.filter((a) => a.workId === null || !parents.has(a.workId));"),
-        J("      return accepted;"),
-        "「各自独占一棵树」的判据失效(挂在一棵真树上的交付物也被当成散落的)",
+        J("          hit.set(a.workId, (hit.get(a.workId) ?? 0) + 1);"),
+        J("          hit.set(a.id, (hit.get(a.id) ?? 0) + 1);"),
+        "「各自独占一棵树」的判据失效(按交付物计数 ⇒ 同一棵树上的多份也算「各自」)",
+    ),
+    (
+        "A7b", DISP,
+        J("      if (soloWorkIdsHit.length < 2) return [];"),
+        J("      if (soloWorkIdsHit.length < 1) return [];"),
+        "门槛降到 1 ⇒ 一个项目交一份独立交付物就被叫醒去「整合」",
     ),
     # ── 写入侧 ──────────────────────────────────────────────────────
     (
@@ -120,6 +130,21 @@ MUTATIONS = [
         J("      unpublished: items.filter((i) => isCurrent(i) && isClient(i) && i.docRequired && i.docs.length === 0).length,"),
         J("      unpublished: items.filter((i) => isCurrent(i) && i.docRequired && i.docs.length === 0).length,"),
         "「还没放到飞书」的计数把内部记录也算进去",
+    ),
+    # ── 新工具:改已有交付物的分类(042 的第二半)──────────────────────
+    (
+        "A14", "src/platform/tools/deliverableClassify.ts",
+        J("    ctx.db",
+          "      .prepare(`UPDATE artifacts SET audience = ? WHERE id = ?`)",
+          "      .run(audienceRaw, id);"),
+        J("    // 变异:不写库(声明改了、其实没改 —— 分类是会说话的谎话)"),
+        "分类改了却没落库(黑板上还是旧分类)",
+    ),
+    (
+        "A15", "src/platform/tools/deliverableClassify.ts",
+        J("    if (audienceRaw === \"client\" && a.audience === \"internal\") {"),
+        J("    if (false) {"),
+        "内部记录能被模型改成 client(模型替甲方决定「交给甲方」)",
     ),
     # ── 前端 ────────────────────────────────────────────────────────
     (
