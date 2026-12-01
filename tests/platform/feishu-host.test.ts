@@ -96,7 +96,11 @@ function fakeLarkCli(opts: { down?: boolean } = {}): { runner: LarkRunner; calls
     }
     const args = run.args;
     if (args[0] === "whoami") {
-      return { ok: true, data: { identity: "user", available: true, onBehalfOf: { userName: "Fuyao" } } };
+      return { ok: true, data: { identity: "user", available: true, onBehalfOf: { userName: "Fuyao", openId: "ou_test" } } };
+    }
+    if (args[0] === "im" && args[1] === "+messages-send") {
+      // 043:交付通知(甲方在手机上收到的那一条)。
+      return { ok: true, data: { chat_id: "oc_test", message_id: "om_test" } };
     }
     if (args[0] === "drive" && args[1] === "+create-folder") {
       return { ok: true, data: { folder_token: "fld_fake", url: null } };
@@ -269,6 +273,12 @@ describe("① 宿主级:定稿 ⇒ 叫醒项目经理 ⇒ 发到飞书 ⇒ 交�
       `SELECT id FROM project_sessions WHERE deliverable_artifact_id = 'art_d1'`,
     ).all() as Array<{ id: string }>;
     expect(sessions.length).toBe(1);
+    // ⑤ 043:交付那一刻,甲方在手机上收到的那条通知(带飞书文档地址)
+    // ⚠️ 三生的界面在 127.0.0.1,甲方在手机上打不开 ⇒ 这条消息是他唯一的即时入口。
+    const sent = lark.calls.find((c) => c[0] === "im" && c[1] === "+messages-send");
+    expect(sent, "交付时要给甲方发一条飞书消息").toBeDefined();
+    expect(sent).toContain("ou_test");
+    expect(sent!.some((a) => a.includes("docx/docc_fake"))).toBe(true);
   });
 
   it("❌ 飞书不通 ⇒ 不叫醒项目经理(不烧他的额度),并落一条平台通知", async () => {

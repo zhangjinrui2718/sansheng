@@ -3706,10 +3706,15 @@ export interface DrainDeps {
    */
   readonly feishu?: DrainFeishuHooks;
   /**
-   * 项目根的**绝对路径** —— 只给发布那一轮的任务正文用(扫「项目仓里可能的成稿」,
-   * 项目经理自己没有列文件的工具)。不传就不扫,正文如实写「没扫」。
+   * 项目根的**绝对路径** —— 只给发布那一轮的任务正文用(扫「项目仓里更像成稿的
+   * Markdown」,项目经理自己没有列文件的工具)。不传就不扫,正文如实写「没扫」。
    */
   readonly projectRoot?: string;
+  /**
+   * 交付时给甲方发一条飞书消息(043)。**可选**:不接 ⇒ 不发通知(交付照旧成立)。
+   * 传了 ⇒ 平台在交付线开出来的那一刻调它,带交付物标题与它的飞书文档地址。
+   */
+  readonly notifyDelivery?: (artifactId: string) => Promise<{ ok: boolean; reason?: string } | null>;
 }
 
 /** 见 {@link DrainProjectDeps.feishu}。 */
@@ -4246,6 +4251,22 @@ export async function drainProject(deps: DrainDeps): Promise<DrainResult> {
           deps.log(
             `dispatcher: 交付物 ${todo.target} 的对话已开出来(${r.sessionId},通道 client)`,
           );
+          // ── 甲方手机上那条通知(043)────────────────────────────────
+          //
+          // 「交付」这件事有两条腿:库里开一条交付线(甲方在界面里看得到),
+          // 与**飞书上一条消息**(甲方在手机上收到)。后者不是「顺便提醒」——
+          // 三生的界面在 127.0.0.1,甲方在手机上打不开,所以飞书消息是他唯一的
+          // 即时入口。
+          //
+          // ⚠️ **发不出去不许阻塞交付**:交付是**库里的一行**(交付会话 + 发布记录),
+          // 消息只是通知。失败时如实记一笔,交付照旧成立。
+          const notice = await deps.notifyDelivery?.(todo.target);
+          if (notice !== undefined && notice !== null && notice.ok !== true) {
+            deps.log(
+              `dispatcher: 交付物 ${todo.target} 的飞书通知没发出去(${notice.reason})—— ` +
+                "交付照旧成立(甲方在界面里看得到),只是他手机上没收到提醒",
+            );
+          }
         }
       }
     }

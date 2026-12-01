@@ -104,7 +104,7 @@ import {
   noteProviderFailure as noteProviderBrake,
 } from "../runtime/providerBrake.js";
 import { listPendingDispatchEvents } from "../storage/repo/dispatch.js";
-import { unpublishedDocCount } from "../storage/repo/deliverablePublications.js";
+import { unpublishedDocCount, okDocsOfArtifact } from "../storage/repo/deliverablePublications.js";
 import { createLarkCliRunner, type LarkRunner } from "../feishu/larkCli.js";
 import type { FeishuHealth } from "../feishu/port.js";
 // ⚠️ **`todoKindReachesClient` 是**值**导入,所以走相对路径而不是 `@shared/*`** ——
@@ -3689,6 +3689,23 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
             },
             // 发布那一轮的任务正文要扫「项目仓里更像成稿的 Markdown」。
             projectRoot: projectRoot(projectId),
+          }
+        : {}),
+      // 043:交付时给甲方发一条飞书消息(他在手机上收到的那个提醒)。
+      // 收件人 = 登录 lark-cli 的那个人(= 这台机器的主人 = 甲方);发不出去不阻塞交付。
+      ...(feishuDocs !== undefined
+        ? {
+            notifyDelivery: async (artifactId: string) => {
+              const a = getArtifact(db, artifactId);
+              if (a === null) return null;
+              const docs = okDocsOfArtifact(db, artifactId);
+              const r = await feishuDocs.notifyDelivery({
+                title: a.title,
+                docUrl: docs[0]?.url ?? null,
+                note: `《${a.title}》已经交给你了`,
+              });
+              return r.ok ? { ok: true } : { ok: false, reason: r.reason };
+            },
           }
         : {}),
       // `todoKind` 是 `drainProject` 传下来的**真值**(`todo.kind`)。宿主在这里

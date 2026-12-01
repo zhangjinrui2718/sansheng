@@ -29,7 +29,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   FEISHU_ROOT_FOLDER_NAME, MAX_DOC_TITLE_CHARS, isInfraFailure,
-  type FeishuDocsPort, type FeishuFailure, type FeishuFailureKind, type FeishuHealth,
+  type DeliveryNotice, type FeishuDocsPort, type FeishuFailure, type FeishuFailureKind, type FeishuHealth,
   type FeishuPolicy, type FeishuResult, type FeishuStatusView, type FolderCreated,
   type PublishInput, type PublishResult,
 } from "./port.js";
@@ -296,6 +296,34 @@ export function createFeishuDocs(opts: FeishuDocsOptions): FeishuDocsPort {
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
+    },
+    async notifyDelivery(input: DeliveryNotice): Promise<FeishuResult<void>> {
+      // ⚠️ **没有飞书文档地址就不发**:一份没放到飞书的交付物,消息里没有他能点开的东西
+      // —— 那条消息只会变成又一条「系统在响」的噪音。
+      if (input.docUrl === null || input.docUrl === "") {
+        return { ok: true, value: undefined };
+      }
+      const who = await runner({ args: ["whoami"], timeoutMs: 15_000, shape: "object" });
+      if (!who.ok) return { ok: false, kind: who.kind, reason: who.reason };
+      const w = asRecord(who.data);
+      const onBehalf = asRecord(w?.["onBehalfOf"]);
+      const openId = typeof onBehalf?.["openId"] === "string" ? (onBehalf["openId"] as string) : "";
+      if (openId === "") {
+        return { ok: false, kind: "auth", reason: "不知道该发给谁(lark-cli 没报出登录者的 open_id)" };
+      }
+      const lines = [
+        `**三生交付** · ${input.title}`,
+        "",
+        input.note === null || input.note === "" ? "" : input.note,
+        input.note === null || input.note === "" ? "" : "",
+        `飞书文档:${input.docUrl}`,
+      ];
+      const o = await runner({
+        args: ["im", "+messages-send", "--as", "bot", "--user-id", openId, "--markdown", lines.join("\n")],
+        timeoutMs: 30_000,
+      });
+      if (!o.ok) return { ok: false, kind: o.kind, reason: o.reason };
+      return { ok: true, value: undefined };
     },
   };
   return port;

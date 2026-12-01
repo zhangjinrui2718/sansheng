@@ -150,6 +150,22 @@ export type PublishResult =
     }
   | FeishuFailure;
 
+/**
+ * 一次「交付通知」—— 把交付物与它的飞书文档地址送到甲方手机上。
+ *
+ * ⚠️ **通知失败不许阻塞交付**:交付是**库里的一行**(交付会话 + 发布记录),
+ * 消息只是这条腿的通知。发不出去时交付照旧成立(甲方在界面里照样看得到),
+ * 只是他手机上没收到提醒 —— 平台如实记一笔,不假装发过。
+ */
+export interface DeliveryNotice {
+  /** 交付物标题(一句话,别把整篇正文塞进消息)。 */
+  readonly title: string;
+  /** 飞书文档地址;没有(没放到飞书)时不发。 */
+  readonly docUrl: string | null;
+  /** 一句补充(比如「这是你要的那份成稿」)。可空。 */
+  readonly note: string | null;
+}
+
 export interface FeishuDocsPort {
   readonly host: FeishuHost;
   /** 现读设置(开关 + 根文件夹)—— 改了立刻生效,不用重启。 */
@@ -178,6 +194,13 @@ export interface FeishuDocsPort {
   ensureRootFolder(): Promise<FeishuResult<string>>;
   /** 把一份文件导入成飞书文档,并读回核对它是完整的。 */
   publish(input: PublishInput): Promise<PublishResult>;
+  /**
+   * 给甲方发一条飞书消息(交付通知)—— 「手机上能收到」的那条腿。
+   *
+   * 收件人 = **登录 lark-cli 的那个人**(本产品是单用户的:甲方就是这台机器的主人)。
+   * 失败**不阻塞交付**,由调用方如实记账。
+   */
+  notifyDelivery(input: DeliveryNotice): Promise<FeishuResult<void>>;
 }
 
 /** 根文件夹的名字。设置页与文档里引用的是这一个字面量。 */

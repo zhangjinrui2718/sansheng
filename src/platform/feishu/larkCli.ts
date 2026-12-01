@@ -232,9 +232,18 @@ export function createLarkCliRunner(opts: {
       // ⚠️ **身份在这一层加**(纪律 ②),不在进程层:它属于「这条命令是什么」,
       // 而不是「怎么跑进程」—— 放在这里才能被测试看见(漏掉它 = 文档建到了 bot
       // 名下,甲方在手机上根本看不到)。
+      //
+      // ⚠️ **调用方显式指定了就不覆盖**(真机实测踩过):通知那条命令要用 **bot**
+      // 身份(「三生」在说话;bot 有 `im:message:send_as_bot`),而导入那条要用
+      // **user** 身份(文档要建在**甲方自己**的云空间里,他能编辑)。无条件追加
+      // `--as user` 会把调用方的 bot 覆盖掉 ⇒ 通知变成「甲方给自己发消息」,
+      // 而 user 身份没有发消息的权限 ⇒ 一条通知都发不出去(真机实测)。
+      const args = run.args.includes("--as")
+        ? [...run.args]
+        : [...run.args, "--as", "user"];
       const r = await (opts.exec ?? realExec)(cliPath, {
         ...run,
-        args: [...run.args, "--as", "user"],
+        args,
       });
       return toOutcome(r, run);
     },

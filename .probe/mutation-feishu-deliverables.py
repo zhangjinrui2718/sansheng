@@ -267,6 +267,38 @@ MUTATIONS = [
         J('    requirePublish: false,'),
         "「文档交付物必须先放到飞书」被读成关着(平台保证失效)",
     ),
+    # ── 身份不被覆盖(真机踩过)──────────────────────────────────────
+    (
+        "F38", LARK,
+        J("      const args = run.args.includes(\"--as\")",
+          "        ? [...run.args]",
+          "        : [...run.args, \"--as\", \"user\"];"),
+        J("      const args = [...run.args, \"--as\", \"user\"];"),
+        "调用方显式指定的身份被覆盖(通知那条命令变成甲方给自己发消息)",
+    ),
+    # ── 交付通知(043)────────────────────────────────────────────────
+    (
+        "F35", DOCS,
+        J("      if (input.docUrl === null || input.docUrl === \"\") {",
+          "        return { ok: true, value: undefined };",
+          "      }"),
+        J("      if (false) {",
+          "        return { ok: true, value: undefined };",
+          "      }"),
+        "没有飞书文档地址时也发消息(甲方在手机上收到一条打不开的东西)",
+    ),
+    (
+        "F36", DOCS,
+        J("        args: [\"im\", \"+messages-send\", \"--as\", \"bot\", \"--user-id\", openId, \"--markdown\", lines.join(\"\\n\")],"),
+        J("        args: [\"im\", \"+messages-send\", \"--as\", \"bot\", \"--user-id\", openId],"),
+        "消息正文里不再带飞书文档地址(甲方在手机上收到一条没链接的消息)",
+    ),
+    (
+        "F37", DISP,
+        J("          const notice = await deps.notifyDelivery?.(todo.target);"),
+        J("          const notice = null;"),
+        "交付时不再给甲方发飞书通知(手机上的那条提醒没了)",
+    ),
     # ── 前端 ────────────────────────────────────────────────────────
     (
         "F30", ENTITY,

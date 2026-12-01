@@ -411,3 +411,101 @@ describe("⑤ 临时目录必须落在 lark-cli 允许的根之下(真机约束)
     expect(passedFile.startsWith("/tmp/")).toBe(true);
   });
 });
+
+describe("⑥ 交付通知:甲方在手机上收到那一条(043)", () => {
+  /** 假进程层:记住被调过的命令,回固定结果。 */
+  function runnerFor(out: { ok: boolean; kind?: string; reason?: string }): { runner: LarkRunner; calls: string[][] } {
+    const calls: string[][] = [];
+    const r = (async (run: LarkRun) => {
+      calls.push([...run.args]);
+      if (run.args[0] === "whoami") {
+        return { ok: true, data: { identity: "user", available: true, onBehalfOf: { userName: "Fuyao", openId: "ou_test" } } };
+      }
+      if (run.args[0] === "im" && run.args[1] === "+messages-send") {
+        if (!out.ok) return { ok: false, kind: (out.kind ?? "network") as never, reason: out.reason ?? "连不上", exitCode: 4, envelope: null };
+        return { ok: true, data: { message_id: "om_1" } };
+      }
+      return { ok: false, kind: "api" as const, reason: "没写的命令", exitCode: 1, envelope: null };
+    }) as LarkRunner;
+    return { runner: r, calls };
+  }
+
+  it("✅ 发到登录者的 open_id,正文带飞书文档地址", async () => {
+    const { runner, calls } = runnerFor({ ok: true });
+    const port = createFeishuDocs({
+      runner,
+      settings: { read: () => ({ requirePublish: true, rootFolderToken: "" }), saveRoot: () => undefined },
+      now: () => 1000,
+    });
+    const r = await port.notifyDelivery({
+      title: "《GMSR Q区船长攻略》",
+      docUrl: "https://example.feishu.cn/docx/d1",
+      note: "已经交给你了",
+    });
+    expect(r.ok).toBe(true);
+    const send = calls.find((c) => c[0] === "im");
+    expect(send).toBeDefined();
+    expect(send).toContain("--user-id");
+    expect(send).toContain("ou_test");
+    expect(send).toContain("--as");
+    expect(send).toContain("bot");
+    // 正文里必须带那个地址 —— 没有它,甲方在手机上打不开东西。
+    const body = send!.find((a) => a.includes("docx/d1"));
+    expect(body).toBeDefined();
+  });
+
+  it("⚠️ 没有飞书文档地址 ⇒ 不发(消息里没有他能点开的东西,只是噪音)", async () => {
+    const { runner, calls } = runnerFor({ ok: true });
+    const port = createFeishuDocs({
+      runner,
+      settings: { read: () => ({ requirePublish: true, rootFolderToken: "" }), saveRoot: () => undefined },
+      now: () => 1000,
+    });
+    const r = await port.notifyDelivery({ title: "x", docUrl: null, note: null });
+    expect(r.ok).toBe(true);
+    expect(calls.some((c) => c[0] === "im")).toBe(false);
+  });
+
+  it("❌ 发不出去 ⇒ 如实报失败(调用方据此记一笔,**不阻塞交付**)", async () => {
+    const { runner } = runnerFor({ ok: false, kind: "network", reason: "连不上飞书(测试)" });
+    const port = createFeishuDocs({
+      runner,
+      settings: { read: () => ({ requirePublish: true, rootFolderToken: "" }), saveRoot: () => undefined },
+      now: () => 1000,
+    });
+    const r = await port.notifyDelivery({ title: "x", docUrl: "https://example.feishu.cn/docx/d1", note: null });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toContain("连不上");
+  });
+});
+
+describe("⑦ 身份不被覆盖(真机踩过:通知那条命令要用 bot 身份)", () => {
+  it("调用方显式给了 --as ⇒ 不再追加 --as user(否则 bot 被覆盖,通知一条也发不出)", async () => {
+    const seen: string[][] = [];
+    const runner = createLarkCliRunner({
+      bin: "/opt/homebrew/bin/lark-cli",
+      exec: async (_bin, run) => {
+        seen.push([...run.args]);
+        return { stdout: "{}", stderr: "", exitCode: 0, signal: null, timedOut: false, spawnError: null };
+      },
+    });
+    await runner({ args: ["im", "+messages-send", "--as", "bot", "--user-id", "ou_1"] });
+    expect(seen[0]).toContain("--as");
+    expect(seen[0]!.filter((a) => a === "--as")).toHaveLength(1);
+    expect(seen[0]![seen[0]!.indexOf("--as") + 1]).toBe("bot");
+  });
+
+  it("没给 ⇒ 补上 --as user(文档要建在甲方自己的云空间里)", async () => {
+    const seen: string[][] = [];
+    const runner = createLarkCliRunner({
+      bin: "/opt/homebrew/bin/lark-cli",
+      exec: async (_bin, run) => {
+        seen.push([...run.args]);
+        return { stdout: "{}", stderr: "", exitCode: 0, signal: null, timedOut: false, spawnError: null };
+      },
+    });
+    await runner({ args: ["drive", "+import", "--file", "/tmp/x.md"] });
+    expect(seen[0]!.filter((a) => a === "--as")).toHaveLength(1);
+    expect(seen[0]![seen[0]!.indexOf("--as") + 1]).toBe("user");
+  });
+});
