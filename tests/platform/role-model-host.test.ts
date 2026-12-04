@@ -28,7 +28,12 @@ import { listProviders, providerEnvKey } from "../../src/platform/runtime/agentR
 import { ensureOrg, ensureProjectOrg } from "../../src/platform/runtime/org.js";
 import { insertProject } from "../../src/platform/storage/repo/projects.js";
 import { insertWork } from "../../src/platform/storage/repo/works.js";
-import { clear as clearProviderBrake } from "../../src/platform/runtime/providerBrake.js";
+import {
+  clear as clearProviderBrake,
+  isBraked as providerBrakeIsBraked,
+  noteProviderFailure,
+} from "../../src/platform/runtime/providerBrake.js";
+import { listAttempts } from "../../src/platform/storage/repo/dispatch.js";
 import type { CreateSessionFn } from "../../src/platform/runtime/agentRuntime/pi/session.js";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -334,5 +339,48 @@ describe("③ 模型解析不出来 ⇒ 报错点名是哪个角色", () => {
     expect(msg, "不点名角色的话,「工程师怎么都跑不起来」在日志里长得像「没配 provider」").toContain("业务经理");
     // 负样本:业务经理那一轮**没有真的建出会话**(别的角色照常,它们用默认条目)
     expect(turns.some((t) => t.role === "business_manager")).toBe(false);
+  }, 20_000);
+});
+
+describe("④ 刹车按条目分桶:强模型那条退避时,便宜通道照常跑", () => {
+  it("A 在退避期 ⇒ 用 A 的角色不派发(且不烧尝试预算),用 B 的角色照常派发", async () => {
+    await startHost({ coding_worker: "prov_b" });
+    // 直接给 A 记一次额度故障 —— 等价于「强模型额度耗尽」那一路已经发生。
+    noteProviderFailure("prov_a", "quota", Date.now());
+    seedProject();
+    for (let i = 0; i < 4; i++) {
+      await host!.dispatchTimer.runNow();
+      await until(() => host!.hub.runningTurns().length === 0, 3000);
+    }
+    expect(ran("coding_worker"), "工程师那条便宜通道不该被连坐").toBeDefined();
+    expect(ran("research_worker"), "用 A 的角色在退避期 ⇒ 不派发").toBeUndefined();
+    // 不烧尝试预算:被刹住的那条待办在账本里**一行都没有**
+    const ledger = listAttempts(host!.booted.deps.db, "p1");
+    expect([...ledger.keys()].some((k) => k.includes("w_wk")), "被刹住的待办不许 bumpAttempt").toBe(false);
+    expect([...ledger.keys()].some((k) => k.includes("w_cw")), "跑起来的那条照常记账").toBe(true);
+  }, 30_000);
+});
+
+describe("⑤ 成功只清那一条:别的条目的退避不受影响", () => {
+  it("业务经理在 B 上成功一轮 ⇒ B 的刹车解除,A 的退避原样还在", async () => {
+    await startHost({ business_manager: "prov_b" }, { withWs: true });
+    const db = host!.booted.deps.db;
+    ensureOrg(db, 1);
+    insertProject(db, { id: "p1", name: "p1", client: "甲方", goal: "g", status: "active", createdAt: 1 });
+    ensureProjectOrg(db, "p1", 1);
+    // 两条条目都在退避期(等价于「强模型额度耗尽」+「便宜通道刚被限流」)
+    noteProviderFailure("prov_a", "quota", Date.now());
+    noteProviderFailure("prov_b", "rate_limit", Date.now());
+    expect(providerBrakeIsBraked("prov_a", Date.now())).toBe(true);
+    expect(providerBrakeIsBraked("prov_b", Date.now())).toBe(true);
+
+    ws!.send(JSON.stringify({ type: "send", projectId: "p1", content: "在吗" }));
+    await until(() => turns.some((t) => t.role === "business_manager"));
+
+    expect(providerBrakeIsBraked("prov_b", Date.now()), "它用的那条通了 ⇒ 解除").toBe(false);
+    expect(
+      providerBrakeIsBraked("prov_a", Date.now()),
+      "B 通了不代表 A 的额度也回来了 —— 清全部会把强模型那条的退避一起抹掉",
+    ).toBe(true);
   }, 20_000);
 });

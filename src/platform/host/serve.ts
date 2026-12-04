@@ -100,6 +100,7 @@ import {
 import {
   clear as clearProviderBrake,
   configureProviderBrake,
+  NO_ENTRY_BRAKE_KEY,
   isBraked as providerBrakeIsBraked,
   noteProviderFailure as noteProviderBrake,
 } from "../runtime/providerBrake.js";
@@ -1312,6 +1313,14 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     return entryForRole(roleOfAgent(agentId));
   }
 
+  /**
+   * 这个 agent 用的条目的**刹车桶键**(2026-12-04:刹车按条目分桶)。
+   * 没条目时给一个有身份的键(`NO_ENTRY_BRAKE_KEY`),不是空串。
+   */
+  function brakeKeyOfAgent(agentId: string): string {
+    return entryForAgent(agentId)?.id ?? NO_ENTRY_BRAKE_KEY;
+  }
+
   /** 这个 agent 的角色中文名(角色不认识时退回 agent id —— 不编一个名字出来)。 */
   function roleLabelOfAgent(agentId: string): string {
     const role = roleOfAgent(agentId);
@@ -1475,11 +1484,11 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     for (const a of listAgentsByRole(db, role)) {
       disposeAgentSessions(a.id, "provider 降级");
     }
-    // 换了条目 ⇒ 刹车没意义了(退避是在等「这一家」缓过来;
-    // 备用那家没吃过这次故障,不需要退避)。
-    // ⚠️ 2026-12-04 现状:**刹车仍是平台级的**(批次 2.2 才按条目分桶)——
-    // 也就是说「降不了」时仍然会停住所有角色,不只是这一个。
-    clearProviderBrake();
+    // ⚠️ **2026-12-04:降级不再清任何刹车。** 旧理由是「换了家 ⇒ 退避没意义」,
+    // 那在一个全局模型槽的前提下成立;按条目分桶之后,故障那条**可能仍被别的角色
+    // 用着**(它们该继续退避),而备用那条若自己也在退避期,`entryBraked` 会让这个
+    // 角色的待办先等着 —— 两种情形都不该被一次降级抹掉。
+
     log.warn(
       `platform: ${roleDisplayName(role)} 的 provider 降级:${from} → ${backup.provider}/${backup.modelId}(原因:${reason})`,
     );
@@ -2921,7 +2930,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
           // ⚠️ 超时 / 被中断**不算 provider 故障**(那是自己的纪律在管):
           // 不触发刹车(自动重跑卡死行为 / 用户决定,都不是「等一等」能治的)。
           if ((failure.retryable || failure.kind === "quota") && !turn.timedOut && !aborted) {
-            const note = noteProviderBrake(failure.kind, now());
+            const note = noteProviderBrake(brakeKeyOfAgent(agentId), failure.kind, now());
             if (note.episode && projectId !== null) {
               announceProviderBrakePaused(projectId, note.brakedUntilAt, note.axis ?? "short");
               log.warn(
@@ -2973,7 +2982,9 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       // 清零判据 = **成功收尾**(provider 没出错、没超时、没被打断、有答复);
       // 「没报 provider 错但也没干成」的回合不清零 —— 刹车是限流,等它到期。
       if (turn.providerError == null && !turn.timedOut && turn.unanswered == null) {
-        clearProviderBrake();
+        // ⚠️ 2026-12-04:**只清这一轮用的那条条目**。一次成功只证明那条恢复了 ——
+        // 工程师那条便宜通道通了,不代表强模型那条的额度也回来了。
+        clearProviderBrake(brakeKeyOfAgent(agentId));
       }
       if (turn.timedOut) {
         hub.broadcast({
@@ -3292,7 +3303,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
           // ⚠️ 有工具调用 ⇒ 仍走下面的终态分支(副作用后重跑不安全,不许放宽);
           // auth ⇒ 同样走终态(配置问题,等不好);quota(零工具调用)⇒ 长轴刹车。
           providerBrakePaused = true;
-          const note = noteProviderBrake(failure.kind, now());
+          const note = noteProviderBrake(brakeKeyOfAgent(agentId), failure.kind, now());
           if (note.episode) {
             announceProviderBrakePaused(projectId, note.brakedUntilAt, note.axis ?? "short");
           } else {
@@ -3378,7 +3389,8 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
         execution.turn.providerError == null && !execution.turn.timedOut &&
         execution.outcome !== "refused" && execution.outcome !== "timed_out"
       ) {
-        clearProviderBrake();
+        // 同上:只清这一轮用的那条条目(2026-12-04)。
+        clearProviderBrake(brakeKeyOfAgent(agentId));
       }
       // ── 拒绝执行 ≠ 成功(2026-10-05 补)────────────────────────────
       //
@@ -3785,9 +3797,10 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       // (`DEFAULT_REPORT_BATCH_SIZE` / `DEFAULT_REPORT_MAX_DELAY_MS`)。
       ...collectOptions,
       isCancelled: () => cancelled,
-      // provider 全局刹车(批次 31):退避期内不叫醒任何人 —— dispatcher 见真
-      // 就直接停(不 bumpAttempt)。定时器 10s 后自然再来,恢复不需要新定时器。
-      providerBrakeActive: () => providerBrakeIsBraked(now()),
+      // provider 刹车(批次 31 建立;2026-12-04 按**条目**分桶):这个 agent 要用的
+      // 那条条目在退避期 ⇒ dispatcher 跳过它的待办(不 bumpAttempt),别的条目照常跑。
+      // 定时器 10s 后自然再来,恢复不需要新定时器。
+      entryBraked: (agentId) => providerBrakeIsBraked(brakeKeyOfAgent(agentId), now()),
       // 飞书那一环(041):门每一轮现问;「不通」由端口在发布撞墙时自己标记。
       ...(feishuDocs !== undefined
         ? {

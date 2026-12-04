@@ -3699,7 +3699,16 @@ export interface DrainDeps {
    * 定时器 10s 后自然再来,恢复不需要任何新定时器。刹车是**限流退避**,
    * 不是判据:它不改库里任何状态。
    */
-  readonly providerBrakeActive?: () => boolean;
+  /**
+   * 这个 agent **要用的那条 provider 条目**此刻是否在故障退避期(批次 31 建立;
+   * 2026-12-04 按条目分桶)。
+   *
+   * ⚠️ 此前是 `providerBrakeActive: () => boolean`(整个平台一个闸)。按角色配模型
+   * 之后那会**连坐**:强模型额度耗尽进长轴时,工程师那条便宜通道也被一起停住。
+   * 现在是**按待办过滤** —— 被刹住的待办跳过(不 bumpAttempt、不写库、不算一次派发),
+   * 别的条目照常跑;只有**全部**待办都被刹住,这次排空才算「被刹车挡停」。
+   */
+  readonly entryBraked?: (agentId: string) => boolean;
   /**
    * 飞书那一环(041,2026-11-29):门(开关 + 通不通)与「这一回合里飞书是不是变成了
    * 不通」。宿主不接 = 没接线 = 发布规则不产出、交付规则不加条件(041 之前的行为)。
@@ -3913,18 +3922,6 @@ export async function drainProject(deps: DrainDeps): Promise<DrainResult> {
       stopDetail = "用户中断了这次排空";
       break;
     }
-    // ── provider 全局刹车(批次 31):限流退避期内不叫醒任何人 ─────────
-    //
-    // 放在 maxRounds 之前:刹车不是「跑满了」,是「外面在拒绝」。
-    // ⚠️ 它**不 bumpAttempt、不写库** —— 刹车是限流,不是判据;定时器
-    // 10s 后自然再来,到期自动恢复,不需要任何新定时器或状态落盘。
-    if (deps.providerBrakeActive?.() === true) {
-      stopReason = "braked";
-      stopDetail =
-        "provider 故障退避中 —— 自动派发已暂停(不烧尝试预算)," +
-        "到期后由定时器自动恢复";
-      break;
-    }
     if (rounds >= maxRounds) {
       stopReason = "max_rounds";
       // ⚠️ 文案必须带**两个数**:这个上界数的是**派发次数**,而「派发」不等于
@@ -3993,7 +3990,28 @@ export async function drainProject(deps: DrainDeps): Promise<DrainResult> {
     ]);
     exhausted = board.exhausted;
 
-    if (board.runnable.length === 0) {
+    // ── provider 刹车(批次 31 建立;2026-12-04 按**条目**分桶)──────────
+    //
+    // 放在 maxRounds 之后、选待办之前:刹车不是「跑满了」,是「外面在拒绝」。
+    // ⚠️ 被刹住的待办**不 bumpAttempt、不写库、不算一次派发** —— 刹车是限流,
+    // 不是判据;定时器 10s 后自然再来,到期自动恢复,不需要任何新定时器或状态落盘。
+    // ⚠️ `pruneAttempts` 在过滤**之前**跑:被刹住的待办仍然存在,它的预算行不能被当
+    // 成「待办消失」清掉。
+    const entryBraked = deps.entryBraked;
+    const brakedTodos = board.runnable.filter((t) => entryBraked?.(t.agentId) === true);
+    const runnable = brakedTodos.length === 0
+      ? board.runnable
+      : board.runnable.filter((t) => entryBraked?.(t.agentId) !== true);
+
+    if (runnable.length === 0 && brakedTodos.length > 0) {
+      stopReason = "braked";
+      stopDetail =
+        `provider 故障退避中 —— ${brakedTodos.length} 条待办要用的条目在退避期` +
+        `(不烧尝试预算),到期后由定时器自动恢复`;
+      break;
+    }
+
+    if (runnable.length === 0) {
       if (board.exhausted.length === 0) {
         stopReason = "exhausted";
         stopDetail = "没有可执行的待办了";
@@ -4019,7 +4037,7 @@ export async function drainProject(deps: DrainDeps): Promise<DrainResult> {
       break;
     }
 
-    const todo = board.runnable[0]!;
+    const todo = runnable[0]!;
     rounds++;
     // 先记一条「还不知道结局」的 visit(这一行的位置就是派发次序),跑完再把结局写回去
     // —— 日志行要在回合**开始之前**出来(一个回合可能跑十几分钟,先有行才看得出它在跑)。

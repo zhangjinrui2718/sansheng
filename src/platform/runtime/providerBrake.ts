@@ -98,12 +98,43 @@ const BRAKEABLE_KINDS: ReadonlySet<ProviderFailureKind> = new Set([
   "server",
 ]);
 
-/** 进程级状态:连续第几次可重试故障 + 刹车截止时刻(0 = 没在刹车)。 */
-let failureStreak = 0;
-let brakedUntilAt = 0;
-/** 长轴(quota):同一形状,独立的计数与截止时刻。 */
-let quotaFailureStreak = 0;
-let quotaBrakedUntilAt = 0;
+/**
+ * 进程级状态:**每条 provider 条目一份**(2026-12-04 起按条目分桶)。
+ *
+ * ⚠️ 此前是四个模块级单例(整个平台一条短轴 + 一条长轴)。按角色配模型之后那会
+ * **连坐**:强模型额度耗尽进长轴(30min → 24h)时,工程师那条便宜通道也被一起停住
+ * —— 而它正是为了省钱才配成小模型的。所以键是**条目 id**(`settings.providers[].id`),
+ * 不是 provider 名:同一家的两个模型 / 两把 key 是两条条目,各自退避。
+ *
+ * 状态仍然是**进程内存**(重启即清)—— 刹车是限流退避,不是判据。
+ */
+interface BrakeState {
+  /** 短轴:连续第几次可重试故障。 */
+  failureStreak: number;
+  /** 短轴:刹车截止时刻(0 = 没在刹车)。 */
+  brakedUntilAt: number;
+  /** 长轴(quota):同一形状,独立的计数与截止时刻。 */
+  quotaFailureStreak: number;
+  quotaBrakedUntilAt: number;
+}
+
+const states = new Map<string, BrakeState>();
+
+/**
+ * 没有条目时用的桶键(理论上走不到:没条目 ⇒ 模型解析不出来 ⇒ 建不出会话)。
+ * 仍然给一个**有身份**的键,而不是空串 —— 空串在日志与状态里长得像「忘了写」。
+ */
+export const NO_ENTRY_BRAKE_KEY = "(无条目)";
+
+function stateOf(entryId: string): BrakeState {
+  const existing = states.get(entryId);
+  if (existing !== undefined) return existing;
+  const created: BrakeState = {
+    failureStreak: 0, brakedUntilAt: 0, quotaFailureStreak: 0, quotaBrakedUntilAt: 0,
+  };
+  states.set(entryId, created);
+  return created;
+}
 
 export interface ProviderBrakeNote {
   /** 刹车截止时刻(epoch ms)。没触发刹车时为当前值(0)。 */
@@ -120,64 +151,71 @@ export interface ProviderBrakeNote {
 }
 
 /**
- * 记一次 provider 故障。`auth` / `unknown` 不计数、不刹车 —— 返回原状态。
+ * 记一次 provider 故障(**按条目**)。`auth` / `unknown` 不计数、不刹车 —— 返回原状态。
  * `quota` 进长轴;`rate_limit` / `network` / `server` 进短轴;两条轴相互独立。
+ *
+ * ⚠️ 不该刹车的 kind **不建桶**(不往 `states` 里塞空状态)。
  */
 export function noteProviderFailure(
+  entryId: string,
   kind: ProviderFailureKind,
   now: number,
 ): ProviderBrakeNote {
   const idle: ProviderBrakeNote = { brakedUntilAt: 0, episode: false, cooldownMs: 0, axis: null };
   if (kind === "quota") {
-    const wasBraked = now < quotaBrakedUntilAt;
-    quotaFailureStreak += 1;
+    const s = stateOf(entryId);
+    const wasBraked = now < s.quotaBrakedUntilAt;
+    s.quotaFailureStreak += 1;
     const cooldownMs = Math.min(
-      quotaBaseCooldownMs * BACKOFF_FACTOR ** (quotaFailureStreak - 1),
+      quotaBaseCooldownMs * BACKOFF_FACTOR ** (s.quotaFailureStreak - 1),
       quotaMaxCooldownMs,
     );
-    quotaBrakedUntilAt = now + cooldownMs;
-    return { brakedUntilAt: quotaBrakedUntilAt, episode: !wasBraked, cooldownMs, axis: "quota" };
+    s.quotaBrakedUntilAt = now + cooldownMs;
+    return { brakedUntilAt: s.quotaBrakedUntilAt, episode: !wasBraked, cooldownMs, axis: "quota" };
   }
   if (!BRAKEABLE_KINDS.has(kind)) {
     return idle;
   }
+  const s = stateOf(entryId);
   // 判据:进函数那一刻是否已经在刹车窗内。在 ⇒ 同一段(episode 不重播);
   // 不在(含从未刹车/刹车已过期)⇒ 新一段,要播通知。
-  const wasBraked = now < brakedUntilAt;
-  failureStreak += 1;
+  const wasBraked = now < s.brakedUntilAt;
+  s.failureStreak += 1;
   // episode 内 streak 只增不减 ⇒ 冷却单调变长 ⇒ now + cooldown 恒晚于旧截止,
   // 截止时刻只会被往后推(不会因为重复记同一窗口里的失败而缩短)。
   const cooldownMs = Math.min(
-    baseCooldownMs * BACKOFF_FACTOR ** (failureStreak - 1),
+    baseCooldownMs * BACKOFF_FACTOR ** (s.failureStreak - 1),
     maxCooldownMs,
   );
-  brakedUntilAt = now + cooldownMs;
-  return { brakedUntilAt, episode: !wasBraked, cooldownMs, axis: "short" };
+  s.brakedUntilAt = now + cooldownMs;
+  return { brakedUntilAt: s.brakedUntilAt, episode: !wasBraked, cooldownMs, axis: "short" };
 }
 
-/** 此刻是否在刹车期内(任一条轴在 ⇒ 自动派发应暂停)。 */
-export function isBraked(now: number): boolean {
-  return now < brakedUntilAt || now < quotaBrakedUntilAt;
+/** 这条条目此刻是否在刹车期内(任一条轴在 ⇒ 用它的自动派发应暂停)。 */
+export function isBraked(entryId: string, now: number): boolean {
+  const s = states.get(entryId);
+  if (s === undefined) return false;
+  return now < s.brakedUntilAt || now < s.quotaBrakedUntilAt;
 }
 
 /**
- * 任何一次**成功收尾**的 agent 回合 ⇒ 两条轴一起清零(调用点负责判「成功」:
- * 超时 / 中断 / 拒执行不算 —— 它们既不是 provider 故障,也不是成功)。
- * (provider 恢复了;下一次故障各自从第一档重新退避,而不是接着上次的档位。)
+ * 清零。**传条目 id = 只清那一条**(一次成功收尾的回合只证明**它用的那条**恢复了);
+ * **不传 = 全清**(用户在界面上改设置 / 数据重置 —— 他明确表态了)。
+ *
+ * 调用点负责判「成功」:超时 / 中断 / 拒执行不算 —— 它们既不是 provider 故障,也不是成功。
  */
-export function clear(): void {
-  failureStreak = 0;
-  brakedUntilAt = 0;
-  quotaFailureStreak = 0;
-  quotaBrakedUntilAt = 0;
+export function clear(entryId?: string): void {
+  if (entryId === undefined) {
+    states.clear();
+    return;
+  }
+  states.delete(entryId);
 }
 
-/** 测试专用:暴露内部状态(生产代码不要读它,判据只有 isBraked)。 */
-export function brakeStateForTest(): {
-  failureStreak: number;
-  brakedUntilAt: number;
-  quotaFailureStreak: number;
-  quotaBrakedUntilAt: number;
-} {
-  return { failureStreak, brakedUntilAt, quotaFailureStreak, quotaBrakedUntilAt };
+/** 测试专用:暴露某条条目的内部状态(生产代码不要读它,判据只有 isBraked)。 */
+export function brakeStateForTest(entryId: string): BrakeState {
+  const s = states.get(entryId);
+  return s === undefined
+    ? { failureStreak: 0, brakedUntilAt: 0, quotaFailureStreak: 0, quotaBrakedUntilAt: 0 }
+    : { ...s };
 }

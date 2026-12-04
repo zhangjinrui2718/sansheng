@@ -2806,7 +2806,7 @@ providers),全仓 grep `@earendil-works` 在 `src/` 里**只命中这个目录**
 - **`pi/providers.ts` / `mcpConfig.ts` 的 provider id 闭合集** = pi-ai 的
   builtinProviders —— 新运行时若无同名录,要做 id 映射。
 
-## 按角色配模型(2026-12-04 · 批次 2.0 目录 + 2.1 接线)
+## 按角色配模型(2026-12-04 · 批次 2.0 目录 / 2.1 接线 / 2.2 刹车按条目)
 
 **用户目标**:「研究员用较好的模型产出调研报告 / 设计方案 / 技术方案,工程师再用小模型
 编码,来节省 api 的花销」。真机事实:全员此前跑在同一个模型上,而**工程师一个人占了
@@ -2822,6 +2822,7 @@ providers),全仓 grep `@earendil-works` 在 `src/` 里**只命中这个目录**
 | 模型槽 | `modelSlotForAgent(agentId)` —— 模型 / apiKey / thinkingLevel **三者同源**(分开取会出现「模型是 A、key 是 B」) |
 | 写设置后丢哪些会话 | `reapplySettings(before, disposeAll)`:按**条目指纹**只丢**变了**的角色;工作目录 / 显示名变了才全丢 |
 | 降级 | `failoverCandidatesFor(agentId)` / `degradeProviderFor(agentId, …)`:候选与「故障过谁」都**按角色分桶**,只丢那个角色的会话 |
+| 刹车 | `runtime/providerBrake.ts` 的 `states: Map<条目 id, BrakeState>` —— **按 provider 条目分桶**(2.2);`isBraked(entryId, now)` / `noteProviderFailure(entryId, kind, now)` / `clear(entryId?)`(不传 = 全清,只有用户改设置才那样)。排空器那道闸从「整个平台一个闸」改成 `DrainDeps.entryBraked(agentId)`:**按待办过滤**,被刹住的待办不 bumpAttempt、不算一次派发;全部待办都被刹住才算 `stopReason: "braked"` |
 
 ⚠️ **`reapplySettings` 的 `before` 必须是写之前取的指纹** —— 第一版在写完之后才取,
 前后永远相同 ⇒ 谁都不丢,而界面上一切正常(`tests/platform/role-model-host.test.ts` ② 抓到的)。
@@ -2841,14 +2842,17 @@ providers),全仓 grep `@earendil-works` 在 `src/` 里**只命中这个目录**
 
 ### 还没做的(如实记)
 
-- **刹车仍是平台级的**(批次 2.2 才按条目分桶):「降不了」时仍会停住所有角色,
-  不只是那一个。降级成功会 `clearProviderBrake()` —— 与此前一致。
+- **降级成功不再清任何刹车**(2.2):故障那条可能仍被别的角色用着(它们该继续退避);
+  备用那条若自己也在退避期,`entryBraked` 会让这个角色的待办先等着。
+  ⚠️ 一次**成功收尾**只清**那一轮用的条目**(`clear(entryId)`)—— B 通了不代表 A 的额度也回来了。
 - 成本可见性没有 model 维度(批次 2.3):`turn_usage.model` 列已在,
   `aggregateProjectUsage` 还没按 `(agent_id, model)` 分桶;金额仍**不显示**(用户此前裁决)。
 - 模型目录**没有 MiniMax-M4**(pi-ai 最新 1.8.0 也没有);`glm-5.4` 靠覆盖层补(批次 2.0)。
 
-**回归**:`tests/platform/role-models.test.ts`(13)· `tests/platform/role-model-host.test.ts`(7)
-· 变异自检 `.probe/mutation-role-models.py`(**9 条,全部被点名的测试抓住**)。
+**回归**:`tests/platform/role-models.test.ts`(13)· `tests/platform/role-model-host.test.ts`(9)
+· `tests/platform/provider-brake.test.ts`(24,含「两条条目互不连坐」「成功只清那一条」)
+· 变异自检 `.probe/mutation-role-models.py`(**9 条**)+ `.probe/mutation-brake-per-entry.py`(**7 条**),
+全部被**点名的**测试抓住(这两个文件的基线里没有「陪跑的红」,但仍按点名判)。
 
 ## 历史文档(读之前先知道它描述的是什么)
 

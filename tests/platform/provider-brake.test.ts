@@ -38,6 +38,19 @@ import { listSessions, listSessionMessages } from "../../src/platform/storage/re
 import { listAttempts } from "../../src/platform/storage/repo/dispatch.js";
 import type { CreateSessionFn } from "../../src/platform/runtime/agentRuntime/pi/session.js";
 
+/**
+ * 纯函数层夹具的条目 id(2026-12-04:刹车**按 provider 条目分桶**)。
+ * 这一节的用例只关心一条条目,所以固定一个 id;分桶本身的判据在下面
+ * 「两条条目互不连坐」那条里。
+ */
+const E = "prov_test";
+const noteFailure = (
+  kind: Parameters<typeof noteProviderFailure>[1],
+  now: number,
+) => noteProviderFailure(E, kind, now);
+const brakedAt = (now: number): boolean => providerBrakeIsBraked(E, now);
+const stateOf = () => brakeStateForTest(E);
+
 /** 限流原文(逐字 —— 改了就测不到真机那一形态)。 */
 const RATE_LIMIT_TEXT = "429 Too Many Requests — rate limit exceeded";
 /** 额度原文:真机那条(分类成 quota ⇒ 2026-11-14 起**进长轴刹车**,探测式恢复)。 */
@@ -68,94 +81,94 @@ describe("⓪ providerBrake 纯函数", () => {
   });
 
   it("可重试的三类(rate_limit / network / server)刹车;第一次失败 = 新 episode", () => {
-    const note = noteProviderFailure("rate_limit", 1000);
+    const note = noteFailure("rate_limit", 1000);
     expect(note.episode).toBe(true);
     expect(note.cooldownMs).toBe(30_000);
-    expect(providerBrakeIsBraked(1000)).toBe(true);
-    expect(providerBrakeIsBraked(1000 + 30_000)).toBe(false);
+    expect(brakedAt(1000)).toBe(true);
+    expect(brakedAt(1000 + 30_000)).toBe(false);
   });
 
   it("quota 进**长轴**刹车(2026-11-14 双轴化):30min → 2h → 8h → 24h 封顶", () => {
     // 用户裁决(2026-11-14):额度是账户级的,但充值/计费周期滚动后**会恢复** ——
     // 所以额度不该把工作项记成 failed(终态没人再唤起),该停下来等恢复;
     // 恢复信号 = 冷却到期后放行的**探测回合**成功 ⇒ 清刹车全部续跑。
-    const note = noteProviderFailure("quota", 1000);
+    const note = noteFailure("quota", 1000);
     expect(note.axis).toBe("quota");
     expect(note.episode).toBe(true);
     expect(note.cooldownMs).toBe(30 * 60_000);
-    expect(providerBrakeIsBraked(1001)).toBe(true);
-    expect(providerBrakeIsBraked(1000 + 30 * 60_000)).toBe(false);
+    expect(brakedAt(1001)).toBe(true);
+    expect(brakedAt(1000 + 30 * 60_000)).toBe(false);
     // 长轴退避(episode 内 streak 不清零,与短轴同一形状)
-    expect(noteProviderFailure("quota", 1001).cooldownMs).toBe(2 * 60 * 60_000);
-    expect(noteProviderFailure("quota", 1002).cooldownMs).toBe(8 * 60 * 60_000);
-    expect(noteProviderFailure("quota", 1003).cooldownMs).toBe(24 * 60 * 60_000);
-    expect(noteProviderFailure("quota", 1004).cooldownMs).toBe(24 * 60 * 60_000);
+    expect(noteFailure("quota", 1001).cooldownMs).toBe(2 * 60 * 60_000);
+    expect(noteFailure("quota", 1002).cooldownMs).toBe(8 * 60 * 60_000);
+    expect(noteFailure("quota", 1003).cooldownMs).toBe(24 * 60 * 60_000);
+    expect(noteFailure("quota", 1004).cooldownMs).toBe(24 * 60 * 60_000);
   });
 
   it("鉴权(auth)任何轴都不刹车 —— 配置问题等不好,烧预算→升级才是对的", () => {
-    expect(noteProviderFailure("auth", 1001).cooldownMs).toBe(0);
-    expect(providerBrakeIsBraked(1001)).toBe(false);
+    expect(noteFailure("auth", 1001).cooldownMs).toBe(0);
+    expect(brakedAt(1001)).toBe(false);
   });
 
   it("两条轴相互独立:短轴刹车不影响 quota 计数;成功一起清零", () => {
-    noteProviderFailure("rate_limit", 2000); // 短轴:30s
-    const q = noteProviderFailure("quota", 2001); // 长轴:30min
+    noteFailure("rate_limit", 2000); // 短轴:30s
+    const q = noteFailure("quota", 2001); // 长轴:30min
     expect(q.axis).toBe("quota");
-    expect(providerBrakeIsBraked(2002)).toBe(true);
-    const st = brakeStateForTest();
+    expect(brakedAt(2002)).toBe(true);
+    const st = stateOf();
     expect(st.failureStreak).toBe(1);
     expect(st.quotaFailureStreak).toBe(1);
     clearProviderBrake();
-    expect(brakeStateForTest().failureStreak).toBe(0);
-    expect(brakeStateForTest().quotaFailureStreak).toBe(0);
-    expect(providerBrakeIsBraked(2003)).toBe(false);
+    expect(stateOf().failureStreak).toBe(0);
+    expect(stateOf().quotaFailureStreak).toBe(0);
+    expect(brakedAt(2003)).toBe(false);
   });
 
   it("退避档位 30s → 2min → 8min,封顶 8 分钟(episode 内 streak 不清零)", () => {
-    expect(noteProviderFailure("network", 0).cooldownMs).toBe(30_000);
-    expect(noteProviderFailure("network", 1).cooldownMs).toBe(120_000);
-    expect(noteProviderFailure("network", 2).cooldownMs).toBe(480_000);
+    expect(noteFailure("network", 0).cooldownMs).toBe(30_000);
+    expect(noteFailure("network", 1).cooldownMs).toBe(120_000);
+    expect(noteFailure("network", 2).cooldownMs).toBe(480_000);
     // 再来一次:还是 480_000(封顶),不会无限翻倍。
-    expect(noteProviderFailure("network", 3).cooldownMs).toBe(480_000);
+    expect(noteFailure("network", 3).cooldownMs).toBe(480_000);
   });
 
   it("刹车期内再次失败 = 同一段(不重播)", () => {
-    const first = noteProviderFailure("server", 1000);
+    const first = noteFailure("server", 1000);
     expect(first.episode).toBe(true);
     // 刹车期内(1000 + 30_000 之内)⇒ 延长,不重播。
-    expect(noteProviderFailure("server", 2000).episode).toBe(false);
+    expect(noteFailure("server", 2000).episode).toBe(false);
   });
 
   it("过期之后再失败 = 新 episode(要重播);streak 没被清 ⇒ 冷却接着涨(防抖动循环)", () => {
-    noteProviderFailure("server", 0);
-    const later = noteProviderFailure("server", 30_000 + 1);
+    noteFailure("server", 0);
+    const later = noteFailure("server", 30_000 + 1);
     expect(later.episode).toBe(true);
     expect(later.cooldownMs).toBe(120_000);
   });
 
   it("clear() 清零:下一次故障从第一档重新退避", () => {
-    noteProviderFailure("rate_limit", 0);
-    noteProviderFailure("rate_limit", 1);
-    noteProviderFailure("rate_limit", 2);
+    noteFailure("rate_limit", 0);
+    noteFailure("rate_limit", 1);
+    noteFailure("rate_limit", 2);
     clearProviderBrake();
-    expect(providerBrakeIsBraked(3)).toBe(false);
-    expect(noteProviderFailure("rate_limit", 4).cooldownMs).toBe(30_000);
+    expect(brakedAt(3)).toBe(false);
+    expect(noteFailure("rate_limit", 4).cooldownMs).toBe(30_000);
   });
 
   it("configure 的非法值被忽略(max < base / 非正数)—— 坏参数不许把刹车变成永不派发", () => {
     configureProviderBrake({ baseCooldownMs: 1000, maxCooldownMs: 500 });
-    expect(noteProviderFailure("rate_limit", 0).cooldownMs).toBe(30_000);
+    expect(noteFailure("rate_limit", 0).cooldownMs).toBe(30_000);
     configureProviderBrake({ baseCooldownMs: -1 });
-    expect(noteProviderFailure("rate_limit", 1).cooldownMs).toBe(120_000);
+    expect(noteFailure("rate_limit", 1).cooldownMs).toBe(120_000);
     // 合法的整组覆盖生效(两个数一起给)。
     configureProviderBrake({ baseCooldownMs: 40, maxCooldownMs: 80 });
-    expect(noteProviderFailure("rate_limit", 2).cooldownMs).toBe(80);
-    expect(noteProviderFailure("rate_limit", 3).cooldownMs).toBe(80);
+    expect(noteFailure("rate_limit", 2).cooldownMs).toBe(80);
+    expect(noteFailure("rate_limit", 3).cooldownMs).toBe(80);
   });
 
   it("退避封顶:第 3 档起冷却停在 8min —— 不封顶的话抖动循环能把退避推到小时级", () => {
     // now=0,1,2… 都在同一窗内 ⇒ 同一段;streak 1..5 ⇒ 30s/120s/480s/cap/cap。
-    const notes = [0, 1, 2, 3, 4].map((t) => noteProviderFailure("server", t));
+    const notes = [0, 1, 2, 3, 4].map((t) => noteFailure("server", t));
     expect(notes.map((n) => n.cooldownMs)).toEqual([
       30_000, 120_000, 480_000, 480_000, 480_000,
     ]);
@@ -414,13 +427,54 @@ afterEach(async () => {
 // ① 刹车启动 + 冷却期内不派发、不烧预算
 // ══════════════════════════════════════════════════════════════════
 
+describe("⓪b 刹车按 provider 条目分桶(2026-12-04)", () => {
+  beforeEach(() => {
+    clearProviderBrake();
+    configureProviderBrake({ baseCooldownMs: 30_000, maxCooldownMs: 480_000 });
+    configureProviderBrake({ quotaBaseCooldownMs: 30 * 60_000, quotaMaxCooldownMs: 24 * 60 * 60_000 });
+  });
+
+  it("两条条目互不连坐:A 进退避时 B 照常;B 自己失败从第一档开始", () => {
+    const a = noteProviderFailure("prov_a", "quota", 1000);
+    expect(a.episode).toBe(true);
+    expect(providerBrakeIsBraked("prov_a", 1001)).toBe(true);
+    expect(
+      providerBrakeIsBraked("prov_b", 1001),
+      "强模型那条额度耗尽,不该把工程师那条便宜通道一起刹住 —— 那正是按角色配模型要避免的连坐",
+    ).toBe(false);
+    // B 自己失败时从第一档开始(不是接着 A 的 streak)
+    expect(noteProviderFailure("prov_b", "rate_limit", 1002).cooldownMs).toBe(30_000);
+    expect(providerBrakeIsBraked("prov_b", 1003)).toBe(true);
+  });
+
+  it("成功只清那一条:清 B 不清 A;不传参数才是全清(用户改设置)", () => {
+    noteProviderFailure("prov_a", "quota", 1000);
+    noteProviderFailure("prov_b", "rate_limit", 1000);
+    clearProviderBrake("prov_b");
+    expect(providerBrakeIsBraked("prov_b", 1001)).toBe(false);
+    expect(providerBrakeIsBraked("prov_a", 1001), "B 通了不代表 A 的额度也回来了").toBe(true);
+    clearProviderBrake();
+    expect(providerBrakeIsBraked("prov_a", 1001)).toBe(false);
+    expect(providerBrakeIsBraked("prov_b", 1001)).toBe(false);
+  });
+
+  it("不该刹车的 kind 不建桶(auth / unknown)—— 状态表里不留垃圾", () => {
+    expect(noteProviderFailure("prov_a", "auth", 1000).axis).toBeNull();
+    expect(noteProviderFailure("prov_a", "unknown", 1000).axis).toBeNull();
+    expect(providerBrakeIsBraked("prov_a", 1001)).toBe(false);
+    expect(brakeStateForTest("prov_a").failureStreak).toBe(0);
+    expect(brakeStateForTest("prov_a").quotaFailureStreak).toBe(0);
+  });
+});
+
+
 describe("① 刹车启动:冷却期内 drainAll 不派发", () => {
   it("rate_limit + 没有备用 ⇒ 第一次 tick 派发并刹车;冷却期内再 tick **不再派发**", async () => {
     await startHost();
     seedProject("w1");
     await host!.dispatchTimer.runNow();
     expect(h.turns.length, "第一次派发真的发生了").toBe(1);
-    expect(providerBrakeIsBraked(Date.now()), "刹车已启动(默认冷却 30s)").toBe(true);
+    expect(providerBrakeIsBraked("prov_a", Date.now()), "刹车已启动(默认冷却 30s)").toBe(true);
     expect(brakeNotices().length, "episode 第一次 ⇒ 播一条暂停通知").toBe(1);
 
     // 冷却期内(默认 30s,测试跑得再慢也在窗内)再排一轮:必须被闸住。
@@ -455,13 +509,13 @@ describe("② 冷却到期自动恢复派发(不需要任何人动手)", () => {
     expect(brakeNotices().length).toBe(1);
 
     // 等第一档冷却(1s)过去 —— 轮询 isBraked,不猜固定 sleep。
-    expect(await until(() => !providerBrakeIsBraked(Date.now()))).toBe(true);
+    expect(await until(() => !providerBrakeIsBraked("prov_a", Date.now()))).toBe(true);
     await host!.dispatchTimer.runNow();
     expect(h.turns.length, "到期后定时器自然重派(自愈,无需人工)").toBe(2);
     expect(brakeNotices().length, "过期后的失败 = 新 episode ⇒ 新通知").toBe(2);
-    expect(providerBrakeIsBraked(Date.now()), "刹车重新亮起(streak 接着涨 ⇒ 2s 档)").toBe(true);
+    expect(providerBrakeIsBraked("prov_a", Date.now()), "刹车重新亮起(streak 接着涨 ⇒ 2s 档)").toBe(true);
 
-    expect(await until(() => !providerBrakeIsBraked(Date.now()))).toBe(true);
+    expect(await until(() => !providerBrakeIsBraked("prov_a", Date.now()))).toBe(true);
     await host!.dispatchTimer.runNow();
     expect(h.turns.length, "第二档冷却到期后照旧恢复").toBe(3);
   });
@@ -482,7 +536,7 @@ describe("③ quota 长轴:先停下来,恢复后自动续跑", () => {
     await host!.dispatchTimer.runNow();
     await until(() => brakeNotices().some((c) => c.includes("额度已用完")));
     expect(getWork(h.db!, "w1")?.status, "长轴路径不记 failed(终态没人唤起)").toBe("in_progress");
-    expect(providerBrakeIsBraked(Date.now()), "quota 进长轴 ⇒ 在刹车").toBe(true);
+    expect(providerBrakeIsBraked("prov_a", Date.now()), "quota 进长轴 ⇒ 在刹车").toBe(true);
     expect(workFailedEvents(), "长轴路径不许写 work_failed").toBe(0);
     expect(workLedger()?.attempts, "刹车 ⇒ 预算重置(attempts=0)").toBe(0);
     // 还在刹车窗内 ⇒ 下一轮 runNow 不派发
@@ -499,14 +553,14 @@ describe("③ quota 长轴:先停下来,恢复后自动续跑", () => {
     expect(getWork(h.db!, "w1")?.status).toBe("in_progress");
     await sleep(250); // 过第一档冷却
     await host!.dispatchTimer.runNow(); // **探测**:仍 quota ⇒ streak+1,退避加档(800ms)
-    expect(providerBrakeIsBraked(Date.now()), "探测仍失败 ⇒ 退避加档").toBe(true);
+    expect(providerBrakeIsBraked("prov_a", Date.now()), "探测仍失败 ⇒ 退避加档").toBe(true);
     const turnsAfterProbe = h.turns.length;
     await host!.dispatchTimer.runNow(); // 刹车窗内 ⇒ 不派发
     expect(h.turns.length, "加档期内不许派发").toBe(turnsAfterProbe);
     await sleep(850); // 过第二档
     h.errorText = ""; // **额度恢复了**
     await host!.dispatchTimer.runNow(); // 探测成功 ⇒ 清刹车
-    expect(providerBrakeIsBraked(Date.now()), "成功 ⇒ 刹车解除").toBe(false);
+    expect(providerBrakeIsBraked("prov_a", Date.now()), "成功 ⇒ 刹车解除").toBe(false);
     await host!.dispatchTimer.runNow(); // 续跑:正常回合照常派发
     expect(h.turns.length, "恢复后活儿自动续上").toBeGreaterThan(turnsAfterProbe);
     expect(getWork(h.db!, "w1")?.status, "恢复 ⇒ 不停在 failed").not.toBe("failed");
@@ -524,7 +578,7 @@ describe("④ 成功回合清零刹车", () => {
     await startHost();
     seedProject("w1");
     await host!.dispatchTimer.runNow();
-    expect(providerBrakeIsBraked(Date.now())).toBe(true);
+    expect(providerBrakeIsBraked("prov_a", Date.now())).toBe(true);
 
     // 聊天路径不受刹车闸 —— 甲方此刻正在说话。这一轮成功收尾。
     h.okMode = true;
@@ -532,7 +586,7 @@ describe("④ 成功回合清零刹车", () => {
     ws!.send(JSON.stringify({ type: "send", projectId: "p1", content: "在吗" }));
     await until(() => agentEnds() > before);
     expect(
-      providerBrakeIsBraked(Date.now()),
+      providerBrakeIsBraked("prov_a", Date.now()),
       "一次成功收尾的回合 ⇒ 刹车立即清零(不等 30s 冷却)",
     ).toBe(false);
 
@@ -553,7 +607,7 @@ describe("④ 成功回合清零刹车", () => {
     const before = agentEnds();
     ws!.send(JSON.stringify({ type: "send", projectId: "p1", content: "在吗" }));
     await until(() => agentEnds() > before);
-    expect(providerBrakeIsBraked(Date.now()), "失败的回合不清刹车").toBe(true);
+    expect(providerBrakeIsBraked("prov_a", Date.now()), "失败的回合不清刹车").toBe(true);
     // ⚠️ h.turns 含聊天那一轮(bm),所以快照要在 tick 之前取。
     const turnsBeforeTick = h.turns.length;
     await host!.dispatchTimer.runNow();
@@ -604,7 +658,7 @@ describe("⑥ 工作路径:provider 失败 ⇒ 不记 failed + 预算重置", ()
     await host!.dispatchTimer.runNow();
     await until(() => getWork(h.db!, "w1")?.status === "failed");
     expect(getWork(h.db!, "w1")?.status, "超时 ⇒ 照旧终态(不许装忙)").toBe("failed");
-    expect(providerBrakeIsBraked(Date.now()), "超时不触发刹车(重跑卡死行为不是等能治的)").toBe(false);
+    expect(providerBrakeIsBraked("prov_a", Date.now()), "超时不触发刹车(重跑卡死行为不是等能治的)").toBe(false);
     expect(brakeNotices().length, "超时不播刹车通知").toBe(0);
   });
 
