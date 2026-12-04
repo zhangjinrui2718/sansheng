@@ -29,10 +29,17 @@
  *
  * ── 覆盖层(原 scripts/model-catalog-overrides.json 的语义,原样迁移)──
  *
- * 覆盖文件在 2026-11-10 已清空:唯一条目 `minimax-cn/MiniMax-M3.1-Flash-Preview`
- * 随上游 pi-ai 升级变成重复数据而删除。本文件保留**机制**:
+ * 覆盖文件在 2026-11-10 曾清空:唯一条目 `minimax-cn/MiniMax-M3.1-Flash-Preview`
+ * 随上游 pi-ai 升级变成重复数据而删除。**2026-12-04 起它又有两条数据**:
+ * `zai/glm-5.4` 与 `zai-coding-cn/glm-5.4` —— 上游 pi-ai **1.8.0** 已有,本仓
+ * 装的 1.4.0 没有,而平台目录 vendor 自 1.2.0(见下「数据再生」)。
+ * ⚠️ **不要为了一个模型去升级 pi-ai / 重生成整表**:那会换掉 model id
+ * (如 `MiniMax-M3.1-Flash-Preview` → `MiniMax-M3.1-Flash`)、动到
+ * pi-coding-agent 的依赖面,收益与代价不成比例。缺一个模型就写一条覆盖。
  * {@link CATALOG_OVERRIDES} 里同名覆盖内置值、新名即新增(见
- * `applyCatalogOverrides`),当前为空 —— 留机制,不留数据。
+ * `applyCatalogOverrides`);**每加一条都要同时在
+ * `tests/platform/model-catalog.test.ts` 的「声明的覆盖清单」里登记** ——
+ * 那个测试钉的就是「多出来的模型只能来自这里」。
  * ⚠️ 覆盖层的键是**运行期裸 id**(不带 `chat:` 前缀);写错 = 静默不生效,
  * 与旧覆盖文件同一条坑。
  */
@@ -61,8 +68,90 @@ export interface CatalogProviderInfo {
 /**
  * 覆盖层(见文件头)。空 = 跟随 vendor 数据;要补一个上游没有的模型时在这里
  * 写**完整**的 Model 对象(旧覆盖文件那条纪律:必带全字段,siblings 即模板)。
+ *
+ * **导出它是为了让测试钉住「多出来的模型只能来自这里」** ——
+ * `tests/platform/model-catalog.test.ts` 用它把「平台目录 = 上游 ∪ 覆盖」这条
+ * 判据写成断言;不导出就只能靠人记得。
  */
-const CATALOG_OVERRIDES: Record<string, Record<string, Model<any>>> = {};
+export const CATALOG_OVERRIDES: Record<string, Record<string, Model<any>>> = {
+  // ── 2026-12-04:glm-5.4 ──────────────────────────────────────────
+  // 上游 pi-ai **1.8.0** 的 `dist/providers/data/{zai,zai-coding-cn}.json` 已有
+  // 这条模型,本仓装的 1.4.0 没有。字段**逐字照 1.8.0**(不是照 1.2.0 的
+  // glm-5.3 抄的):两家在 1.8.0 里都声明了 `input: ["text","image"]` 与
+  // `inputLimits`,而 1.2.0 的 glm-5.3 是 `["text"]` 且没有 inputLimits ——
+  // 照旧 sibling 抄会把「支持图片输入」这个事实丢掉。
+  // 标价与 glm-5.3 相同(1.4 / 4.4 / 0.26),上下文 1M、输出 131072。
+  zai: {
+    "glm-5.4": {
+      id: "glm-5.4",
+      name: "GLM-5.4",
+      api: "openai-completions",
+      provider: "zai",
+      baseUrl: "https://api.z.ai/api/coding/paas/v4",
+      reasoning: true,
+      input: ["text", "image"],
+      cost: { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
+      contextWindow: 1_000_000,
+      maxTokens: 131_072,
+      thinkingLevelMap: {
+        off: null,
+        minimal: null,
+        low: "low",
+        medium: null,
+        high: "high",
+        xhigh: null,
+        max: "max",
+      },
+      compat: {
+        supportsStore: false,
+        supportsReasoningEffort: true,
+        maxTokensField: "max_tokens",
+        thinkingFormat: "zai",
+        supportsStrictMode: true,
+        zaiToolStream: true,
+      },
+      inputLimits: {
+        images: { resize: { maxWidth: 2000, maxHeight: 2000, maxBytes: 4_718_592, jpegQuality: 80 } },
+      },
+      type: "chat",
+    },
+  },
+  "zai-coding-cn": {
+    "glm-5.4": {
+      id: "glm-5.4",
+      name: "GLM-5.4",
+      api: "openai-completions",
+      provider: "zai-coding-cn",
+      baseUrl: "https://open.bigmodel.cn/api/coding/paas/v4",
+      reasoning: true,
+      input: ["text", "image"],
+      cost: { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
+      contextWindow: 1_000_000,
+      maxTokens: 131_072,
+      thinkingLevelMap: {
+        off: null,
+        minimal: null,
+        low: "low",
+        medium: null,
+        high: "high",
+        xhigh: null,
+        max: "max",
+      },
+      compat: {
+        supportsStore: false,
+        supportsReasoningEffort: true,
+        maxTokensField: "max_tokens",
+        thinkingFormat: "zai",
+        supportsStrictMode: true,
+        zaiToolStream: true,
+      },
+      inputLimits: {
+        images: { resize: { maxWidth: 2000, maxHeight: 2000, maxBytes: 4_718_592, jpegQuality: 80 } },
+      },
+      type: "chat",
+    },
+  },
+};
 
 /**
  * 把覆盖层并进目录:同名覆盖、新名新增、未知 provider 建新桶。

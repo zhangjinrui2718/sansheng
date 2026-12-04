@@ -2587,48 +2587,61 @@ pi `core/sdk.js:71-75`:`agentDir` 的兜底是 `getDefaultAgentDir()` = **`~/.pi
 
 ### 加一个内置 catalog 里没有的 model
 
-`resolveModel()`(`providers.ts:169`)只查 pi-ai 内置 catalog,而 `getBuiltinModel` 是**纯静态查表**(pi-ai `providers/all.js:49` `MODELS[provider]?.[modelId]`),**不读任何用户文件**。⇒ 上游没有的 model,三生既跑不起来、设置界面(`listProviders` 走同一个 `MODELS`,`providers.ts:53`)也列不出来。
+⚠️ **本节 2026-12-04 重写**:此前这里描述的 `scripts/model-catalog-overrides.json` +
+`scripts/patch-model-catalog.mjs` + `postinstall` **三个文件都已不存在**(2026-11-16 把
+catalog 整表 vendor 进平台时删的),`package.json` 也没有 `postinstall` 了。**别再去
+`node_modules` 里打补丁** —— 现在平台读的是自己的目录。
 
-**注入一处 catalog 数据 ⇒ 两个消费者同时生效**,这是选它而不改 `providers.ts` 的理由(改源码要碰两个点):
+**现状:平台自有目录 + 覆盖层**(`src/platform/runtime/agentRuntime/pi/modelCatalog.ts`)
 
-```
-scripts/model-catalog-overrides.json   # 数据,形状与磁盘 catalog 逐字对应
-scripts/patch-model-catalog.mjs        # 合并器(幂等)
-package.json → "postinstall"           # npm install 时重放
-```
+- `CATALOG_JSON` 整表 vendor 自 pi-ai `dist/providers/data/*.json`(42 家 / 1555 条 chat
+  模型,生成日 2026-11-16,pi-ai **1.2.0**);运行期形状 `{ provider: { 裸 modelId: Model } }`。
+- 三个读函数:`catalogProviderInfos()` / `resolveCatalogModel(provider, modelId)` /
+  `catalogChatModels(provider)`;`providers.ts` 的 `resolveModel` 与 `listProviders`
+  (`GET /api/providers`,设置页的模型下拉)都读它 —— **一处数据,两个消费者同时生效**。
+- **上游没有的模型 ⇒ 写 `CATALOG_OVERRIDES`**(已导出):同名覆盖内置值、新名即新增、
+  未知 provider 建新桶;键是**运行期裸 id**(不带 `chat:` 前缀 —— 写错 = **静默不生效**)。
+  写**完整**的 Model 对象(siblings 即模板)。
+- **每加一条覆盖都要同时改 `tests/platform/model-catalog.test.ts` 的「声明的覆盖清单」**
+  —— 那个测试把「平台目录 = 上游 ∪ 声明的覆盖」钉成断言,清单逐项写死。
+  变异自检:`.probe/mutation-model-catalog-overrides.py`(**5 条**;该文件基线本就有 3 条
+  版本漂移红,所以「跑出来有红」不算数,脚本要求**指定名字的新测试**变红)。
 
-⚠️ **磁盘上 model 的 key 必须带 `chat:` 前缀** —— 那是 `providers/data/*.json` 的形状,pi-ai 载入内存时会剥掉,所以运行期 `getBuiltinModel('minimax-cn','MiniMax-M3')` 查的是**裸 id**。写错前缀 = 静默不生效。覆盖语义:同名 model 覆盖内置值。
-
-⚠️ **先查上游,再决定要不要注入(2026-11-10 教训)**。`scripts/model-catalog-overrides.json` 的清单
-**当前是空的** —— 原先注入的 `minimax-cn/MiniMax-M3.1-Flash-Preview` 已删,因为**上游 pi-ai 1.4.0 起
-内置了 `chat:MiniMax-M3.1-Flash`**(1.3.0 还没有)⇒ 自定义注入的那份成了重复数据,而且 preview id 与
+⚠️ **先查上游,再决定要不要写覆盖(2026-11-10 教训)**:原先注入的
+`minimax-cn/MiniMax-M3.1-Flash-Preview` 已删,因为**上游 pi-ai 1.4.0 起内置了
+`chat:MiniMax-M3.1-Flash`**(1.3.0 还没有)⇒ 自定义那份成了重复数据,而且 preview id 与
 上游 id 不同 ⇒ **两个 model 会同时出现在设置列表里**(用户裁决:删掉 preview 那份)。
-⇒ 判据:**上游 `node_modules/@earendil-works/pi-ai/dist/providers/data/<provider>.json` 里有没有那个
-`chat:` key** —— 有 ⇒ 不要写进 overrides(并把依赖版本钉到含它的那个版本);没有 ⇒ 才写。
+⇒ 判据:**上游 `node_modules/@earendil-works/pi-ai/dist/providers/data/<provider>.json`
+里有没有那个 `chat:` key** —— 有 ⇒ 不要写进覆盖层(并把依赖版本钉到含它的那个版本);没有 ⇒ 才写。
 ⚠️ 依赖版本下限因此是 **`@earendil-works/pi-ai: ^1.4.0`**(pi-coding-agent 仍固定 `1.2.0`,
 它对 pi-ai 的依赖是 `^1.2.0` ⇒ npm 装的是**单份** pi-ai 1.4.0,`npm ls` 已核对)。
 
-> 不用 `patch-package` 的理由:catalog 是**单行压缩 JSON**,它产出的 diff 人读不懂、review 不了。
->
-> ⚠️ 正确形态仍是「让 `resolveModel` 读 `<dataDir>` 下的用户覆盖层」—— 那才是「任意用户都能加 model」的结构性功能(需开批次 + 回归测试)。当前注入法**只服务本机**,且作为 npm 包发布时会给**消费者的 `node_modules`** 也注入同一个 model。
+**2026-12-04 加的两条**:`zai/glm-5.4` 与 `zai-coding-cn/glm-5.4` —— 上游 pi-ai **1.8.0**
+已有、本仓装的 1.4.0 没有。字段**逐字照 1.8.0**(不是照 1.2.0 的 glm-5.3 抄:1.8.0 里
+`glm-5.4` 声明了 `input: ["text","image"]` 与 `inputLimits`,而 1.2.0 的 `glm-5.3` 只有 `["text"]`)。
+**没有为此升级 pi-ai、也没有重生成整表** —— 那会换掉 model id(如
+`MiniMax-M3.1-Flash-Preview` → `MiniMax-M3.1-Flash`)、动到 pi-coding-agent 的依赖面,
+收益与代价不成比例;缺一个模型就写一条覆盖。
 
-## 更新与部署:改了 pi 依赖或 catalog 之后,**`npm run build` 不够**
+> ⚠️ 仍然成立的那条:**正确形态是「让 `resolveModel` 读 `<dataDir>` 下的用户覆盖层」** ——
+> 那才是「任意用户都能加 model」的结构性功能(需开批次 + 回归测试)。当前覆盖层是**代码内常量**,
+> 只服务本仓。
+
+## 更新与部署:改了 pi 依赖之后,**`npm run build` 不够**
 
 ```
 git pull
-npm install        # ← 必需:pi 包版本与 catalog patch 都落在 node_modules 里
+npm install        # ← 必需:pi 包版本落在 node_modules 里
 npm run build
 ```
 
-`npm run build` 只编译(`tsc` + `vite build` + `copy-harness.mjs`),**不碰 `node_modules`**。2026-10-15 起有两类改动是它覆盖不到的:pi 包版本升级、catalog 注入 —— 两者都靠 `npm install`(及其 `postinstall`)落地。
+`npm run build` 只编译(`tsc` + `vite build` + `copy-harness.mjs`),**不碰 `node_modules`** ——
+pi 包版本升级只能靠 `npm install` 落地。
 
-⚠️ 装了 `postinstall` 之后 **`npm install` 会改 `node_modules`**(幂等,第二次是「已一致 N」不写盘)。判有没有生效:
-
-```
-node -e "console.log(Object.keys(require('./node_modules/@earendil-works/pi-ai/dist/providers/data/minimax-cn.json')['anthropic-messages']))"
-```
-
-`npm ci` / `npm install --ignore-scripts` 会跳过 `postinstall` ⇒ 那次得手动 `node scripts/patch-model-catalog.mjs`。
+⚠️ **2026-12-04 更正:这一节原先还写着「catalog 注入靠 `postinstall`」并给了一条
+`node scripts/patch-model-catalog.mjs` 命令 —— 那两个东西都不存在了**(见上一节:
+catalog 是平台自有的,覆盖层是代码内常量,`package.json` 没有 `postinstall`)。
+现在改覆盖层 ⇒ 改源码 ⇒ `npm run build` 就够,`npm install` 不会改 `node_modules`。
 
 ## 验证链(改完必须全过)
 

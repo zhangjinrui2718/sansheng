@@ -13,8 +13,9 @@
  *   · 每条模型对象 deep-equal(pi-ai 的 `getBuiltinModel` vs `resolveCatalogModel`);
  *   · `resolveModel`(带 B6 的浅拷贝 + baseUrl 覆盖语义)抽查三家解析成功;
  *   · env 映射表非空、抽查已知条目、providers.ts 与平台目录读同一张表;
- *   · 覆盖层机制(`applyCatalogOverrides`)三条语义用合成数据钉住 ——
- *     覆盖清单 2026-11-10 起为空,留机制不留数据,机制必须仍然被测试咬住。
+ *   · 覆盖层机制(`applyCatalogOverrides`)三条语义用合成数据钉住;
+ *   · **平台目录 = 上游 ∪ 声明的覆盖**:多出来的模型只能来自 `CATALOG_OVERRIDES`,
+ *     且那份清单逐项钉住(2026-12-04 起有两条 `glm-5.4`)。
  *
  * ⚠️ 对着**已安装的 pi-ai** 对照意味着:上游升级导致漂移会**当场红** ——
  * 那是有意的(漂移必须看得见,重跑 modelCatalog.ts 尾注释里的生成命令即可)。
@@ -29,6 +30,7 @@ import {
   catalogChatModels,
   resolveCatalogModel,
   applyCatalogOverrides,
+  CATALOG_OVERRIDES,
   PROVIDER_ENV_KEY,
 } from "../../src/platform/runtime/agentRuntime/pi/modelCatalog.js";
 import {
@@ -46,17 +48,61 @@ describe("平台目录 vs 已安装的 pi-ai · 整表等价", () => {
     expect(actual.length).toBe(42);
   });
 
-  it("每家 provider 的 chat 模型与 pi-ai 逐条 deep-equal(42 家 × 全量)", () => {
+  it("每家 provider 的 chat 模型 = 上游逐条 deep-equal ∪ 声明的覆盖(42 家 × 全量)", () => {
     for (const p of builtinProviders()) {
       const upstream = getBuiltinModels(p.id);
       const own = catalogChatModels(p.id);
+      const overrides = CATALOG_OVERRIDES[p.id] ?? {};
+      // 覆盖层里**上游也有**的 id 属于「同名覆盖」(整对象替换),它不算新增。
+      const added = Object.keys(overrides).filter((id) => !upstream.some((m) => m.id === id));
+      // 顺序:上游的 id 原样在前,覆盖层新增的按声明顺序接在后面
+      // (`applyCatalogOverrides` 是 `{...base, ...overrides}` 的插入序)。
       expect(
         own.map((m) => m.id),
-        `provider ${p.id} 的模型 id 集合与 pi-ai 不一致`,
-      ).toEqual(upstream.map((m) => m.id));
+        `provider ${p.id} 的模型 id 集合既不是上游也不是「上游 + 声明的覆盖」`,
+      ).toEqual([...upstream.map((m) => m.id), ...added]);
       for (const m of upstream) {
         expect(resolveCatalogModel(p.id, m.id), `${p.id}/${m.id} 内容漂移`).toEqual(m);
       }
+      for (const id of added) {
+        expect(resolveCatalogModel(p.id, id), `${p.id}/${id} 应来自覆盖层`).toEqual(overrides[id]);
+      }
+    }
+  });
+
+  /**
+   * 覆盖层新增的模型清单 —— **逐项钉住**。
+   *
+   * 判据:平台目录里多出来的模型**只能**来自 `CATALOG_OVERRIDES`,而每一条都要
+   * 在这里登记一次(加模型 = 改这里 + 改 `modelCatalog.ts`,两处一起评审)。
+   * 不钉的话「顺手加一条覆盖」不会有任何东西红 —— 而覆盖层的键写错是**静默不生效**
+   * (`modelCatalog.ts` 文件头那句),那种错只有对照测试咬得住。
+   */
+  it("声明的覆盖清单:逐项钉住(加模型 = 改这里 + 改 modelCatalog.ts)", () => {
+    const declared = Object.entries(CATALOG_OVERRIDES).flatMap(([provider, byModel]) =>
+      Object.keys(byModel).map((modelId) => `${provider}/${modelId}`),
+    );
+    expect(declared).toEqual(["zai/glm-5.4", "zai-coding-cn/glm-5.4"]);
+  });
+
+  it("覆盖层新增的 glm-5.4:两家通道都能解析,内容与声明一致", () => {
+    for (const [provider, baseUrl] of [
+      ["zai", "https://api.z.ai/api/coding/paas/v4"],
+      ["zai-coding-cn", "https://open.bigmodel.cn/api/coding/paas/v4"],
+    ] as const) {
+      const m = resolveCatalogModel(provider, "glm-5.4");
+      expect(m, `${provider}/glm-5.4 应在平台目录里`).toBeDefined();
+      expect(m?.provider).toBe(provider);
+      expect(m?.baseUrl).toBe(baseUrl);
+      expect(m?.api).toBe("openai-completions");
+      // 标价与上下文:与上游 pi-ai 1.8.0 逐字一致(不是照 1.2.0 的 glm-5.3 抄的)。
+      expect(m?.cost).toEqual({ input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 });
+      expect(m?.contextWindow).toBe(1_000_000);
+      expect(m?.maxTokens).toBe(131_072);
+      // 1.8.0 声明它支持图片输入(1.2.0 的 glm-5.3 只有 text)—— 照 sibling 抄会丢这条。
+      expect(m?.input).toEqual(["text", "image"]);
+      // 走 resolveModel 也解析得出来(有 key ⇒ 非 null;这条是设置页能选到它的前提)。
+      expect(resolveModel({ provider, modelId: "glm-5.4", apiKey: "k" })).toEqual(m);
     }
   });
 
@@ -123,20 +169,27 @@ describe("resolveModel · 行为等价(B6 语义保持)", () => {
 });
 
 describe("listProviders · 与 pi-ai 的读面等价", () => {
-  it("全表对照:provider 名单、模型清单、reasoning/contextWindow 派生都相同", () => {
+  it("全表对照:provider 名单、模型清单、reasoning/contextWindow 派生都相同(上游 ∪ 声明的覆盖)", () => {
     const expected = builtinProviders()
       .filter((p) => p.id !== "radius")
-      .map((p) => ({
-        id: p.id,
-        name: p.name ?? p.id,
-        models: getBuiltinModels(p.id).map((m) => ({
-          id: m.id,
-          name: m.name ?? m.id,
-          provider: p.id,
-          contextWindow: m.contextWindow ? `${Math.round(m.contextWindow / 1000)}K` : undefined,
-          reasoning: Boolean(m.reasoning),
-        })),
-      }));
+      .map((p) => {
+        const upstream = getBuiltinModels(p.id);
+        const overrides = CATALOG_OVERRIDES[p.id] ?? {};
+        const added = Object.keys(overrides)
+          .filter((id) => !upstream.some((m) => m.id === id))
+          .map((id) => overrides[id]!);
+        return {
+          id: p.id,
+          name: p.name ?? p.id,
+          models: [...upstream, ...added].map((m) => ({
+            id: m.id,
+            name: m.name ?? m.id,
+            provider: p.id,
+            contextWindow: m.contextWindow ? `${Math.round(m.contextWindow / 1000)}K` : undefined,
+            reasoning: Boolean(m.reasoning),
+          })),
+        };
+      });
     expect(listProviders()).toEqual(expected);
   });
 
