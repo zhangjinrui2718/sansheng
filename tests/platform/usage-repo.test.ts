@@ -195,6 +195,36 @@ describe("usage · 聚合(合计 / 今日 / 按角色 / 按天)", () => {
     expect(r.totals).toEqual({ input: 120, output: 6, cacheRead: 6, turns: 3 });
   });
 
+  it("★ 按 **(角色, 模型)** 分组(2026-12-04):同一角色的两个模型是两桶;`null` 独立一桶", () => {
+    // 研究员用强模型、工程师用小模型 —— 这一维就是「谁用哪个模型在花钱」的唯一验证面。
+    put({ agentId: "wk", createdAt: at(0), model: "glm-5.4", inputTokens: 100, outputTokens: 10 });
+    put({ agentId: "wk", createdAt: at(0), model: "glm-5.4", inputTokens: 50, outputTokens: 5 });
+    put({ agentId: "pm", createdAt: at(0), model: "MiniMax-M3.1-Flash", inputTokens: 7, outputTokens: 1 });
+    put({ agentId: "pm", createdAt: at(1), model: null, inputTokens: 3, outputTokens: 0 });
+    const r = aggP1();
+    expect(r.byAgentModel.map((b) => `${b.agentId}/${b.model ?? "(未知)"}`)).toEqual([
+      "wk/glm-5.4",
+      "pm/MiniMax-M3.1-Flash",
+      "pm/(未知)",
+    ]);
+    expect(r.byAgentModel[0]).toMatchObject({ agentId: "wk", model: "glm-5.4", input: 150, output: 15, turns: 2 });
+    // ⚠️ `null` 不许并进任何模型(并进去 = 编造「它用的是那个模型」)
+    expect(r.byAgentModel[2]).toMatchObject({ agentId: "pm", model: null, input: 3, turns: 1 });
+    // 各桶之和 = 合计(与 byAgent 同一条纪律)
+    const sum = r.byAgentModel.reduce((n, b) => n + b.input, 0);
+    expect(sum).toBe(r.totals.input);
+  });
+
+  it("★ `byAgentModel` **不受 `dayLimit` 截断**(最贵的那个组合不能正好落在被截掉的一段里)", () => {
+    for (let d = 0; d < 10; d++) {
+      put({ agentId: "wk", createdAt: at(d), model: "glm-5.4", inputTokens: 10, outputTokens: 1 });
+    }
+    const r = aggP1(10, 2);
+    expect(r.byDayTruncated).toBe(true);
+    expect(r.byAgentModel.length).toBe(1);
+    expect(r.byAgentModel[0]).toMatchObject({ agentId: "wk", model: "glm-5.4", input: 100, turns: 10 });
+  });
+
   /** 造一条工作项(`turn_usage.work_id` 有外键 ⇒ 账不能凭空挂在 id 上)。 */
   const mkWork = (id: string): void => {
     insertWork(db, { confirmedAt: 1,

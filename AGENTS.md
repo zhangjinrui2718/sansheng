@@ -2845,13 +2845,18 @@ providers),全仓 grep `@earendil-works` 在 `src/` 里**只命中这个目录**
 - **降级成功不再清任何刹车**(2.2):故障那条可能仍被别的角色用着(它们该继续退避);
   备用那条若自己也在退避期,`entryBraked` 会让这个角色的待办先等着。
   ⚠️ 一次**成功收尾**只清**那一轮用的条目**(`clear(entryId)`)—— B 通了不代表 A 的额度也回来了。
-- 成本可见性没有 model 维度(批次 2.3):`turn_usage.model` 列已在,
-  `aggregateProjectUsage` 还没按 `(agent_id, model)` 分桶;金额仍**不显示**(用户此前裁决)。
+- **金额估算没做(如实记)**:目录标价按 `(provider, modelId)` 查,而 `turn_usage`
+  **只有 `model` 列、没有 provider 列** —— 同 id 多家时(实测 `glm-5.3` 在 `zai` 与
+  `zai-coding-cn` 都有)只能猜,那会把「估算」变成编造。要做就得给 `turn_usage` 加
+  `provider` 列(新迁移 + 写入侧把这一轮用的条目 id 传进去),单独一批。
+  用户此前裁决「只显示 token 数,不显示金额」仍然成立。
 - 模型目录**没有 MiniMax-M4**(pi-ai 最新 1.8.0 也没有);`glm-5.4` 靠覆盖层补(批次 2.0)。
 
 **回归**:`tests/platform/role-models.test.ts`(13)· `tests/platform/role-model-host.test.ts`(9)
 · `tests/platform/provider-brake.test.ts`(24,含「两条条目互不连坐」「成功只清那一条」)
-· 变异自检 `.probe/mutation-role-models.py`(**9 条**)+ `.probe/mutation-brake-per-entry.py`(**7 条**),
+· `tests/platform/usage-repo.test.ts`(26,含「按(角色,模型)分组」「不受 dayLimit 截断」)
+· 变异自检 `.probe/mutation-role-models.py`(**9 条**)+ `.probe/mutation-brake-per-entry.py`(**7 条**)
++ `.probe/mutation-usage-by-model.py`(**4 条**),
 全部被**点名的**测试抓住(这两个文件的基线里没有「陪跑的红」,但仍按点名判)。
 
 ## 历史文档(读之前先知道它描述的是什么)

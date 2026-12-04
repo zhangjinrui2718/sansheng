@@ -101,6 +101,20 @@ export interface UsageByAgentBucket extends UsageBucket {
   readonly agentId: string;
 }
 
+/**
+ * 按 **(角色, 模型)** 分组的一桶(2026-12-04 · 按角色配模型的观测面)。
+ *
+ * `byAgent` 回答「谁在花钱」;这一维回答「**谁用哪个模型在花钱**」——
+ * 那是「研究员用强模型、工程师用小模型」这套配置**唯一**能验证的地方。
+ *
+ * ⚠️ `model` 为 `null` 有三种含义(老行 / provider 没报 / **一回合里混用过多个模型**,
+ * 见 `insertTurnUsage` 的去重规则)。读面必须把它显示成「未知」,不许并进别的模型。
+ */
+export interface UsageByAgentModelBucket extends UsageBucket {
+  readonly agentId: string;
+  readonly model: string | null;
+}
+
 /** 按本地日历日分组的一桶。`day` 是 `YYYY-MM-DD`(本地时区)。 */
 export interface UsageByDayBucket extends UsageBucket {
   readonly day: string;
@@ -149,6 +163,12 @@ export interface ProjectUsageAggregate {
   /** 今日(本地日历日) */
   readonly today: UsageBucket;
   readonly byAgent: readonly UsageByAgentBucket[];
+  /**
+   * 按 **(角色, 模型)** 分组(量的降序,同量按 `agent_id` 字典序,再按 model;
+   * `null` 桶排在最后)。**不截断** —— 理由与 `byWork` 同:截掉一条会让
+   * 「最贵的那个组合」有机会正好落在被截掉的一段里。
+   */
+  readonly byAgentModel: readonly UsageByAgentModelBucket[];
   /**
    * 按**工作项**分组(量的降序,同量按 `work_id` 字典序;`null` 桶排在最后)。
    *
@@ -395,6 +415,22 @@ export function aggregateProjectUsage(
     ...bucketOf(r),
   }));
 
+  // 按(角色, 模型)。次序与 `byAgent` 同规矩:量的降序、同量按 id 字典序;
+  // `model IS NULL` 排到最后(它不是「最小的 id」,是一个不同的东西)。
+  const agentModelRows = db
+    .prepare(
+      `SELECT agent_id AS agent_id, model AS model, ${SUM_COLUMNS} FROM turn_usage
+        WHERE ${windowWhere}
+        GROUP BY agent_id, model
+        ORDER BY input DESC, output DESC, agent_id ASC, (model IS NULL) ASC, model ASC`,
+    )
+    .all(...args) as Array<RawSum & { agent_id: string; model: string | null }>;
+  const byAgentModel: UsageByAgentModelBucket[] = agentModelRows.map((r) => ({
+    agentId: r.agent_id,
+    model: r.model,
+    ...bucketOf(r),
+  }));
+
   // 按工作项(`work_id` 为 NULL 的那些是平台回合 —— 真实花费,单独一桶)。
   // 次序与 `byAgent` 同规矩:量的降序、同量按 id 字典序。`null` 用 `IS NULL`
   // 排序兜到最后(它不是「最小的 id」,是一个不同的东西)。
@@ -450,6 +486,7 @@ export function aggregateProjectUsage(
     allTime,
     today,
     byAgent,
+    byAgentModel,
     byWork,
     byDay,
     byDayTruncated: (dayCountRow?.n ?? 0) > byDay.length,

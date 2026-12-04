@@ -74,7 +74,7 @@ import type {
   ProjectStatus,
   ProjectSummary, ProjectUsageView, RecentDeliveryVerdictView, UsageByWorkView,
   SessionMessageView, TurnTrigger, TurnUsageView,
-  UsageByAgentView, WorkView,
+  UsageByAgentView, UsageByAgentModelView, WorkView,
   ProviderFailoverEntryView, ProviderFailoverKind,
   DutyRunView, DutySummary, DutyView,
   DeliverableDocView, DeliverableRowView, FeishuHealthView, ProjectDeliverablesView,
@@ -733,6 +733,22 @@ export function toProjectUsageView(
     };
   });
 
+  // (角色, 模型):显示名与角色同 `byAgent` 那一处解析;`model` 原样透出
+  // (`null` 就是「未知」,不在这里猜)。
+  const byAgentModel: UsageByAgentModelView[] = agg.byAgentModel.map((b) => {
+    const agent = usageAgentOrThrow(db, b.agentId);
+    return {
+      agentId: b.agentId,
+      agentName: agent.displayName,
+      role: agent.role,
+      model: b.model,
+      input: b.input,
+      output: b.output,
+      cacheRead: b.cacheRead,
+      turns: b.turns,
+    };
+  });
+
   // 工作项标题:仓储只交 id(`agentId` 同一条规矩),名字在这一层解析。
   // 查不到就是 `null`(工作项被删过 / id 拼错)—— **不许拿 id 冒充标题**。
   const byWork: UsageByWorkView[] = agg.byWork.map((b) => ({
@@ -751,6 +767,7 @@ export function toProjectUsageView(
     allTime: { ...agg.allTime },
     today: { ...agg.today },
     byAgent,
+    byAgentModel,
     byWork,
     byDay: agg.byDay.map((d) => ({
       day: d.day,

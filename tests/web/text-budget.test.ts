@@ -269,7 +269,7 @@ const BASELINE: Record<string, number> = {
 const TOTAL_BASELINE = Object.values(BASELINE).reduce((a, b) => a + b, 0);
 
 describe("可见文字预算:屏上的中文只许减不许增", () => {
-  it("① 每个文件 ≤ 基线,总量 ≤ 10672", () => {
+  it("① 每个文件 ≤ 基线,总量 ≤ 10686", () => {
     const over: string[] = [];
     let total = 0;
     for (const abs of walk(WEB_SRC)) {
@@ -317,7 +317,10 @@ describe("可见文字预算:屏上的中文只许减不许增", () => {
     // 全部界面文字,不是放水:没有悬停,每一句都对着一个用户要看的数或要做的动作。
     // 2026-12-04(按角色配模型):10,651 → 10,672(+21,全部在设置页「各角色用哪个模型」
     // 那一段 —— 见 BASELINE 里 SettingsPanel 那条)。
-    expect(total).toBeLessThanOrEqual(10672);
+    // 2026-12-04(成本观测面加「谁用哪个模型」):10,672 → 10,686(+14:折叠摘要里的
+    // 「哪个模型」5 + 那一格的标题 6 + 「未知」2 + 零头;ProjectDetail 仍在它自己的
+    // 基线 678 之内 —— 实际 670)。
+    expect(total).toBeLessThanOrEqual(10686);
   });
 
   it("② 基线表覆盖所有文件(不许有文件悄悄逃出仪器)", () => {

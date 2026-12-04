@@ -825,8 +825,8 @@ export function ProjectDetailPage() {
 
                   {/* S-C(2026-11-17,减法):汇总行(三个总数 + 参考线提醒)常显;
                       「谁花的 / 花在哪件活上」是**详单**,收进折叠 —— 判据与数据一个字没动。 */}
-                  {(u.byAgent.length > 0 || u.byWork.length > 0) && (
-                    <Disclosure summary="成本详单(谁花的 · 花在哪件活上)">
+                  {(u.byAgent.length > 0 || u.byAgentModel.length > 0 || u.byWork.length > 0) && (
+                    <Disclosure summary="成本详单(谁花的 · 哪个模型 · 花在哪件活上)">
                       <div className="grid gap-2">
                         {u.byAgent.length > 0 && (
                           <div className="sansheng-card p-3">
@@ -835,6 +835,28 @@ export function ProjectDetailPage() {
                               <div key={a.agentId} className="flex items-center gap-2">
                                 <span className="ss-body" style={{ color: "var(--bone-dim)" }}>
                                   {a.agentName}
+                                </span>
+                                <span className="ss-meta ml-auto">
+                                  {fmtTokens(a.input + a.output)} token · {a.turns} 回合
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/*
+                          谁用哪个模型(2026-12-04 · 按角色配模型的观测面):`byAgent`
+                          只说「谁在花钱」,这一格说「谁用哪个模型在花钱」——
+                          「研究员用强模型、工程师用小模型」唯一能验证的地方。
+                          `model === null` 是**没报 / 混用 / 老行**,显示「未知」,不并进别的模型。
+                        */}
+                        {u.byAgentModel.length > 0 && (
+                          <div className="sansheng-card p-3">
+                            <div className="ss-meta mb-1">谁用哪个模型</div>
+                            {u.byAgentModel.map((a) => (
+                              <div key={`${a.agentId}::${a.model ?? "__unknown__"}`} className="flex items-center gap-2">
+                                <span className="ss-body" style={{ color: "var(--bone-dim)" }}>
+                                  {a.agentName} · {a.model ?? "未知"}
                                 </span>
                                 <span className="ss-meta ml-auto">
                                   {fmtTokens(a.input + a.output)} token · {a.turns} 回合

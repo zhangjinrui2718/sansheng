@@ -1680,6 +1680,19 @@ export interface UsageByAgentView extends UsageBucketView {
 }
 
 /**
+ * 按 **(角色, 模型)** 分的一桶(2026-12-04 · 按角色配模型的观测面)。
+ *
+ * ⚠️ `model === null` = 那一回合**没报模型 / 混用过多个模型 / 老行** ——
+ * 读面显示「未知」,不许并进别的模型(并进去就是编造)。
+ */
+export interface UsageByAgentModelView extends UsageBucketView {
+  agentId: string;
+  agentName: string;
+  role: ProjectRole;
+  model: string | null;
+}
+
+/**
  * **按工作项**分的一桶(2026-10-08,成本观测面)。
  *
  * ⚠️ `workId === null` = **不挂在任何工作项上的花费**(平台回合:播报、答复处置、
@@ -1726,6 +1739,8 @@ export interface ProjectUsageView {
   today: UsageBucketView;
   /** 按角色,量的降序(同量按 agentId 字典序 —— 次序固定,两次读可比对) */
   byAgent: UsageByAgentView[];
+  /** 按 **(角色, 模型)**,量的降序(次序固定;`model === null` 的桶在最后)。不截断。 */
+  byAgentModel: UsageByAgentModelView[];
   /**
    * 按**工作项**,量的降序(同量按 `workId` 字典序;`null` 桶在最后)。
    *
