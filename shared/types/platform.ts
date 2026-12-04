@@ -2719,6 +2719,23 @@ export interface KnowledgeChunkView {
 export type ProviderFailoverKind = "failover" | "brake" | "other";
 
 /** 一条供应商通知(设置页「供应商切换历史」折叠段的一行)。 */
+/**
+ * 全局 agent 目录(2026-12-04 · 批 1.0)。
+ *
+ * **角色是全局的**(`agents` 表不属于任何项目),而前端判「谁面向甲方」此前走的是
+ * **项目成员表**(`GET /api/projects/:id/members`)—— 跨项目的业务经理对话里
+ * 根本没有「当前项目」这个前提。判据改为读这份全局目录。
+ */
+export interface AgentDirectoryEntry {
+  id: string;
+  role: ProjectRole;
+  displayName: string;
+}
+
+export interface AgentDirectoryResponse {
+  agents: AgentDirectoryEntry[];
+}
+
 export interface ProviderFailoverEntryView {
   /** 通知落在哪个项目的内部会话;`null` = 理论上可能,读面不编造 */
   projectId: string | null;

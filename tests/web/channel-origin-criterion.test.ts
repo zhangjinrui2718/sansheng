@@ -71,7 +71,7 @@ const ROLES: Array<{ role: ProjectRole; clientFacing: boolean }> = [
   { role: "quality_reviewer", clientFacing: false },
 ];
 
-const CTX: ChannelContext = channelContextOf({ members: MEMBERS, roles: ROLES, ready: true, intake: false });
+const CTX: ChannelContext = channelContextOf({ agents: MEMBERS, roles: ROLES, ready: true, intake: false });
 
 const REASONING = "甲方要的是交付,但下游还有 3 条阻塞 —— 我先跟项目经理对一下再决定要不要打扰他。";
 const TOOL_NAME = "blocker_read";

@@ -453,6 +453,18 @@ export function createPlatformApp(deps: HttpDeps): Hono {
 
   app.get("/api/providers", (c) => c.json({ providers: deps.settings.providers() }));
 
+  /**
+   * 全局 agent 目录(2026-12-04 · 批 1.0):id → 角色 / 显示名。
+   *
+   * 前端判「谁面向甲方」读它(此前读**项目成员表**,跨项目对话里没有那个前提)。
+   * 组织就五个人,一次全给;不按项目过滤 —— 角色是全局的。
+   */
+  app.get("/api/agents", (c) =>
+    c.json({
+      agents: listAgents(db).map((a) => ({ id: a.id, role: a.role, displayName: a.displayName })),
+    }),
+  );
+
   // ── 项目 ──────────────────────────────────────────────────────
 
   app.get("/api/projects", (c) => {

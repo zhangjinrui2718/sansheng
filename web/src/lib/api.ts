@@ -33,6 +33,7 @@
  */
 import type {
   AgentConversationsResponse,
+  AgentDirectoryResponse,
   AgentNoteView,
   AgentTurnEventsResponse,
   AppConfigResponse,
@@ -561,6 +562,11 @@ export function submitDeliveryVerdict(
       body: JSON.stringify(body),
     },
   );
+}
+
+/** 全局 agent 目录(2026-12-04 · 批 1.0):判「谁面向甲方」读它,不再读项目成员表。 */
+export function listAgents(): Promise<AgentDirectoryResponse> {
+  return request<AgentDirectoryResponse>("/agents");
 }
 
 /** 本项目成员(四个固定职能)。`ProjectDetail` 里也带 members,这一条给成员页单独用。 */export function listMembers(projectId: string): Promise<{ members: MemberView[] }> {

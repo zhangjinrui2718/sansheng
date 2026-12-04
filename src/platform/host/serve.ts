@@ -1906,6 +1906,19 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
         await handleUserMessageWhileBusy(projectId, content, sessionId);
       },
       onAnswerQuestion: async (questionId, answer) => {
+        // 「谁面向甲方」只有一处判据(`clientFacingAgentId`)。此前这里写死 `"bm"` ——
+        // 组织表换 id 时它会**静默归错人**,而屏幕上一切正常(2026-12-04 收口)。
+        const answerer = clientFacingAgentId(db);
+        if (answerer === null) {
+          hub.broadcast({
+            type: "error",
+            error: {
+              code: "no_client_facing_agent",
+              message: "库里没有面向甲方的角色 —— 这次答复没法落库(先检查组织表)",
+            },
+          });
+          return;
+        }
         // ⚠️ **答复要落一条 `decision` 工件,而工件正文住项目仓里的文件** ——
         // 所以 `workspace` / `workspaceRoot` 是**必填**(设计 §4.3,先文件后行)。
         // 缺了工作区就是**没有落点**:那只能让这次答复失败,而**不能**插一行指向
@@ -1913,7 +1926,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
         // 明确拒绝的实现 —— 失败信息里能看见「是装配没接上」,不是「问题不存在」。
         const r = resolveClientQuestion(db, questionId, answer, now(), {
           newId,
-          answeredByAgentId: "bm",
+          answeredByAgentId: answerer,
           workspace: workspacePort(),
           workspaceRoot: workspaceRootOf(),
         });

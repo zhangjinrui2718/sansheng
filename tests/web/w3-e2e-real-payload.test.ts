@@ -60,7 +60,7 @@ const MEMBER_VIEWS: MemberView[] = [
   { id: "wk", role: "worker", displayName: "工程师", specialization: "engineering" },
 ];
 const CTX = channelContextOf({
-  members: MEMBER_VIEWS,
+  agents: MEMBER_VIEWS,
   roles: [
     { role: "business_manager", clientFacing: true },
     { role: "project_manager", clientFacing: false },

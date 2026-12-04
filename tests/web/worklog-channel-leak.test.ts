@@ -59,7 +59,7 @@ const ROLES: Array<{ role: ProjectRole; clientFacing: boolean }> = [
   { role: "business_manager", clientFacing: true },
   { role: "worker", clientFacing: false },
 ];
-const CTX = channelContextOf({ members: MEMBERS, roles: ROLES, ready: true, intake: false });
+const CTX = channelContextOf({ agents: MEMBERS, roles: ROLES, ready: true, intake: false });
 
 /** 真机那条正文的形状(前两段足够复现;不把 1988 字抄进测试)。 */
 const LEAKED = [

@@ -77,6 +77,7 @@ import {
   channelNoteText,
   partitionTurns,
   useHarnessRoles,
+  useAgentsDirectory,
   useProjectMembers,
   type ConversationPartition,
 } from "@/lib/data";
@@ -414,17 +415,17 @@ export function MessageList({
   );
 
   // 「谁面向甲方」的两跳输入:成员表(agentId → role)+ 角色能力面(role → clientFacing)。
-  const members = useProjectMembers(projectId);
+  const agents = useAgentsDirectory();
   const harness = useHarnessRoles();
   const ctx = useMemo(
     () =>
       channelContextOf({
-        members: members.data,
+        agents: agents.data,
         roles: harness.roles,
         ready: harness.ready,
         intake: intakeActive,
       }),
-    [members.data, harness.roles, harness.ready, intakeActive],
+    [agents.data, harness.roles, harness.ready, intakeActive],
   );
 
   const history = useMemo(() => partitionTurns(turns, ctx), [turns, ctx]);

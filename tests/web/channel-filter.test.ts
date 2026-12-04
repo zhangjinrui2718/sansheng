@@ -103,7 +103,7 @@ const ROLES: Array<{ role: ProjectRole; clientFacing: boolean }> = [
 
 function ctx(over?: Partial<{ members: MemberView[]; roles: typeof ROLES; ready: boolean; intake: boolean }>): ChannelContext {
   return channelContextOf({
-    members: over?.members ?? MEMBERS,
+    agents: over?.agents ?? MEMBERS,
     roles: over?.roles ?? ROLES,
     ready: over?.ready ?? true,
     intake: over?.intake ?? false,

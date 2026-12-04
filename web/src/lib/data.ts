@@ -43,6 +43,7 @@ import type {
   ProjectDeliverablesView,
   HarnessView,
   MemberConversationView,
+  AgentDirectoryEntry,
   MemberView,
   MessagesResponse,
   ProjectDetail,
@@ -233,6 +234,17 @@ export function useDuties(extra = 0): Loaded<DutyView[]> {
   const revision = useChatStore((s) => s.projectRevision);
   const r = useLoad(() => api.listDuties(), [revision, extra]);
   return { data: r.data?.duties ?? [], loading: r.loading, error: r.error };
+}
+
+/**
+ * 全局 agent 目录(2026-12-04 · 批 1.0)。
+ *
+ * 判「谁面向甲方」读它 —— **角色是全局的**;此前读项目成员表,而跨项目的业务经理
+ * 对话里没有「当前项目」这个前提。组织就五个人,一次拉全。
+ */
+export function useAgentsDirectory(): Loaded<AgentDirectoryEntry[]> {
+  const r = useLoad(() => api.listAgents(), []);
+  return { data: r.data?.agents ?? [], loading: r.loading, error: r.error };
 }
 
 /** 本项目成员(四个固定职能)。 */
@@ -765,7 +777,10 @@ export function useHarnessRoles(options?: {
 export type TurnChannel = "client" | "system" | "internal";
 
 export interface ChannelContext {
-  /** agentId → role(`GET /api/projects/:id/members`)—— **只在 unknown 回退里读** */
+  /**
+   * agentId → role(`GET /api/agents`,**全局**;2026-12-04 起不再读项目成员表)
+   * —— 只在 unknown 回退里读。
+   */
   readonly rolesByAgentId: ReadonlyMap<string, ProjectRole>;
   /** 面向甲方的角色(`GET /api/harness` 的 `RoleHarnessView.clientFacing`)—— 同左 */
   readonly clientFacingRoles: ReadonlySet<ProjectRole>;
@@ -776,7 +791,11 @@ export interface ChannelContext {
 }
 
 export function channelContextOf(input: {
-  members: readonly MemberView[];
+  /**
+   * 全局 agent 目录(2026-12-04)。**角色不属于任何项目** —— 此前这里收的是
+   * `GET /api/projects/:id/members`,跨项目对话里那一份压根不存在。
+   */
+  agents: readonly Pick<AgentDirectoryEntry, "id" | "role">[];
   /**
    * 只需要「角色 → 是否面向甲方」这一列。**收窄类型是有意的**:判据只依赖
    * `ROLE_SPECS` 的这一个布尔,收窄之后测试能直接喂一张两列的表,
@@ -787,7 +806,7 @@ export function channelContextOf(input: {
   intake: boolean;
 }): ChannelContext {
   return {
-    rolesByAgentId: new Map(input.members.map((m) => [m.id, m.role])),
+    rolesByAgentId: new Map(input.agents.map((a) => [a.id, a.role])),
     clientFacingRoles: new Set(
       input.roles.filter((r) => r.clientFacing).map((r) => r.role),
     ),

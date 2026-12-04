@@ -54,7 +54,7 @@ const ROLES: Array<{ role: ProjectRole; clientFacing: boolean }> = [
 ];
 
 const CTX: ChannelContext = channelContextOf({
-  members: MEMBERS,
+  agents: MEMBERS,
   roles: ROLES,
   ready: true,
   intake: false,

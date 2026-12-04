@@ -49,6 +49,7 @@ import {
   useHarnessRoles,
   useProjectDetail,
   useProjectLive,
+  useAgentsDirectory,
   useProjectMembers,
   useWorks,
   type SurfaceStatus,
@@ -91,17 +92,17 @@ export function ChatSurface() {
   // 角色两跳只在 `origin === {source:"unknown"}`(REST 回填出来的历史轮)时
   // 才被读到。**这里仍要传 `ctx`** —— 否则刷新一次,整段历史按 fail-closed
   // 全被滤掉,输入框的判据会与屏幕上的内容对不上(见 `lib/data.ts` 的说明)。
-  const members = useProjectMembers(projectId);
+  const agents = useAgentsDirectory();
   const harness = useHarnessRoles();
   const ctx = useMemo(
     () =>
       channelContextOf({
-        members: members.data,
+        agents: agents.data,
         roles: harness.roles,
         ready: harness.ready,
         intake: intakeActive,
       }),
-    [members.data, harness.roles, harness.ready, intakeActive],
+    [agents.data, harness.roles, harness.ready, intakeActive],
   );
   // ⚠️ **两个维度都要给**(migration 024):`contextKey` 是「哪个项目」,
   // `sessionId` 是「这个项目里的哪条线」。只给前一个 ⇒ 一个项目下面所有线的
@@ -245,8 +246,8 @@ export function ChatSurface() {
   // 「运行态读不到」,不渲染成「没人干活」)。
   const liveNow = useProjectLive(projectId, { pollMs: 5000 });
   const nameOf = useCallback(
-    (agentId: string) => members.data.find((m) => m.id === agentId)?.displayName || agentId,
-    [members.data],
+    (agentId: string) => agents.data.find((a) => a.id === agentId)?.displayName || agentId,
+    [agents.data],
   );
   const nowLine = useMemo(() => {
     if (intakeActive || projectId === null || project === undefined || project === null) return null;

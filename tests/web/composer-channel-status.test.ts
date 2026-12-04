@@ -76,9 +76,9 @@ const ROLES: Array<{ role: ProjectRole; clientFacing: boolean }> = [
   { role: "quality_reviewer", clientFacing: false },
 ];
 
-function ctx(over?: Partial<{ members: MemberView[]; intake: boolean }>): ChannelContext {
+function ctx(over?: Partial<{ agents: MemberView[]; intake: boolean }>): ChannelContext {
   return channelContextOf({
-    members: over?.members ?? MEMBERS,
+    agents: over?.agents ?? MEMBERS,
     roles: ROLES,
     ready: true,
     intake: over?.intake ?? false,
@@ -212,8 +212,8 @@ describe("bug A · 接待会话与跨上下文(projectId === null 不是通配)"
     // ⚠️ **W2-④**:这一条以前靠「接待会话没有成员表 ⇒ 未知 agent 按 client」那条
     // 回退规则才成立;现在它先由 `trigger.kind === "user"` 那一支判掉,**与成员表
     // 无关**。回退规则(unknown 轮 + 接待会话)另有样本,见 channel-filter.test.ts。
-    expect(surface(null, ctx({ members: [], intake: true }))).toBe("streaming");
-    expect(clientBusy(null, ctx({ members: [], intake: true }))).toBe(true);
+    expect(surface(null, ctx({ agents: [], intake: true }))).toBe("streaming");
+    expect(clientBusy(null, ctx({ agents: [], intake: true }))).toBe(true);
   });
 
   it("**负样本**:别的项目里在飞的轮不算这里的「对方在回答」(服务端的忙闩也是按项目的)", () => {

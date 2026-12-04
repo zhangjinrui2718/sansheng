@@ -2859,6 +2859,39 @@ providers),全仓 grep `@earendil-works` 在 `src/` 里**只命中这个目录**
 + `.probe/mutation-usage-by-model.py`(**4 条**),
 全部被**点名的**测试抓住(这两个文件的基线里没有「陪跑的红」,但仍按点名判)。
 
+## 业务经理跨项目对话 + 项目列表(2026-12-04 · 批 1.0 起)
+
+**用户目标**:「把业务经理单独独立出来,业务经理管着非常多的项目,项目作为一个列表,
+而不是和业务经理的对话有关系」。
+
+**领域层的硬事实(决定了这件事只能分两步走)**:消息归属项目只能经会话一跳
+(`session_messages` 没有 `project_id`);`artifacts` / `client_questions` /
+`delivery_verdicts` / `dispatch_events` / `dispatch_attempts` / `queued_client_messages` /
+`wakeups` / `duties` 的 `project_id` **全是 NOT NULL**;业务经理必须是项目成员才拿得到
+工具面;25 个工具的入口门 `requireProject`;排空器 8 条业务经理规则从项目花名册找人。
+⇒ **「业务经理不属于任何项目」要动 schema + 25 个工具签名 + 排空器 + WS 协议,本轮不做**;
+本轮做的是**产品面解耦**:一条跨项目的业务经理对话(读面合并,存储不动)+ 项目列表。
+
+### 批 1.0:判据收口(已完成)
+
+| 判据 | 之前 | 现在 |
+|---|---|---|
+| 答复记在谁名下 | `serve.ts` 写死 `answeredByAgentId: "bm"` —— 组织表换 id 时**静默归错人** | 读 `clientFacingAgentId(db)`;读不到就报 `no_client_facing_agent`,不拿写死的 id 顶上 |
+| 前端判「谁面向甲方」 | `channelContextOf` 读**项目成员表**(`GET /api/projects/:id/members`)—— 跨项目对话里没有「当前项目」这个前提 | 读**全局** `GET /api/agents`(`AgentDirectoryEntry`:id / role / displayName);`channelContextOf` 的输入键 `members` → `agents` |
+
+⚠️ **判据本体(那个常量)有两处读,各回答一个不同的问题**:`hub.ts` 的
+`clientFacingAgentId`(**谁是**面向甲方的那个 agent)与 `serve.ts` 的 `channelForAgent`
+(**这个** agent 是不是面向甲方)。哨兵钉住这个数 —— 多出第三处就红。
+
+⚠️ **与批准方案的偏差(如实记)**:方案里写的是「`SessionMessageView` 加 `agentRole`」,
+实现改成**全局 `/api/agents` 读面**。理由:角色本来就是全局的(`agents` 表不属于任何项目),
+而给消息加字段要同时改 REST 视图 + WS 事件面(`message_start` / `message_end`)+ 三处调用点,
+收益相同、代价高得多;判据落点仍然只有一处(`channelOf` 的 `rolesByAgentId`)。
+
+**回归**:`tests/platform/client-facing-judgment.test.ts`(3,源码级哨兵)·
+`tests/web/channel-*.test.ts` / `composer-channel-status.test.ts`(输入键改为 `agents`,62 + 9 条)
+· 变异自检 `.probe/mutation-client-facing.py`(**3 条,全部被点名的测试抓住**)。
+
 ## 历史文档(读之前先知道它描述的是什么)
 
 - `README.md` 已于批次 19 **改写为现行系统**的说明(角色 / 2718 / `platform-serve` / 验证链)。它不再是历史文档。
