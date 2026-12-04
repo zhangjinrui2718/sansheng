@@ -67,13 +67,13 @@ import {
 } from "../runtime/steer.js";
 import { cancelExhaustedWakeups } from "../storage/repo/wakeups.js";
 import { settleExhaustedDuty } from "../storage/repo/duties.js";
-import { ROLE_SPECS, isProjectRole, type ProjectRole } from "../identity/role.js";
+import { ROLE_SPECS, PROJECT_ROLES, isProjectRole, type ProjectRole } from "../identity/role.js";
 import { resolveClientQuestion } from "../tools/client.js";
 import { listProjectSummaries, type LiveCollectOptions } from "../transport/views.js";
 import { seedPromptUnits, type FactoryDirs } from "../harness/write.js";
 import { getProjectRow, listProjects } from "../storage/repo/projects.js";
 import { getWork, updateWorkStatus, isTerminalWorkStatus } from "../storage/repo/works.js";
-import { getAgent } from "../storage/repo/agents.js";
+import { getAgent, listAgentsByRole } from "../storage/repo/agents.js";
 import {
   artifactBodyPaths, getArtifact, setArtifactCommitSha, updateArtifactBody,
 } from "../storage/repo/artifacts.js";
@@ -429,7 +429,7 @@ export interface FailoverInput {
   readonly toolCalls: number;
   readonly timedOut: boolean;
   readonly aborted: boolean;
-  /** 有没有可用的备用 provider(判据在 `failoverCandidates()` 里)。 */
+  /** 有没有可用的备用条目(判据在 `failoverCandidatesFor(agentId)` 里)。 */
   readonly hasBackup: boolean;
   /** 还有**别的**回合在跑吗(换 provider 要改进程级 env)。 */
   readonly otherTurnRunning: boolean;
@@ -1244,19 +1244,105 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     return dir;
   }
 
-  /**
-   * 当前模型。**可变** —— 用户在界面上改了 provider 之后必须换掉,
-   * 否则会用 boot 时那个一直跑下去(而且他改了却没有效果,最难排查)。
-   */
-  let currentModel = booted.model;
+  // ── 按角色配模型(2026-12-04)─────────────────────────────────────
+  //
+  // 此前这里是**一个平台级模型槽**(`currentModel` / `currentProvider`):五个角色
+  // 共用一个模型,降级也是平台级的(换一家 = 五个角色一起换)。
+  // 现在是**每个角色一个条目**,解析顺序:
+  //
+  //   运行期降级借用的条目 > 设置里 `roleModels[role]` > 默认条目(activeProviderId)
+  //
+  // ⚠️ **为什么降级必须按角色**:强模型(研究员 / 项目经理 / 质检)一次限流若把
+  // 平台级默认条目换掉,工程师那条便宜通道会跟着一起被掀走 —— 而它正是为了省钱
+  // 才配成小模型的。所以「故障过谁」与「借用了谁」都按角色分桶,降级只丢**那个
+  // 角色**的常驻会话。
+
+  /** 运行期:某角色被降级后**临时借用**的条目 id。用户改设置时清空。 */
+  const roleFailoverEntryId = new Map<ProjectRole, string>();
 
   /**
-   * 当前 provider 配置。**可变** —— 降级会换掉它(平台级 failover,2026-10-22)。
+   * 运行期:某角色**已经故障过**的条目 id(降级之后不再回去)。
    *
-   * ⚠️ 它与 {@link currentModel} **并列**:降级是**换一家 provider**,不只是换模型 ——
-   * 同一个 provider 的另一个模型不会绕过限流(限流是账号/配额级的)。
+   * ⚠️ **为什么**:候选是「除当前条目外的其它条目」—— 降级到 B 之后,A 就重新变成
+   * 候选了 ⇒ 下一轮又切回 A ⇒ **两家来回打**(A 刚限流过)。
+   * 用户在界面上改设置时(`reapplySettings`)这个集合要清空 —— 那是用户明确表示
+   * 「我就是要用 A」。
    */
-  let currentProvider: ProviderConfig | null = booted.provider;
+  const failedEntryIdsByRole = new Map<ProjectRole, Set<string>>();
+
+  function failedEntryIdsOf(role: ProjectRole): Set<string> {
+    const existing = failedEntryIdsByRole.get(role);
+    if (existing !== undefined) return existing;
+    const created = new Set<string>();
+    failedEntryIdsByRole.set(role, created);
+    return created;
+  }
+
+  /**
+   * 库里的角色。agent 不存在 / 角色不认识 ⇒ `null` ⇒ **跟随默认条目**。
+   *
+   * ⚠️ 这里**不报**「角色未定义」:那是装配层(`assembly.ts` 的 `buildToolContext`)
+   * 的事,它在建会话时会给出结构化的失败。这里只回答「用哪个模型」。
+   */
+  function roleOfAgent(agentId: string): ProjectRole | null {
+    try {
+      const a = getAgent(db, agentId);
+      return a !== null && isProjectRole(a.role) ? a.role : null;
+    } catch {
+      // 仓储的闭合集校验会抛(库里出现了 ROLE_SPECS 里没有的角色)
+      return null;
+    }
+  }
+
+  /** 这个角色**此刻**用哪个条目(降级借用 > 设置映射 > 默认)。 */
+  function entryForRole(role: ProjectRole | null): ProviderConfig | null {
+    const s = booted.settingsStore.load();
+    if (role !== null) {
+      const id = roleFailoverEntryId.get(role) ?? s.roleModels[role];
+      if (id !== undefined) {
+        const p = s.providers.find((x) => x.id === id);
+        // 映射指向的条目已不存在(读盘侧已过滤,这里是运行期被删)⇒ 落默认
+        if (p !== undefined) return p;
+      }
+    }
+    return s.providers.find((p) => p.id === s.activeProviderId) ?? s.providers[0] ?? null;
+  }
+
+  function entryForAgent(agentId: string): ProviderConfig | null {
+    return entryForRole(roleOfAgent(agentId));
+  }
+
+  /** 这个 agent 的角色中文名(角色不认识时退回 agent id —— 不编一个名字出来)。 */
+  function roleLabelOfAgent(agentId: string): string {
+    const role = roleOfAgent(agentId);
+    return role === null ? agentId : roleDisplayName(role);
+  }
+
+  /** 一个条目的「人能认出来的名字」(日志 / 平台通知里用);没有条目时是 `(无)`。 */
+  function entryLabel(entry: ProviderConfig | null): string {
+    return entry === null ? "(无)" : `${entry.provider}/${entry.modelId}`;
+  }
+
+  /**
+   * 一个 agent 的**模型槽** = 条目 + 解析出来的模型。
+   *
+   * ⚠️ **两者必须同源**(`getOrCreateSession` 把它们一起交给建会话那一层):
+   * 模型是 A 家的、key 是 B 家的这种错配,只有在「分开取」时才会发生。
+   * 凭据不写 `process.env` —— 它随建会话进 `ModelRuntime` 的内存(2026-11-28)。
+   */
+  function modelSlotForAgent(
+    agentId: string,
+  ): { entry: ProviderConfig; model: NonNullable<ReturnType<typeof resolveModel>> } | null {
+    const entry = entryForAgent(agentId);
+    if (entry === null) return null;
+    const model = resolveModel({
+      provider: entry.provider,
+      modelId: entry.modelId,
+      apiKey: entry.apiKey,
+      baseUrl: entry.baseUrl ?? null,
+    });
+    return model === null ? null : { entry, model };
+  }
 
   /**
    * 降级候选的**轮转游标**。
@@ -1267,81 +1353,95 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
    */
   let failoverCursor = 0;
 
-  /** 重新按当前设置解析模型。写设置后调用。 */
-  async function reResolveModel(): Promise<void> {
-    const p = booted.settingsStore.activeProvider();
-    if (p === undefined) {
-      currentModel = null;
-      currentProvider = null;
-      return;
-    }
-    // 凭据不在这里同步(2026-11-28):它随下一次建会话进 ModelRuntime 的内存
-    // (`getOrCreateSession` 把 `currentProvider.apiKey` 交给 `createPlatformSession`)。
-    currentModel = resolveModel({
-      provider: p.provider,
-      modelId: p.modelId,
-      apiKey: p.apiKey,
-      baseUrl: p.baseUrl ?? null,
-    });
-    // ⚠️ **用户在界面上改设置 ⇒ 回到他选的那个 provider** —— 降级只是临时借用,
-    // 用户显式切换的优先级高于它。
-    currentProvider = p;
-    // 用户重新表态了 ⇒ 「哪一家坏过」的判断作废(他可能就是要用刚才坏的那家)。
-    failedProviderIds.clear();
-    // 同理 ⇒ 退避也作废(他可能就是刚处理好额度/网络)。刹车是限流不是判据,
-    // 用户显式动作优先于它。
-    clearProviderBrake();
-    log.muted(`platform: 模型已重新解析 → ${currentModel !== null ? `${p.provider}/${p.modelId}` : "(失败)"}`);
+  /** 一条条目的指纹:同 id 但内容改了(模型 / key / 思考档 / baseUrl)也要换会话。 */
+  function entryFingerprint(entry: ProviderConfig | null): string {
+    return entry === null
+      ? "(无)"
+      : [entry.id, entry.provider, entry.modelId, entry.baseUrl ?? "", entry.thinkingLevel, entry.apiKey].join("\u0000");
+  }
+
+  /** 此刻每个角色用的条目的指纹(写设置**之前**取 —— 见 `reapplySettings`)。 */
+  function roleFingerprints(): Map<ProjectRole, string> {
+    const out = new Map<ProjectRole, string>();
+    for (const role of PROJECT_ROLES) out.set(role, entryFingerprint(entryForRole(role)));
+    return out;
   }
 
   /**
-   * **已经故障过的 provider**(降级之后不再回去)。
+   * 写设置之后调用:清掉运行期的降级借用与「故障过」记录(用户明确表态优先),
+   * 然后**只丢那些模型真的变了的角色**的常驻会话。
    *
-   * ⚠️ **为什么**:候选是「除当前 provider 外的其它 provider」—— 降级到 B 之后,
-   * A 就重新变成候选了 ⇒ 下一轮又切回 A ⇒ **两家来回打**(A 刚限流过)。
-   * 用户在界面上改设置时(`reResolveModel`)这个集合要清空 —— 那是用户
-   * 明确表示「我就是要用 A」。
+   * ⚠️ `before` 必须是**写之前**取的指纹:第一版在写完之后才取,于是前后永远相同
+   * ⇒ 谁都不丢,而界面上一切正常(回归 `tests/platform/role-model-host.test.ts` ②)。
+   *
+   * ⚠️ 此前这里是 `disposeAllSessions` —— 改一下工作目录也会把五个角色正在跑的
+   * 回合全部打断。按角色比对指纹之后,「只改了一个角色的模型」就只动那一个角色;
+   * 而**工作目录 / 显示名**变了仍然要全丢(会话的 cwd 与系统提示是建那一刻定下的),
+   * 由调用方传 `disposeAll`。
    */
-  const failedProviderIds = new Set<string>();
+  function reapplySettings(before: Map<ProjectRole, string>, disposeAll: boolean): void {
+    roleFailoverEntryId.clear();
+    failedEntryIdsByRole.clear();
+    // 退避也作废(他可能就是刚处理好额度/网络)。刹车是限流不是判据,用户显式动作优先于它。
+    clearProviderBrake();
+    if (disposeAll) {
+      disposeAllSessions("设置变更 —— 工作目录 / 显示名变了");
+      return;
+    }
+    for (const role of PROJECT_ROLES) {
+      if (before.get(role) === entryFingerprint(entryForRole(role))) continue;
+      for (const a of listAgentsByRole(db, role)) {
+        disposeAgentSessions(a.id, `设置变更 —— ${roleDisplayName(role)} 用的模型变了`);
+      }
+    }
+  }
 
   /**
-   * **可用的备用 provider**(2026-10-22 provider 故障降级)。
+   * **可用的备用条目**(2026-10-22 provider 故障降级;2026-12-04 起按角色)。
    *
-   * 候选 = 除当前 provider 外的其它 provider,只留两条硬条件:
-   * ① `apiKey !== ""` —— 没凭据的 provider 连**连接**都建立不了,不是「备用」;
+   * 候选 = 除**这个角色当前条目**外的其它条目,只留两条硬条件:
+   * ① `apiKey !== ""` —— 没凭据的条目连**连接**都建立不了,不是「备用」;
    * ② `resolveModel(...)` 非 null —— 模型不认识的话,切过去也只是换个错。
    *
-   * ③ **已经故障过的那个不算**(见 `failedProviderIds`)—— 否则两家来回打。
+   * ③ **这个角色已经故障过的那些不算**(见 `failedEntryIdsByRole`)—— 否则来回打。
    *
    * ⚠️ **分类判据不在这里**:「这次故障该不该降级」由
    * `providerFailure.ts` 的 `kind` / `retryable` 决定(单一真相),本函数只回答
    * 「有谁可以换」。
    */
-  function failoverCandidates(): ProviderConfig[] {
+  function failoverCandidatesFor(agentId: string): ProviderConfig[] {
+    const role = roleOfAgent(agentId);
     return failoverCandidatesOf(
       booted.settingsStore.load().providers,
-      currentProvider?.id,
-      failedProviderIds,
+      entryForRole(role)?.id,
+      role === null ? new Set<string>() : failedEntryIdsOf(role),
     );
   }
 
   /**
-   * **平台级降级**:换一家 provider 继续。
+   * **按角色降级**:给这个角色换一条条目继续。
    *
-   * ⚠️ **降级是平台级的,不是 per-session**:平台的既有设计就是「一个 active
-   * provider」(`boot.ts` 只取 `activeProviderId` 那一个),per-session 换 provider
-   * 会让同一项目里的五个角色跑在不同模型上 —— 那不是降级,那是分裂。
+   * ⚠️ **2026-12-04:从平台级改成角色级。** 原注释写「per-session 换 provider 会让
+   * 同一项目里的五个角色跑在不同模型上 —— 那不是降级,那是分裂」,那句话在**一个
+   * 全局模型槽**的前提下是对的;按角色配模型之后五个角色**本来就**跑在不同模型上,
+   * 而一次强模型限流把工程师的小模型通道一起掀走才是真的分裂。
+   * 现在:只换这个角色的条目、只丢这个角色的常驻会话。
    *
    * @param reason 降级原因(进日志与平台通知)
    * @param busyGuard 忙闩判据 —— **注入**而不是在函数里读 hub,是为了让测试能
    *        构造「还有别的回合在跑」这一现场(而不是去 mock 整个枢纽)。
-   * @returns 降级后的 provider;`null` = 没降成(调用方走终态路径)
+   * @returns 降级后的条目;`null` = 没降成(调用方走终态路径)
    */
-  function degradeProvider(
+  function degradeProviderFor(
+    agentId: string,
     reason: string,
     busyGuard: () => boolean,
   ): ProviderConfig | null {
-    const candidates = failoverCandidates();
+    const role = roleOfAgent(agentId);
+    // 角色都不认识 ⇒ 不降级:下游的装配层会如实报「角色未定义」,
+    // 在这里凭空给它换一条条目只会把一个真问题盖住。
+    if (role === null) return null;
+    const candidates = failoverCandidatesFor(agentId);
     if (candidates.length === 0) return null;
     // ⚠️ **忙闩检查**:还有别的回合在跑 ⇒ 不换家。
     //
@@ -1363,25 +1463,25 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     // `as ProviderConfig`(断言糊过去 = 把一个不变量变成一个谎言)。
     if (backup === undefined) return null;
     failoverCursor = (failoverCursor + 1) % Math.max(candidates.length, 1);
-    const from = currentProvider === null ? "(无)" : `${currentProvider.provider}/${currentProvider.modelId}`;
-    // ⚠️ **记下故障过的那一家**:降过去之后它不再是候选(否则下一轮又切回去,
+    const current = entryForRole(role);
+    const from = entryLabel(current);
+    // ⚠️ **记下这个角色故障过的那一条**:降过去之后它不再是候选(否则下一轮又切回去,
     // 两家来回打 —— A 刚限流过)。用户在界面上改设置时这个集合会清空。
-    if (currentProvider !== null) failedProviderIds.add(currentProvider.id);
+    if (current !== null) failedEntryIdsOf(role).add(current.id);
     // 凭据随下一次建会话进 ModelRuntime 的内存(见 `getOrCreateSession`)—— 不再写 env。
-    currentProvider = backup;
-    currentModel = resolveModel({
-      provider: backup.provider,
-      modelId: backup.modelId,
-      apiKey: backup.apiKey,
-      baseUrl: backup.baseUrl ?? null,
-    });
+    roleFailoverEntryId.set(role, backup.id);
     // ⚠️ **旧会话绑的是旧模型**:继续用会把请求发到已经限流的那家。
-    disposeAllSessions("provider 降级");
-    // 换了家 provider ⇒ 刹车没意义了(退避是在等「这一家」缓过来;
+    // 只丢**这个角色**的 —— 别的角色(尤其是跑在便宜模型上的工程师)不该被一次限流掀走。
+    for (const a of listAgentsByRole(db, role)) {
+      disposeAgentSessions(a.id, "provider 降级");
+    }
+    // 换了条目 ⇒ 刹车没意义了(退避是在等「这一家」缓过来;
     // 备用那家没吃过这次故障,不需要退避)。
+    // ⚠️ 2026-12-04 现状:**刹车仍是平台级的**(批次 2.2 才按条目分桶)——
+    // 也就是说「降不了」时仍然会停住所有角色,不只是这一个。
     clearProviderBrake();
     log.warn(
-      `platform: provider 降级:${from} → ${backup.provider}/${backup.modelId}(原因:${reason})`,
+      `platform: ${roleDisplayName(role)} 的 provider 降级:${from} → ${backup.provider}/${backup.modelId}(原因:${reason})`,
     );
     return backup;
   }
@@ -1406,10 +1506,12 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
    *
    * ⚠️ 没配 provider 时不许写空串 —— 空串在告警里长得像「provider 名字忘了写」,
    * 而真实原因是「压根没配 provider」。`(无)` 把那两种情形分开。
+   *
+   * 2026-12-04:**按角色取** —— 五个角色可能用不同条目,「当前 provider」这个说法
+   * 只有在指某个角色时才有意义。
    */
-  function currentProviderLabel(): string {
-    if (currentProvider === null) return "(无)";
-    return `${currentProvider.provider}/${currentProvider.modelId}`;
+  function currentProviderLabel(agentId: string): string {
+    return entryLabel(entryForAgent(agentId));
   }
 
   /**
@@ -1437,6 +1539,8 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
    */
   function announceProviderFailover(
     projectId: string,
+    /** 哪个角色降级了(2026-12-04:降级按角色,通知必须点名,否则看不出是谁换了家)。 */
+    who: string,
     from: string,
     to: string,
     reason: string,
@@ -1448,7 +1552,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       agentId: null,
       kind: "system",
       content:
-        `⚠️ 供应商:已从 ${from} 切到备用 provider ${to}(原因:${reason})。` +
+        `⚠️ 供应商:${who}已从 ${from} 切到备用 provider ${to}(原因:${reason})。` +
         `这条工作项会被重新派发(不记失败)。`,
       createdAt: now(),
       // 同 `announceDrain`:平台通知不属于任何封套。
@@ -1456,8 +1560,8 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     });
     // 桌面通知:key 挂在「本次切换的两个 provider」上 —— 同一对之间 10 分钟内
     // 不重复弹(三处项目的 internal 会话各播各的,弹一张就够)。
-    notifyDesktop(`provider-failover:${from}->${to}`, "三生 · 供应商已切换",
-      `从 ${from} 切到 ${to}(原因:${reason});受影响的工作项会被重新派发。`,
+    notifyDesktop(`provider-failover:${who}:${from}->${to}`, "三生 · 供应商已切换",
+      `${who}:从 ${from} 切到 ${to}(原因:${reason});受影响的工作项会被重新派发。`,
       (l) => log.muted(l));
   }
 
@@ -2278,8 +2382,15 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     const key = pooledKey(projectId, sessionId, agentId);
     const cached = sessions.get(key);
     if (cached !== undefined) return { ok: true, session: cached, fresh: false };
-    if (currentModel === null) {
-      return { ok: false, code: "no_model", message: "没有可用的 provider —— 先在设置里配一个" };
+    // 按角色取模型槽(2026-12-04):模型 / key / 思考档**三者同源**。
+    const slot = modelSlotForAgent(agentId);
+    if (slot === null) {
+      const who = roleLabelOfAgent(agentId);
+      return {
+        ok: false,
+        code: "no_model",
+        message: `没有可用的模型 —— ${who} 要用的那条 provider 解析不出来(先在设置里配一个)`,
+      };
     }
     const created = await createPlatformSession(
       // `onStateChange` = 门铃:任何**可能改变流水线状态**的工具调用成功后,
@@ -2296,17 +2407,15 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       agentId, projectId, {
         cwd: sessionCwd(projectId),
         agentDir: booted.settings.agentDir ?? join(opts.dataDir, "agent"),
-        model: currentModel,
-        // active provider 的明文 key:经 ModelRuntime 的内存进 SDK(`setRuntimeApiKey`),
+        model: slot.model,
+        // 这条条目的明文 key:经 ModelRuntime 的内存进 SDK(`setRuntimeApiKey`),
         // **不写 process.env** —— 会话里 spawn 的子进程(bash / 自己的 MCP 服务)继承不到它。
-        ...(currentProvider !== null ? { apiKey: currentProvider.apiKey } : {}),
+        apiKey: slot.entry.apiKey,
         dataDir: opts.dataDir,
-        // 思考档位(2026-11-16 接线):settings 里 active provider 的 thinkingLevel
+        // 思考档位(2026-11-16 接线):settings 里那条条目的 thinkingLevel
         // 是「存了但从未传给会话」的孤儿字段 —— 从这里进 SDK(off 原样传,SDK 会
         // 按模型能力 clamp;不传会掉进 SDK 默认链,那不是关闭)。
-        ...(currentProvider !== null && currentProvider.thinkingLevel !== undefined
-          ? { thinkingLevel: currentProvider.thinkingLevel }
-          : {}),
+        ...(slot.entry.thinkingLevel !== undefined ? { thinkingLevel: slot.entry.thinkingLevel } : {}),
         // 单工具窗口也要进会话:内置 bash 的默认超时与封顶用的是它 ——
         // 它必须与看门狗第二道闸是同一个数(两处都从 `opts.turnToolMs` 来)。
         ...(opts.turnToolMs !== undefined ? { toolTimeoutMs: opts.turnToolMs } : {}),
@@ -2761,13 +2870,13 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       if (turn.providerError != null) {
         const failure = turn.providerError;
         const retries = turn.providerRetries ?? 0;
-        // ⚠️ **降级前的 provider 名字要先拓下来**:`degradeProvider` 会把
-        // `currentProvider` 换成备用的,事后拓就拓成新那个了(那就把「换到哪儿」
+        // ⚠️ **降级前的 provider 名字要先拓下来**:`degradeProviderFor` 会把
+        // 这个角色的条目换成备用的,事后拓就拓成新那个了(那就把「换到哪儿」
         // 说成了「从哪儿换」—— 一个看着正常的错误答案)。
-        const fromLabel = currentProviderLabel();
+        const fromLabel = currentProviderLabel(agentId);
         // ⚠️ **降级判据只有一处**(`decideFailover`):聊天路径与工作路径共用,
         // 分类判据在 `providerFailure.ts` —— 这里不自己再判「是不是限流」。
-        const candidates = failoverCandidates();
+        const candidates = failoverCandidatesFor(agentId);
         const decision = decideFailover({
           failure,
           toolCalls: turn.toolCalls.length,
@@ -2777,10 +2886,10 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
           otherTurnRunning: otherTurnRunning(projectId, agentId),
 
           // 归属判断(2026-11-13):quota/auth 只在候选里有「不同凭据」时才降级
-          hasDifferentCredential: hasDifferentCredentialOf(candidates, currentProvider ?? undefined),
+          hasDifferentCredential: hasDifferentCredentialOf(candidates, entryForAgent(agentId) ?? undefined),
         });
         const degraded = decision.degrade
-          ? degradeProvider(decision.reason, () => otherTurnRunning(projectId, agentId))
+          ? degradeProviderFor(agentId, decision.reason, () => otherTurnRunning(projectId, agentId))
           : null;
         providerDegraded = degraded !== null;
         if (degraded === null) {
@@ -2832,6 +2941,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
         } else if (projectId !== null) {
           announceProviderFailover(
             projectId,
+            roleLabelOfAgent(agentId),
             fromLabel,
             `${degraded.provider}/${degraded.modelId}`,
             providerFailureLabel(failure.kind),
@@ -3094,10 +3204,10 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       if (execution.turn.providerError != null) {
         const failure = execution.turn.providerError;
         const retries = execution.turn.providerRetries ?? 0;
-        const fromLabel = currentProviderLabel();
+        const fromLabel = currentProviderLabel(agentId);
         // ⚠️ **降级判据只有一处**(`decideFailover`):聊天路径与工作路径共用。
         // 分类判据在 `providerFailure.ts` —— 这里不自己再判「是不是限流」。
-        const candidates = failoverCandidates();
+        const candidates = failoverCandidatesFor(agentId);
         const decision = decideFailover({
           failure,
           toolCalls: execution.turn.toolCalls.length,
@@ -3107,15 +3217,16 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
           otherTurnRunning: otherTurnRunning(projectId, agentId),
 
           // 归属判断(2026-11-13):quota/auth 只在候选里有「不同凭据」时才降级
-          hasDifferentCredential: hasDifferentCredentialOf(candidates, currentProvider ?? undefined),
+          hasDifferentCredential: hasDifferentCredentialOf(candidates, entryForAgent(agentId) ?? undefined),
         });
         const degraded = decision.degrade
-          ? degradeProvider(decision.reason, () => otherTurnRunning(projectId, agentId))
+          ? degradeProviderFor(agentId, decision.reason, () => otherTurnRunning(projectId, agentId))
           : null;
         if (degraded !== null) {
           providerDegraded = true;
           announceProviderFailover(
             projectId,
+            roleLabelOfAgent(agentId),
             fromLabel,
             `${degraded.provider}/${degraded.modelId}`,
             providerFailureLabel(failure.kind),
@@ -3970,13 +4081,20 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       // 每次都重新 load —— store 内部有缓存,但语义上要表达「读的是当前值」
       read: () => toPublicSettings(booted.settingsStore.load()),
       write: async (body) => {
+        const beforeSettings = booted.settingsStore.load();
+        // ⚠️ 指纹必须在**写之前**取(写完再取就前后一样了 —— 见 `reapplySettings`)。
+        const before = roleFingerprints();
         const r = applySettingsPatch(booted.settingsStore, body);
         if (!r.ok) return { ok: false as const, error: r.error };
-        // **写成功之后必须重新解析模型** —— 用户改 provider 之后,
-        // 下一次建会话要用新的那个;沿用 boot 时解析的会一直用旧模型。
-        await reResolveModel();
-        // 已建的常驻会话带着旧模型,必须丢掉重建
-        disposeAllSessions("设置变更 —— 下次对话用新模型重建");
+        // **写成功之后必须重新按角色解析模型** —— 用户改了 provider / 角色映射之后,
+        // 下一次建会话要用新的那个;沿用旧的会一直用旧模型。
+        //
+        // ⚠️ 哪些常驻会话要丢:**模型真的变了的那些角色**(按条目指纹比对);
+        // 而工作目录 / 显示名变了要**全丢** —— 会话的 cwd 与系统提示是建那一刻定下的。
+        reapplySettings(
+          before,
+          beforeSettings.cwd !== r.settings.cwd || beforeSettings.personaName !== r.settings.personaName,
+        );
         return { ok: true as const, settings: toPublicSettings(r.settings) };
       },
       providers: () => listProviders(),

@@ -1,8 +1,19 @@
 /**
  * Sansheng 共享类型:Settings (M1.5 · 多 provider)
  */
+import type { ProjectRole } from "./platform";
 
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high";
+
+/**
+ * 角色 → 用哪个 provider 条目(2026-12-04 · 按角色配模型)。
+ *
+ * 值是 `providers[].id`(**条目 id**,不是 provider 名 —— 同一家的两个模型 / 两把
+ * key 是两条条目,角色要指到具体那一条)。**没配的角色跟随默认**
+ * (`activeProviderId`);指向不存在条目的值在读盘与写入两侧都会被丢掉
+ * (与 `activeProviderId` 的回落纪律同一条)。
+ */
+export type RoleModels = Partial<Record<ProjectRole, string>>;
 
 /** 一个已配置的 LLM provider(可配多个,activeProviderId 指定当前用哪个) */
 export interface ProviderConfig {
@@ -32,6 +43,8 @@ export interface FeishuSettings {
 export interface SettingsPublic {
   providers: ProviderConfig[];
   activeProviderId: string;
+  /** 角色 → provider 条目 id;没配的角色跟随默认(2026-12-04)。 */
+  roleModels: RoleModels;
   cwd: string;
   personaName: string;
   agentDir?: string;

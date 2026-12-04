@@ -2806,6 +2806,50 @@ providers),全仓 grep `@earendil-works` 在 `src/` 里**只命中这个目录**
 - **`pi/providers.ts` / `mcpConfig.ts` 的 provider id 闭合集** = pi-ai 的
   builtinProviders —— 新运行时若无同名录,要做 id 映射。
 
+## 按角色配模型(2026-12-04 · 批次 2.0 目录 + 2.1 接线)
+
+**用户目标**:「研究员用较好的模型产出调研报告 / 设计方案 / 技术方案,工程师再用小模型
+编码,来节省 api 的花销」。真机事实:全员此前跑在同一个模型上,而**工程师一个人占了
+绝大部分 token**(缓存读 6.2 亿 / 全组织约 6.8 亿)—— 所以这个改动的价值是
+「敢把默认模型换成强模型而不至于账单爆炸」,不是立刻省钱。
+
+### 判据落点(各只有一处)
+
+| 判据 | 落点 |
+|---|---|
+| 角色 → 用哪个条目 | `Settings.roleModels`(`角色 → providers[].id`);**唯一读法**是 `infra/settings.ts` 的 `sanitizeRoleModels`(读盘与写入两侧共用)—— 未知角色 / 非字符串 / 空串 / **指向不存在条目**的 id 一律**丢**,不报错(与 `activeProviderId` 的回落纪律同一条) |
+| 此刻用哪条 | `serve.ts` 的 `entryForRole(role)`:**运行期降级借用 > `roleModels[role]` > 默认(`activeProviderId`)** |
+| 模型槽 | `modelSlotForAgent(agentId)` —— 模型 / apiKey / thinkingLevel **三者同源**(分开取会出现「模型是 A、key 是 B」) |
+| 写设置后丢哪些会话 | `reapplySettings(before, disposeAll)`:按**条目指纹**只丢**变了**的角色;工作目录 / 显示名变了才全丢 |
+| 降级 | `failoverCandidatesFor(agentId)` / `degradeProviderFor(agentId, …)`:候选与「故障过谁」都**按角色分桶**,只丢那个角色的会话 |
+
+⚠️ **`reapplySettings` 的 `before` 必须是写之前取的指纹** —— 第一版在写完之后才取,
+前后永远相同 ⇒ 谁都不丢,而界面上一切正常(`tests/platform/role-model-host.test.ts` ② 抓到的)。
+
+⚠️ **降级从平台级改成角色级**:原注释写「per-session 换 provider 会让五个角色跑在不同
+模型上 —— 那不是降级,那是分裂」,那句话在**一个全局模型槽**的前提下是对的;按角色配
+模型之后五个角色本来就跑在不同模型上,而一次强模型限流把工程师的小模型通道一起掀走
+才是真的分裂。
+
+⚠️ **`thinkingLevel` 是 per-条目字段**:两个角色映射到同一条条目就共享思考档;要不同档
+就建两条条目(同 provider + 同 model)。另:它此前**没有枚举校验**(脏值原样进 SDK),
+本批补了 `isThinkingLevel`(读盘与写入两侧)。
+
+⚠️ **`/api/health` 的 `modelId` / `provider` 仍是 boot 快照**(`serve.ts` 的
+`createPlatformApp` 入参),按角色配模型后它只代表**默认条目**,且设置改了不会跟着变
+(既有的缺口,本批没顺手改 —— 改它要动 HTTP 契约)。
+
+### 还没做的(如实记)
+
+- **刹车仍是平台级的**(批次 2.2 才按条目分桶):「降不了」时仍会停住所有角色,
+  不只是那一个。降级成功会 `clearProviderBrake()` —— 与此前一致。
+- 成本可见性没有 model 维度(批次 2.3):`turn_usage.model` 列已在,
+  `aggregateProjectUsage` 还没按 `(agent_id, model)` 分桶;金额仍**不显示**(用户此前裁决)。
+- 模型目录**没有 MiniMax-M4**(pi-ai 最新 1.8.0 也没有);`glm-5.4` 靠覆盖层补(批次 2.0)。
+
+**回归**:`tests/platform/role-models.test.ts`(13)· `tests/platform/role-model-host.test.ts`(7)
+· 变异自检 `.probe/mutation-role-models.py`(**9 条,全部被点名的测试抓住**)。
+
 ## 历史文档(读之前先知道它描述的是什么)
 
 - `README.md` 已于批次 19 **改写为现行系统**的说明(角色 / 2718 / `platform-serve` / 验证链)。它不再是历史文档。

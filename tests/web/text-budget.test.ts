@@ -161,7 +161,10 @@ const BASELINE: Record<string, number> = {
   // 空态 17 + kind 标签 8 + `what` 4 + 「审计聚合,非结构化遥测」一句 16)。
   // 新功能计入基线,不是放水 —— 那一句注释性文案已压到最短。
   // 2026-11-17(IA v4 走检):397 → 374(顶部描述句退场;cwd 帮助句压成缺省值)
-  "components/settings/SettingsPanel.tsx": 374,
+  // 2026-12-04(按角色配模型):374 → 395(+21,「各角色用哪个模型」那一段:标题 +
+  // 一句「没选的角色跟随「当前」」+ 「跟随默认」)。这一段是设置页里**唯一**能配
+  // 「研究员用强模型 / 工程师用小模型」的地方,不能省;回归 tests/platform/role-models.test.ts。
+  "components/settings/SettingsPanel.tsx": 395,
   // 2026-11-27(职责,039):设置页「职责」那一段 —— 建职责是它在前端唯一的写面,这一段的字
   // 就是用户看到的全部:表单七个标签、每张卡的「目标 / 下次开工 / 最近一轮 / 必须先问你」
   // 四行、三个按钮。没有悬停、没有解释段(说明在词汇表 settings.duties)。
@@ -266,7 +269,7 @@ const BASELINE: Record<string, number> = {
 const TOTAL_BASELINE = Object.values(BASELINE).reduce((a, b) => a + b, 0);
 
 describe("可见文字预算:屏上的中文只许减不许增", () => {
-  it("① 每个文件 ≤ 基线,总量 ≤ 10651", () => {
+  it("① 每个文件 ≤ 基线,总量 ≤ 10672", () => {
     const over: string[] = [];
     let total = 0;
     for (const abs of walk(WEB_SRC)) {
@@ -312,7 +315,9 @@ describe("可见文字预算:屏上的中文只许减不许增", () => {
     // 「交付物」标签与「待验收」徽标、验收行的「在飞书打开」、抽屉的「飞书文档」一格、
     // 成员页的新待办名;ArtifactFlow −16 与 dashboard −2 是同一件事的减法)。这是新功能的
     // 全部界面文字,不是放水:没有悬停,每一句都对着一个用户要看的数或要做的动作。
-    expect(total).toBeLessThanOrEqual(10651);
+    // 2026-12-04(按角色配模型):10,651 → 10,672(+21,全部在设置页「各角色用哪个模型」
+    // 那一段 —— 见 BASELINE 里 SettingsPanel 那条)。
+    expect(total).toBeLessThanOrEqual(10672);
   });
 
   it("② 基线表覆盖所有文件(不许有文件悄悄逃出仪器)", () => {

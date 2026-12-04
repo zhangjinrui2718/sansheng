@@ -11,7 +11,8 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { log } from "../../shared/log.js";
-import type { FeishuSettings } from "@shared/types/settings.js";
+import type { FeishuSettings, RoleModels } from "@shared/types/settings.js";
+import { isProjectRole } from "../identity/role.js";
 import { Keyring, isEncrypted } from "./keyring.js";
 
 /**
@@ -57,6 +58,48 @@ function isMaskedApiKey(s: string): boolean {
 
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high";
 
+const THINKING_LEVELS: readonly string[] = ["off", "minimal", "low", "medium", "high"];
+
+/**
+ * 思考档位是不是那五个值之一。
+ *
+ * ⚠️ 2026-12-04 补:**此前没有校验** —— `sanitizeProvider` 只 `?? "medium"`,
+ * `applySettingsPatch` 直接 `as ThinkingLevel`,于是任何脏字符串(手改 settings.json、
+ * 或前端传错)都会**原样存下、原样传给 SDK**。现在两处都走这个判据。
+ */
+export function isThinkingLevel(v: unknown): v is ThinkingLevel {
+  return typeof v === "string" && THINKING_LEVELS.includes(v);
+}
+
+/**
+ * 角色 → provider 条目 id 的**唯一**读法(读盘与写入两侧共用,见
+ * `shared/types/settings.ts` 的 `RoleModels`)。
+ *
+ * 三条都是「丢掉」而不是「报错」—— 与 `activeProviderId` 指向已删条目时回落第一个
+ * 同一条纪律:配置里指了一个不存在的东西,不该让整个设置读写失败,更不该让那个角色
+ * **静默**用一个不存在的条目(那会表现成「这个角色怎么都跑不起来」)。
+ *
+ *   ① 不是对象 / 是数组 ⇒ 空表(不是「全角色都配了」);
+ *   ② 键不是已知角色 ⇒ 丢(角色集变了之后的老配置不该把新角色钉死);
+ *   ③ 值不是非空字符串、或指向**不存在**的条目 ⇒ 丢(该角色跟随默认)。
+ */
+export function sanitizeRoleModels(v: unknown, providerIds: ReadonlySet<string>): RoleModels {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return {};
+  const out: RoleModels = {};
+  for (const [role, id] of Object.entries(v as Record<string, unknown>)) {
+    if (!isProjectRole(role)) continue;
+    if (typeof id !== "string" || id === "") continue;
+    if (!providerIds.has(id)) continue;
+    out[role] = id;
+  }
+  return out;
+}
+
+/** 一组条目的 id 集合(`sanitizeRoleModels` 的第二个入参)。 */
+export function providerIdsOf(providers: readonly { id: string }[]): Set<string> {
+  return new Set(providers.map((p) => p.id));
+}
+
 export interface ProviderConfig {
   id: string;
   label: string;
@@ -70,6 +113,11 @@ export interface ProviderConfig {
 export interface Settings {
   providers: ProviderConfig[];
   activeProviderId: string;
+  /**
+   * 角色 → provider 条目 id(2026-12-04 · 按角色配模型)。**恒有值**(旧文件读出来
+   * 是空表 = 全部角色跟随默认),所以消费方不需要判 `undefined`。
+   */
+  roleModels: RoleModels;
   cwd: string;
   personaName: string;
   agentDir?: string;
@@ -163,6 +211,7 @@ function defaultSettings(): Settings {
   return {
     providers: [],
     activeProviderId: "",
+    roleModels: {},
     cwd: defaultWorkspaceDir(),
     personaName: "三生",
     feishu: defaultFeishuSettings(),
@@ -314,6 +363,8 @@ export class SettingsStore {
       return {
         providers,
         activeProviderId,
+        // 指向已删条目的值在这里就丢了(读盘侧与写入侧同一个判据)
+        roleModels: sanitizeRoleModels(raw.roleModels, providerIdsOf(providers)),
         cwd,
         personaName,
         agentDir,
@@ -342,10 +393,10 @@ export class SettingsStore {
         thinkingLevel: (raw.thinkingLevel as ThinkingLevel) ?? "medium",
       };
       log.info(`migrated legacy single-provider settings → providers[0] (${legacyProvider}/${legacyModel})`);
-      return { providers: [provider], activeProviderId: id, cwd, personaName, agentDir, feishu };
+      return { providers: [provider], activeProviderId: id, roleModels: {}, cwd, personaName, agentDir, feishu };
     }
 
-    return { providers: [], activeProviderId: "", cwd, personaName, agentDir, feishu };
+    return { providers: [], activeProviderId: "", roleModels: {}, cwd, personaName, agentDir, feishu };
   }
 
   private sanitizeProvider(p: Partial<ProviderConfig>): ProviderConfig {
@@ -356,7 +407,7 @@ export class SettingsStore {
       modelId: p.modelId || "",
       apiKey: p.apiKey && !isMaskedApiKey(p.apiKey) ? p.apiKey : "",
       baseUrl: p.baseUrl || undefined,
-      thinkingLevel: p.thinkingLevel ?? "medium",
+      thinkingLevel: isThinkingLevel(p.thinkingLevel) ? p.thinkingLevel : "medium",
     };
   }
 

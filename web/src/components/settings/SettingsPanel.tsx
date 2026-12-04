@@ -7,9 +7,9 @@ import { errorMessage, listProviderFailovers, resetData } from "@/lib/api";
 import { DutySection } from "@/components/settings/DutySection";
 import { FeishuSection } from "@/components/settings/FeishuSection";
 import { invalidateHarnessCache } from "@/lib/data";
-import { fmtTime } from "@/lib/vocab";
-import type { FeishuSettings, ProviderConfig, ThinkingLevel } from "@shared/types/settings";
-import type { ProviderFailoverEntryView, ProviderFailoverKind } from "@shared/types/platform";
+import { fmtTime, ROLE_LABEL } from "@/lib/vocab";
+import type { FeishuSettings, ProviderConfig, RoleModels, ThinkingLevel } from "@shared/types/settings";
+import type { ProjectRole, ProviderFailoverEntryView, ProviderFailoverKind } from "@shared/types/platform";
 
 /** 编辑中的 provider 草稿。apiKey="" 表示「不改动」(服务端会保留旧真值) */
 interface DraftProvider {
@@ -24,6 +24,14 @@ interface DraftProvider {
 }
 
 const THINKING_LEVELS: ThinkingLevel[] = ["off", "minimal", "low", "medium", "high"];
+
+/**
+ * 键是不是一个已知角色 —— 角色表只从 `ROLE_LABEL` 来(它由
+ * `tests/web/role-names.test.ts` 对着后端 `ORG` 逐项对照),这里不另写一份角色清单。
+ */
+function isRole(k: string): k is ProjectRole {
+  return Object.prototype.hasOwnProperty.call(ROLE_LABEL, k);
+}
 
 /** 设置还没读到的极短窗口里保存时用:与 `FeishuSection` 的缺省、服务端的出厂缺省逐项相同。 */
 const FEISHU_FALLBACK: FeishuSettings = { requirePublish: true, rootFolderToken: "", rootFolderUrl: "" };
@@ -50,6 +58,8 @@ export function SettingsPanel() {
 
   const [drafts, setDrafts] = useState<DraftProvider[]>([]);
   const [activeId, setActiveId] = useState("");
+  /** 角色 → 条目 id 的草稿(2026-12-04)。键是角色,值是**草稿里的条目 id**。 */
+  const [roleModels, setRoleModels] = useState<RoleModels>({});
   const [cwd, setCwd] = useState("");
   const [personaName, setPersonaName] = useState("三生");
   const [saved, setSaved] = useState<null | "ok" | "err">(null);
@@ -65,11 +75,14 @@ export function SettingsPanel() {
     if (!settings) return;
     setDrafts(settings.providers.map(toDraft));
     setActiveId(settings.activeProviderId);
+    setRoleModels(settings.roleModels);
     setCwd(settings.cwd);
     setPersonaName(settings.personaName);
   }, [settings]);
 
   const catalogById = useMemo(() => new Map(catalog.map((p) => [p.id, p])), [catalog]);
+  /** 草稿里还存在的条目 id —— 角色选中的条目被删掉时,下拉回落到「跟随默认」。 */
+  const keptIds = useMemo(() => new Set(drafts.map((d) => d.id)), [drafts]);
 
   function updateDraft(id: string, patch: Partial<DraftProvider>) {
     setDrafts((ds) => ds.map((d) => (d.id === id ? { ...d, ...patch } : d)));
@@ -121,9 +134,21 @@ export function SettingsPanel() {
         // 新建的 active:保存后服务端会重新分配 id,这里先留空让服务端取第一个
         activeProviderId = "";
       }
+      // 角色 → 条目(2026-12-04):只带回**仍然存在**的条目 id。
+      // 新建的条目(`new_`)保存后服务端会重新分配 id,这里没法预先对上 ⇒ 那个角色
+      // 先跟随默认(保存完再选一次)。服务端还会再过滤一遍(未知角色 / 悬空 id)。
+      const keptIds = new Set(drafts.map((d) => d.id));
+      const nextRoleModels: RoleModels = {};
+      for (const [role, id] of Object.entries(roleModels)) {
+        if (!isRole(role)) continue;
+        if (id !== undefined && id !== "" && keptIds.has(id) && !id.startsWith("new_")) {
+          nextRoleModels[role] = id;
+        }
+      }
       await saveSettings({
         providers: providers as ProviderConfig[],
         activeProviderId,
+        roleModels: nextRoleModels,
         cwd,
         personaName,
         // 飞书那一节(041)不在这张表单里(它自己保存);这里原样带回,服务端逐键合并 ——
@@ -286,6 +311,53 @@ export function SettingsPanel() {
           );
         })}
       </div>
+
+      {/*
+        各角色用哪个模型(2026-12-04):判断类角色用强模型、工程师用小模型。
+        没选的角色跟随「当前」那条 —— 角色表只从 `ROLE_LABEL` 来(见 `isRole`)。
+      */}
+      <section className="sansheng-card-elevated p-4">
+        <h2 className="font-serif mb-1" style={{ color: "var(--bone)", fontSize: 14, letterSpacing: ".04em" }}>
+          各角色用哪个模型
+        </h2>
+        <p className="sansheng-text-mute mb-3" style={{ fontSize: 11 }}>
+          没选的角色跟随「当前」。
+        </p>
+        <div className="flex flex-col gap-2">
+          {Object.entries(ROLE_LABEL).map(([role, label]) => {
+            const picked = isRole(role) ? roleModels[role] ?? "" : "";
+            return (
+              <div key={role} className="flex items-center gap-3">
+                <span className="sansheng-text-mute" style={{ fontSize: 12, width: 56 }}>
+                  {label}
+                </span>
+                <select
+                  className="sansheng-input"
+                  style={{ flex: 1 }}
+                  value={keptIds.has(picked) ? picked : ""}
+                  onChange={(e) => {
+                    if (!isRole(role)) return;
+                    const v = e.target.value;
+                    setRoleModels((m) => {
+                      const next = { ...m };
+                      if (v === "") delete next[role];
+                      else next[role] = v;
+                      return next;
+                    });
+                  }}
+                >
+                  <option value="">跟随默认</option>
+                  {drafts.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.label} · {d.modelId}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       <ProviderFailoverHistory />
 

@@ -20,16 +20,23 @@
  * (那是旧 kernel 的生命周期,不属于设置本身),所以它不由本模块负责。
  */
 import {
-  feishuFolderTokenOf, genProviderId, isMaskedApiKey,
-  type ProviderConfig, type Settings, type SettingsStore, type ThinkingLevel,
+  feishuFolderTokenOf, genProviderId, isMaskedApiKey, isThinkingLevel,
+  providerIdsOf, sanitizeRoleModels,
+  type ProviderConfig, type Settings, type SettingsStore,
 } from "./settings.js";
 import { maskApiKey } from "./keyring.js";
-import type { FeishuSettings, SettingsPublic } from "@shared/types/settings.js";
+import type { FeishuSettings, RoleModels, SettingsPublic } from "@shared/types/settings.js";
 
 /** PUT /api/settings 的请求体形态(所有字段可选,局部更新)。 */
 export interface SettingsPatch {
   providers?: Array<Partial<ProviderConfig>>;
   activeProviderId?: string;
+  /**
+   * 角色 → provider 条目 id(2026-12-04)。**整表替换**(与 `providers` 同一条
+   * 纪律:传了就是新全表,没传就是不动);非法项(未知角色 / 指向不存在的条目)
+   * 丢掉而不是报错 —— 见 `sanitizeRoleModels`。
+   */
+  roleModels?: Record<string, string>;
   cwd?: string;
   personaName?: string;
   costBudgetUsd?: number;
@@ -55,6 +62,7 @@ export function toPublicSettings(s: Settings): SettingsPublic {
       thinkingLevel: p.thinkingLevel,
     })),
     activeProviderId: s.activeProviderId,
+    roleModels: s.roleModels,
     cwd: s.cwd,
     personaName: s.personaName,
     costBudgetUsd: s.costBudgetUsd,
@@ -102,7 +110,8 @@ export function applySettingsPatch(store: SettingsStore, body: unknown): ApplyRe
             modelId: p.modelId ?? "",
             apiKey,
             ...(p.baseUrl !== undefined && p.baseUrl !== "" ? { baseUrl: p.baseUrl } : {}),
-            thinkingLevel: (p.thinkingLevel as ThinkingLevel | undefined) ?? "medium",
+            // 脏值退回 "medium"(2026-12-04:此前是 `as ThinkingLevel` 原样透传)
+            thinkingLevel: isThinkingLevel(p.thinkingLevel) ? p.thinkingLevel : "medium",
           };
         });
 
@@ -112,6 +121,14 @@ export function applySettingsPatch(store: SettingsStore, body: unknown): ApplyRe
   if (!nextProviders.some((p) => p.id === activeProviderId)) {
     activeProviderId = nextProviders[0]?.id ?? "";
   }
+
+  // 角色 → 条目(2026-12-04):**没传就是不动**;传了就是整表替换。
+  // ⚠️ 两种情形都要过一遍 `sanitizeRoleModels` —— 因为 `providers` 可能刚被改过
+  // (删掉一条),那时「没传 roleModels」也会留下指向已删条目的值。
+  const roleModels: RoleModels = sanitizeRoleModels(
+    body.roleModels === undefined ? cur.roleModels : body.roleModels,
+    providerIdsOf(nextProviders),
+  );
 
   // 飞书那一节:没传就是「不动它」;传了就逐键合并(与 providers 同一条纪律 ——
   // 把没传的键清掉,等于「改一下开关,根文件夹地址没了」)。
@@ -130,6 +147,7 @@ export function applySettingsPatch(store: SettingsStore, body: unknown): ApplyRe
     ...cur,
     providers: nextProviders,
     activeProviderId,
+    roleModels,
     cwd: body.cwd ?? cur.cwd,
     personaName: body.personaName ?? cur.personaName,
     ...(body.costBudgetUsd !== undefined ? { costBudgetUsd: body.costBudgetUsd } : {}),
