@@ -2892,6 +2892,30 @@ providers),全仓 grep `@earendil-works` 在 `src/` 里**只命中这个目录**
 `tests/web/channel-*.test.ts` / `composer-channel-status.test.ts`(输入键改为 `agents`,62 + 9 条)
 · 变异自检 `.probe/mutation-client-facing.py`(**3 条,全部被点名的测试抓住**)。
 
+### 批 1.1:跨项目读面(已完成)
+
+| 读面 | 给什么 | 形状 |
+|---|---|---|
+| `GET /api/bm/messages?limit=` | 业务经理那条流的全部消息:**接待 + 所有项目**的主对话 / 另开的线 / 交付线,按 `(createdAt, id)` 归并成一条 | `BmMessageView` = `SessionMessageView` + `projectName` + `sessionLabel`(交付线用**交付物标题**);`limit` 是**每条会话**各取最新 N 条(与 `listProjectMessages` 同一语义),缺省 200 |
+| `GET /api/bm/actions` | 每个项目一份表态事实:`questions` / `closedProjectQuestions` / `answered` / `awaitingAcceptance` / `recentDeliveryVerdicts` / `works` / `unconfirmedCount` | `BmProjectActions[]`,**三个清单都按项目分家**(串了 = 把乙项目的待办显示在甲项目名下) |
+
+⚠️ **读面不下判断**:哪些是「待你动作」、哪些塌缩成一行事实,判据仍然只在
+`web/src/entities/streamCards.ts`(`actionItemsOf` / `streamFactsOf`)—— 判据只有一处,读面可以有多份。
+它复用既有的 view 构造器(`toProjectDetail` / `listAllClientQuestions`),不另写一套。
+
+⚠️ **写的时候被测试抓到的两处**(都在修好之后才提交):
+1. **接待会话会被静默丢掉**:`listAllSessions` 的 SQL 是 `project_id IS NOT NULL` ——
+   第一版只迭代它,于是「立项前那段对话」从业务经理的流里消失,而屏幕上看不出来。现在接待会话单独取。
+2. **`?limit=`(空串)交出空列表**:`Number("")` 是 **0**。「参数写错」与「一条消息都没有」
+   在屏幕上长得一样 ⇒ 空串单独挡,解析不了的值一律退回 200。
+
+⚠️ **第二键的夹具是故意反着摆的**:会话按 `created_at DESC` 迭代,测试让**迭代顺序与 id 顺序相反**
+(id 大的那条所在会话先被迭代)。JS 的 `sort` 是稳定的 —— 两者一致时「把第二键删掉」这个变异
+**不会变红**(变异自检 M2 的咬合靠这条夹具,不是靠运气)。
+
+**回归**:`tests/platform/bm-read-faces.test.ts`(10:归并 / 全序 / 标签 / 每会话窗口 /
+三清单分家 / HTTP 面)· 变异自检 `.probe/mutation-bm-read-faces.py`(**11 条,全部被点名的测试抓住**)。
+
 ## 历史文档(读之前先知道它描述的是什么)
 
 - `README.md` 已于批次 19 **改写为现行系统**的说明(角色 / 2718 / `platform-serve` / 验证链)。它不再是历史文档。

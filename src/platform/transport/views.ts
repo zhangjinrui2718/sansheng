@@ -32,9 +32,9 @@ import {
   listAnsweredClientQuestions, listUnconsumedClientAnswers,
 } from "../storage/repo/clientQuestions.js";
 import {
-  listSessions, listSessionMessages, normalizeMessageLimit, isSessionMessageKind,
+  listSessions, listAllSessions, listSessionMessages, normalizeMessageLimit, isSessionMessageKind,
   listProviderNotices,
-  type SessionMessageRow,
+  type SessionMessageRow, type SessionRow,
 } from "../storage/repo/sessions.js";
 import { getAgent } from "../storage/repo/agents.js";
 import {
@@ -75,6 +75,7 @@ import type {
   ProjectSummary, ProjectUsageView, RecentDeliveryVerdictView, UsageByWorkView,
   SessionMessageView, TurnTrigger, TurnUsageView,
   UsageByAgentView, UsageByAgentModelView, WorkView,
+  BmMessageView, BmProjectActions,
   ProviderFailoverEntryView, ProviderFailoverKind,
   DutyRunView, DutySummary, DutyView,
   DeliverableDocView, DeliverableRowView, FeishuHealthView, ProjectDeliverablesView,
@@ -648,6 +649,86 @@ export function listProjectMessages(
   // 多个会话时按时间归并 —— `(created_at, id)` 是全序(第二键见下面那句注释)。
   // 对话页传了 `sessionId` 时这里只有一条会话,归并是恒等操作。
   out.sort((a, b) => a.createdAt - b.createdAt || compareId(a.id, b.id));
+  return out;
+}
+
+/**
+ * 一条会话在业务经理那条跨项目流里的**标签**(2026-12-04 · 批 1.1)。
+ *
+ * 交付线优先用**交付物标题**(真机上那些线自己没起名,全叫「主对话」会分不清);
+ * 名字解析不到就退回「交付说明」—— 不拿 id 冒充标题。
+ */
+function bmSessionLabel(db: Database.Database, s: SessionRow): string {
+  if (s.deliverableArtifactId !== null) {
+    return getArtifact(db, s.deliverableArtifactId)?.title ?? "交付说明";
+  }
+  return s.title ?? (s.kind === "main" ? "主对话" : "对话");
+}
+
+/**
+ * **业务经理的跨项目对话流**(2026-12-04 · 批 1.1):所有会话(接待 + 全部项目的
+ * 主对话 / 另开的线 / 交付线)按时间归并成一条。
+ *
+ * ── 它与 `listProjectMessages` 的关系 ────────────────────────────
+ *
+ * 同一个「每会话各取最新 N 条 → 按 `(createdAt, id)` 全序归并」的形状,只是
+ * **不按项目过滤**。存储一个字没动:每个项目仍各存一条主对话(模型侧上下文按项目
+ * 隔离,这正是想要的),跨项目只是**读面**。
+ *
+ * ⚠️ 它**不筛通道**:内部回合也在里面,由前端按 `channelOf` 滤(与对话页同一条判据)。
+ * 每条消息自带 `projectId` / `sessionId`(既有字段)+ `projectName` / `sessionLabel`
+ * (本函数补)—— 前端据此标出「这句说的是哪个项目」。
+ */
+export function listClientFacingMessages(
+  db: Database.Database,
+  limit = 200,
+): BmMessageView[] {
+  const perSession = normalizeMessageLimit(limit);
+  if (perSession === 0) return [];
+  const name = agentNameCache(db);
+  const projectNames = new Map(listProjects(db).map((p) => [p.id, p.name]));
+  const out: BmMessageView[] = [];
+  // ⚠️ `listAllSessions` **不含接待会话**(它的 SQL 是 `project_id IS NOT NULL`)——
+  // 立项前那段对话必须单独取,否则它会**静默**从业务经理的流里消失。
+  for (const s of [...listSessions(db, null), ...listAllSessions(db)]) {
+    const projectName = s.projectId === null ? null : (projectNames.get(s.projectId) ?? null);
+    const sessionLabel = bmSessionLabel(db, s);
+    for (const m of listSessionMessages(db, s.id, perSession)) {
+      out.push({ ...toMessageView(m, name, s.projectId), projectName, sessionLabel });
+    }
+  }
+  out.sort((a, b) => a.createdAt - b.createdAt || compareId(a.id, b.id));
+  return out;
+}
+
+/**
+ * **跨项目的表态事实**(2026-12-04 · 批 1.1):每个项目一份「行动区 / 塌缩事实」
+ * 所需的事实,形状与前端 `entities/streamCards.ts` 的 `StreamCardsInput` 一一对应。
+ *
+ * ⚠️ **这里不下判断**:哪些是「待你动作」、哪些塌缩成一行事实,判据仍然只在
+ * `web/src/entities/streamCards.ts`(`actionItemsOf` / `streamFactsOf`)。服务端只把
+ * 既有的 view 构造器(`toProjectDetail` / `listAllClientQuestions`)按项目摆出来 ——
+ * 判据只有一处,读面可以有多份。
+ */
+export function listBmActions(db: Database.Database): BmProjectActions[] {
+  const all = listAllClientQuestions(db);
+  const out: BmProjectActions[] = [];
+  for (const p of listProjects(db)) {
+    const detail = toProjectDetail(db, p);
+    if (detail === null) continue;
+    out.push({
+      projectId: p.id,
+      projectName: p.name,
+      status: p.status,
+      unconfirmedCount: detail.counts.unconfirmedWorks,
+      awaitingAcceptance: detail.awaitingAcceptance,
+      recentDeliveryVerdicts: detail.recentDeliveryVerdicts,
+      questions: all.questions.filter((q) => q.projectId === p.id),
+      closedProjectQuestions: all.closedProjectQuestions.filter((q) => q.projectId === p.id),
+      answered: all.answered.filter((q) => q.projectId === p.id),
+      works: detail.works,
+    });
+  }
   return out;
 }
 

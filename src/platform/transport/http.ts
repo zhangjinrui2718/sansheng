@@ -64,6 +64,8 @@ import { ROLE_SPECS, PROJECT_ROLES, isProjectRole, type ProjectRole } from "../i
 import { getAgent, listAgents } from "../storage/repo/agents.js";
 import {
   listAllClientQuestions,
+  listClientFacingMessages,
+  listBmActions,
   findOpenCloseProposal,
   listProjectArtifacts, listProjectAsks, listProjectBlockers,
   listProjectChanges, toProjectDetail, listProjectMembers,
@@ -452,6 +454,22 @@ export function createPlatformApp(deps: HttpDeps): Hono {
   });
 
   app.get("/api/providers", (c) => c.json({ providers: deps.settings.providers() }));
+
+  /**
+   * 业务经理的跨项目对话流(2026-12-04 · 批 1.1):所有会话按时间归并。
+   * `limit` 是**每条会话**各取最新多少条(与 `listProjectMessages` 同一语义)。
+   * 解析不了的值(`abc` / 空)退回 200 —— **不**退回 0(那会把「参数写错」
+   * 显示成「一条消息都没有」,而两者在屏幕上长得一样)。
+   */
+  app.get("/api/bm/messages", (c) => {
+    // ⚠️ 空串要单独挡:`Number("")` 是 **0** —— 不挡的话 `?limit=` 会交出空列表。
+    const limitRaw = c.req.query("limit");
+    const limit = limitRaw === undefined || limitRaw.trim() === "" ? Number.NaN : Number(limitRaw);
+    return c.json({ messages: listClientFacingMessages(db, Number.isFinite(limit) ? limit : 200) });
+  });
+
+  /** 跨项目的表态事实(行动区 / 塌缩事实的数据源;判据仍在前端 `entities/streamCards.ts`)。 */
+  app.get("/api/bm/actions", (c) => c.json({ projects: listBmActions(db) }));
 
   /**
    * 全局 agent 目录(2026-12-04 · 批 1.0):id → 角色 / 显示名。

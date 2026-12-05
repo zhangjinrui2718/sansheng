@@ -2726,6 +2726,37 @@ export type ProviderFailoverKind = "failover" | "brake" | "other";
  * **项目成员表**(`GET /api/projects/:id/members`)—— 跨项目的业务经理对话里
  * 根本没有「当前项目」这个前提。判据改为读这份全局目录。
  */
+/**
+ * 业务经理跨项目流里的一条消息(2026-12-04 · 批 1.1)。
+ *
+ * 在 `SessionMessageView` 上补两个**给人看的坐标**:`projectName`(这句说的是哪个
+ * 项目;`null` = 接待会话)与 `sessionLabel`(哪个项目的哪条线)。
+ */
+export interface BmMessageView extends SessionMessageView {
+  projectName: string | null;
+  sessionLabel: string;
+}
+
+/**
+ * 一个项目的表态事实(2026-12-04 · 批 1.1)—— 字段与前端
+ * `entities/streamCards.ts` 的 `StreamCardsInput` 一一对应,**服务端不下判断**。
+ */
+export interface BmProjectActions {
+  projectId: string;
+  projectName: string;
+  status: ProjectStatus;
+  /** 服务端算好的「未确认工作项」计数(① 确认开工的总开关) */
+  unconfirmedCount: number;
+  awaitingAcceptance: AwaitingAcceptanceView[];
+  recentDeliveryVerdicts: RecentDeliveryVerdictView[];
+  /** 本项目待答的提问(已收口项目的那份在 `closedProjectQuestions`,只数不渲染) */
+  questions: ClientQuestionView[];
+  closedProjectQuestions: ClientQuestionView[];
+  /** 已答复的(塌缩事实来源) */
+  answered: AnsweredClientQuestionView[];
+  works: WorkView[];
+}
+
 export interface AgentDirectoryEntry {
   id: string;
   role: ProjectRole;
