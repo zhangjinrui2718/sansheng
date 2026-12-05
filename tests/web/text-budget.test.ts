@@ -262,7 +262,11 @@ const BASELINE: Record<string, number> = {
   // 2026-11-29(交付物放到飞书,041):「交付物」页的路由壳 —— 只读地址、不排版(屏上的字
   // 都在 features/deliverables/DeliverableBoard.tsx)。
   "routes/Deliverables.tsx": 0,
-  "stores/chat.ts": 111,
+  // 2026-12-05(业务经理那条流,批 1.2):111 → 134(+23,只有一句 —— 回执超时那句
+  // 「没收到送达回执,这句话可能没发出去 —— 确认后可以再发。」:乐观上屏的那一句
+  // 等不到回显时必须如实说,否则它一直挂在流里冒充「已经发出去了」;
+  // 回归 tests/web/bm-stream.test.ts)。
+  "stores/chat.ts": 134,
   "stores/settings.ts": 0,
 };
 
@@ -320,7 +324,9 @@ describe("可见文字预算:屏上的中文只许减不许增", () => {
     // 2026-12-04(成本观测面加「谁用哪个模型」):10,672 → 10,686(+14:折叠摘要里的
     // 「哪个模型」5 + 那一格的标题 6 + 「未知」2 + 零头;ProjectDetail 仍在它自己的
     // 基线 678 之内 —— 实际 670)。
-    expect(total).toBeLessThanOrEqual(10686);
+    // 2026-12-05(业务经理那条流,批 1.2 · store):10,686 → 10,709(+23,只有回执超时那一句;
+    // 明细见 BASELINE 里 stores/chat.ts 那条)。
+    expect(total).toBeLessThanOrEqual(10709);
   });
 
   it("② 基线表覆盖所有文件(不许有文件悄悄逃出仪器)", () => {

@@ -35,12 +35,17 @@ T_WORKS_SPLIT = "工作项拆两份"
 T_HTTP_MSGS = "/api/bm/messages:不传参数"
 T_HTTP_PROJECT = "只看那个项目"
 T_HTTP_ACTIONS = "/api/bm/actions:每个项目一条"
+T_AFTER = "增量游标(afterAt / afterId):只取严格晚于那个坐标的"
+T_AFTER_HUG = "增量游标的窗口贴着游标"
+T_AFTER_RULES = "增量游标:同毫秒不漏不重"
+T_AFTER_SCOPE = "增量游标同样只看那个项目"
+T_HTTP_AFTER = "?afterAt=…&afterId=… :只取比它更新的"
 
 MUTATIONS = [
     (
         "M1", SESSIONS,
-        "       ORDER BY m.created_at DESC, m.id DESC\n       LIMIT ?`,",
-        "       ORDER BY m.created_at DESC\n       LIMIT ?`,",
+        "       ORDER BY m.created_at ${order}, m.id ${order}\n       LIMIT ?`,",
+        "       ORDER BY m.created_at ${order}\n       LIMIT ?`,",
         [T_ORDER],
         "同毫秒的第二键(id)去掉 ⇒ 次序跟着扫描顺序漂 ⇒ 「按 id 二次排序」那条红",
     ),
@@ -74,8 +79,8 @@ MUTATIONS = [
         "不多取一条探底 ⇒ `more` 永远为假 ⇒ 窗口与翻页两条红",
     ),
     (
-        "M6", VIEWS,
-        "  const more = rows.length > limit;\n",
+        "M6", SESSIONS,
+        "  const more = fetched.length > q.limit;\n",
         "  const more = false;\n",
         [T_WINDOW],
         "`more` 写死为假(更早的翻不到)⇒ 窗口那条红",
@@ -124,19 +129,15 @@ MUTATIONS = [
     ),
     (
         "M13", SESSIONS,
-        "  if (q.beforeAt !== null && q.beforeId !== null) {\n"
-        "    where.push(\"(m.created_at < ? OR (m.created_at = ? AND m.id < ?))\");\n"
-        "    params.push(q.beforeAt, q.beforeAt, q.beforeId);\n",
-        "  if (q.beforeAt !== null) {\n"
-        "    where.push(\"(m.created_at < ? OR (m.created_at = ? AND m.id < ?))\");\n"
-        "    params.push(q.beforeAt, q.beforeAt, q.beforeId ?? \"\");\n",
+        "  const backward = q.beforeAt !== null && q.beforeId !== null;\n",
+        "  const backward = q.beforeAt !== null;\n",
         [T_CURSOR_HALF],
-        "游标只给一半也当有效坐标(只按时间切,另一半拿空串顶)⇒ 「游标只给一半」那条红",
+        "游标只给一半也当有效坐标(另一半是 NULL ⇒ 既不是第一页、也翻不出东西)⇒ 「游标只给一半」那条红",
     ),
     (
-        "M14", VIEWS,
-        "  const page = rows.slice(0, limit).reverse();\n",
-        "  const page = rows.slice(0, limit);\n",
+        "M14", SESSIONS,
+        "  const page = forward ? fetched.slice(0, q.limit) : fetched.slice(0, q.limit).reverse();\n",
+        "  const page = forward ? fetched.slice(0, q.limit) : fetched.slice(0, q.limit);\n",
         [T_MERGE],
         "交出去的是倒序(新的在前)⇒ 归并那条红",
     ),
@@ -160,6 +161,49 @@ MUTATIONS = [
         "      projectId: null,\n",
         [T_HTTP_PROJECT],
         "`?project=` 被无视(「只看这个项目」看到的是全部)⇒ HTTP 面那条红",
+    ),
+    (
+        "M18", SESSIONS,
+        '    where.push("(m.created_at > ? OR (m.created_at = ? AND m.id > ?))");\n'
+        "    params.push(q.afterAt, q.afterAt, q.afterId);\n",
+        '    where.push("1 = 1");\n',
+        [T_AFTER, T_AFTER_SCOPE],
+        "增量游标被无视(「手上最新那条之后」交出来的是全部)⇒ 增量两条红",
+    ),
+    (
+        "M19", SESSIONS,
+        '  const order = forward ? "ASC" : "DESC";\n',
+        '  const order = "DESC";\n',
+        [T_AFTER, T_AFTER_HUG],
+        "往前取却仍按倒序取(窗口落到离游标最远的那一头、交出去的还是倒序)⇒ 增量两条红",
+    ),
+    (
+        "M20", SESSIONS,
+        "  const forward = !backward && q.afterAt !== null && q.afterId !== null;\n",
+        "  const forward = q.afterAt !== null && q.afterId !== null;\n",
+        [T_AFTER_RULES],
+        "两个方向同时给时不再让往回翻优先(两段条件叠在一起 ⇒ 「往回翻优先」那条红)",
+    ),
+    (
+        "M21", SESSIONS,
+        "  const forward = !backward && q.afterAt !== null && q.afterId !== null;\n",
+        "  const forward = !backward && q.afterAt !== null;\n",
+        [T_AFTER_RULES, T_HTTP_AFTER],
+        "增量游标只给一半也当有效坐标(另一半拿空串顶)⇒ 「只给一半」两条红",
+    ),
+    (
+        "M22", HTTP,
+        "      afterAt: Number.isFinite(afterAt) ? afterAt : null,\n",
+        "      afterAt: null,\n",
+        [T_HTTP_AFTER],
+        "`?afterAt=` 被丢掉(成对的游标只剩一半 ⇒ 永远当第一页)⇒ HTTP 增量那条红",
+    ),
+    (
+        "M23", HTTP,
+        '      afterId: cursorHalf(c.req.query("afterId")),\n',
+        '      afterId: c.req.query("afterId") ?? null,\n',
+        [T_HTTP_AFTER],
+        "游标 id 的空串不挡(`?afterAt=1700000000001&afterId=` 被当成坐标 (…, \"\") ⇒ 同毫秒的行错位)⇒ HTTP 增量那条红",
     ),
 ]
 

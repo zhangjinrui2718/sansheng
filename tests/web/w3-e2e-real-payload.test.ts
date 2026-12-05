@@ -27,11 +27,24 @@
  *
  * ⚠️ 载荷缺失时整组**跳过**(`.probe/` 在仓库里,但 CI/别的机器上可能没有)。
  * 跳过是显式的,不是「悄悄变成 0 个用例还能绿」——`skipIf` 会在报告里写出 skipped。
+ *
+ * ── 2026-12-05(业务经理那条流改成跨项目读面)之后这一组多了一层 ──────────
+ *
+ * 那两条业务经理回合是 **022 之前**的待办行(没有 `todo_kind`)⇒ 服务端预筛**根本不交
+ * 它们**(比前端判据更早一步)。于是:
+ *   · ⓪ 用**真服务端读面**(`listClientFacingMessages`)过一遍真载荷,钉「它们不进这条流」;
+ *   · ① / ② 仍把全部行原样喂给 store —— 验的是前端这一份判据在真载荷上照样成立
+ *     (第二道防线:预筛与判据分处两个编译单元,哪一份漂了都还有另一份)。
  */
 import { describe, expect, it, vi } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { MemberView, SessionMessageView } from "@shared/types/platform";
+import { openPlatformMemoryDb } from "../../src/platform/storage/index.js";
+import { insertAgent } from "../../src/platform/storage/repo/agents.js";
+import { insertProject, addMember } from "../../src/platform/storage/repo/projects.js";
+import { appendSessionMessage, insertSession } from "../../src/platform/storage/repo/sessions.js";
+import { listClientFacingMessages } from "../../src/platform/transport/views.js";
 import {
   channelContextOf, partitionTurns,
 } from "@/lib/data";
@@ -72,30 +85,76 @@ const CTX = channelContextOf({
 });
 
 describe.skipIf(!present)("W3-③ 实机载荷回放:真回合 → 真判据", () => {
-  /** 走**真** `selectProject` → 真 `messageToTurn`(不是在这里重写一遍映射)。 */
+  /** 走**真** `loadBmStream` → 真 `messageToTurn`(不是在这里重写一遍映射)。 */
   async function loadThroughStore(): Promise<Turn[]> {
     const body = load<MessagesBody>(MESSAGES);
+    useChatStore.getState().reset();
     vi.stubGlobal("fetch", async (url: string) => {
-      const path = String(url).replace("/api", "");
-      // ⚠️ sessions 那一支(migration 024):`selectProject` 先列会话再拉那条线的消息
-      // ⚠️ `messages` 用 `startsWith` 而不是 `===`:它现在带 `?sessionId=`
-      // (migration 024)。等于匹配会让这个夹具**静默地**什么都不返回 ——
-      // 而那个表现是「回填的消息一条都没有」,不像一个路径匹配写错了。
-      const payload = path.startsWith(`/projects/${PROJECT}/messages`)
-        ? body
-        : path === `/projects/${PROJECT}/sessions`
-          ? { projectId: PROJECT, sessions: [{ id: "s_main", kind: "main", title: null,
-              channel: "internal", deliverableArtifactId: null, createdAt: 0, lastMessageAt: 1 }] }
-          : {};
+      const path = String(url).replace("/api", "").split("?")[0];
+      // ⚠️ 走的是业务经理那条流的读面(`GET /api/bm/messages`)。这里**原样交出全部行**
+      // —— 含服务端预筛其实不交的那两条内部待办回合(见文件头)。
+      // 载荷是 022 / 024 之前抓的(没有 `sessionId`)⇒ 补上流读面多出来的那几样。
+      const payload = path === "/bm/messages"
+        ? {
+            messages: body.messages.map((m) => ({
+              sessionId: "s_e2e", projectName: "实机项目", sessionLabel: "主对话", sessionKind: "main", ...m,
+            })),
+            more: false,
+          }
+        : {};
       return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(payload) };
     });
     try {
-      await useChatStore.getState().selectProject(PROJECT);
+      await useChatStore.getState().loadBmStream(PROJECT);
     } finally {
       vi.unstubAllGlobals();
     }
     return useChatStore.getState().turns;
   }
+
+  it("⓪ 真载荷过一遍**真服务端读面**:两条业务经理的内部待办回合(022 之前、没有类别)根本不进这条流", async () => {
+    const { messages } = load<MessagesBody>(MESSAGES);
+    const db = openPlatformMemoryDb();
+    try {
+      insertAgent(db, { id: "bm", role: "business_manager", specialization: null, displayName: "业务经理", createdAt: 1 });
+      insertProject(db, { id: PROJECT, name: "实机项目", client: "甲方", goal: "g", status: "active", createdAt: 1 });
+      addMember(db, PROJECT, "bm", 1);
+      insertSession(db, { id: "s_e2e", projectId: PROJECT, createdAt: 1, kind: "main" });
+      // 把抓下来的视图行原样写回库(`origin` → 封套三列)
+      for (const m of messages) {
+        appendSessionMessage(db, {
+          id: m.id, sessionId: "s_e2e", agentId: m.agentId, kind: m.kind, content: m.content, createdAt: m.createdAt,
+          originSource: m.origin.source === "unknown" ? null : m.origin.source,
+          triggerKind: m.origin.source === "turn" ? m.origin.trigger.kind : null,
+          todoKind: m.origin.source === "turn" && m.origin.trigger.kind === "todo"
+            ? (m.origin.todoKind ?? null)
+            : null,
+        });
+      }
+      const sys = messages.filter((m) => m.kind === "system").map((m) => m.id);
+      const page = listClientFacingMessages(db, { projectId: PROJECT });
+      expect(page.messages.map((m) => [m.id, m.kind]), "只剩两条平台通知").toEqual(sys.map((id) => [id, "system"]));
+
+      // 再经真 store → 真判据:一条都进不了甲方时间线,平台通知落在系统带
+      useChatStore.getState().reset();
+      vi.stubGlobal("fetch", async () => ({
+        ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(page),
+      }));
+      try {
+        await useChatStore.getState().loadBmStream(PROJECT);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+      const turns = useChatStore.getState().turns;
+      expect(turns.map((t) => [t.id, t.role])).toEqual(sys.map((id) => [id, "system"]));
+      const { timeline, hidden, notices } = partitionTurns(turns, CTX);
+      expect(timeline).toEqual([]);
+      expect(hidden).toBe(0);
+      expect(notices).toBe(2);
+    } finally {
+      db.close();
+    }
+  });
 
   it("夹具自检:载荷里**确实**有两条真模型写的业务经理正文 + 两条平台告警", () => {
     const { messages } = load<MessagesBody>(MESSAGES);

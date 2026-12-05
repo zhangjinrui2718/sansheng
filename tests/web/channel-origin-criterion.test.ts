@@ -78,6 +78,9 @@ const TOOL_NAME = "blocker_read";
 const BODY = "收到,我看了一遍。";
 
 beforeEach(() => {
+  // `reset()` 把那条流的取数状态一起归零(游标 / 已载入标记)—— 否则下一条用例的
+  // `loadBmStream` 会按「增量」去取,手上却是空的。
+  useChatStore.getState().reset();
   useChatStore.setState({
     projectId: P,
     intakeActive: false,
@@ -148,13 +151,12 @@ describe("① 工件 / 待办触发的业务经理回合不进甲方时间线(�
     runTurn("m-todo", BM, { source: "turn", trigger: { kind: "todo", todoKind: "close_project" } }, {
       reasoning: REASONING, tool: TOOL_NAME, text: BODY,
     });
-    s().applyEvent({ type: "agent_end", projectId: P, ts: 1 });
 
-    const turns = landed();
-    expect(turns).toHaveLength(1);
-    // 轮确实建出来了(数据层不丢),判据把它挡在通道外
+    // 在飞期间:轮确实建出来了(数据层不丢),判据把它挡在通道外
     // ⚠️ `todoKind` **一路带过来**(migration 022):它是**读面判据的一部分**
     // (`CLIENT_FACING_TODO_KINDS`),不落库就等于「流式看得见、刷新看不见」。
+    const turns = inFlightTurns(s());
+    expect(turns).toHaveLength(1);
     expect(turns[0]?.origin).toEqual({
       source: "turn", trigger: { kind: "todo", todoKind: "close_project" },
     });
@@ -166,6 +168,11 @@ describe("① 工件 / 待办触发的业务经理回合不进甲方时间线(�
     expect(html).not.toContain(REASONING);
     expect(html).not.toContain(TOOL_NAME);
     expect(html).not.toContain(BODY);
+
+    // 收口(2026-12-05):纯内部的轮**不落进**业务经理那条流(`turnMayReachClient`)——
+    // 判据还是那一处,只是这一类在收口那一刻就出表了。
+    s().applyEvent({ type: "agent_end", projectId: P, ts: 1 });
+    expect(landed()).toEqual([]);
   });
 
   it("**变异方向**:同样一轮,把它改成 `trigger.kind === \"user\"` ⇒ 立刻进(证明红的是判据不是夹具)", () => {
@@ -188,19 +195,23 @@ describe("② `tell_client` 的播报无条件进(负样本方向:不许一刀�
       reasoning: REASONING, tool: TOOL_NAME, text: "内部交代",
     });
     runTurn("m-broadcast", BM, { source: "broadcast" }, { text: "这次新增 2 个阻塞,预计晚 1 天。" });
-    s().applyEvent({ type: "agent_end", projectId: P, ts: 1 });
 
-    const turns = landed();
-    expect(turns.map((t) => t.id)).toEqual(["m-todo", "m-broadcast"]);
-    const { timeline, hidden } = partitionTurns(turns, CTX);
+    // 在飞期间两条都在表里,判据只放播报那一条
+    const live = inFlightTurns(s());
+    expect(live.map((t) => t.id)).toEqual(["m-todo", "m-broadcast"]);
+    const { timeline, hidden } = partitionTurns(live, CTX);
     expect(timeline.map((x) => x.turn.id), "只有播报那条进").toEqual(["m-broadcast"]);
     expect(timeline[0]?.channel).toBe("client");
     expect(hidden, "工件触发的那一轮仍被挡在外面").toBe(1);
 
-    const html = renderTimeline(turns);
+    const html = renderTimeline(live);
     expect(html).toContain("这次新增 2 个阻塞");
     expect(html, "同轮的内部正文不许跟着进来").not.toContain("内部交代");
     expect(html).not.toContain(REASONING);
+
+    // 收口:播报落进流;同一次 agent_end 里那条内部轮不落(2026-12-05)
+    s().applyEvent({ type: "agent_end", projectId: P, ts: 1 });
+    expect(landed().map((t) => t.id)).toEqual(["m-broadcast"]);
   });
 });
 
@@ -356,29 +367,29 @@ describe("契约守卫:`message_start` 漏填 source / trigger ⇒ 抛,不静默
 //
 // 这一组是**这次改动的验收判据**:REST 回填出来的轮,`origin` 必须**照抄**
 // `SessionMessageView.origin`,与流式那条路同形。两组样本:
+// (2026-12-05 起走业务经理那条流的读面 `loadBmStream`;夹具里的行**不经过**服务端预筛 ——
+//  这里验的是前端这一份判据,预筛那一半在 `tests/platform/bm-read-faces.test.ts`。)
 //
 //   ① 带封套的行(migration 019 之后写的)⇒ 判据与流式**逐条一致**
 //      ——「工件触发的业务经理回合」刷新后**不再**出现在对话页;
 //   ② 不带封套的行(019 之前的存量行)⇒ `unknown` ⇒ 回退判据照旧。
 describe("REST 回填:封套随行回来 ⇒ 刷新与流式同一条判据(W3-①)", () => {
-  /** 把 `/projects/:id/messages` 的响应钉死,然后走一遍 `selectProject`。 */
+  /** 把 `GET /api/bm/messages?project=…` 的响应钉死,然后走一遍 `loadBmStream`。 */
   async function loadWithMessages(
     messages: Array<Record<string, unknown>>,
   ): Promise<Turn[]> {
     vi.stubGlobal("fetch", async (url: string) => {
-      const path = String(url).replace("/api", "");
-      const body =
-        // ⚠️ sessions 那一支**必须有**(migration 024):`selectProject` 先列会话、
-        // 挑一条线、再拉那条线的消息。少了它 ⇒ 没有线可选 ⇒ 一条都不回填,
-        // 而那个表现像「REST 回填坏了」。
-        path === `/projects/${P}/sessions`
-          ? { projectId: P, sessions: [{ id: "s_main", kind: "main", title: null,
-              channel: "internal", deliverableArtifactId: null, createdAt: 0, lastMessageAt: 1 }] }
-          : path.startsWith(`/projects/${P}/messages`) ? { projectId: P, messages } : {};
+      const path = String(url).replace("/api", "").split("?")[0];
+      const body = path === "/bm/messages"
+        // 流读面的每一行比 `SessionMessageView` 多三样:项目名、线名、线种类
+        ? { messages: messages.map((m) => ({
+            sessionId: "s_main", projectName: "甲项目", sessionLabel: "主对话", sessionKind: "main", ...m,
+          })), more: false }
+        : {};
       return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) };
     });
     try {
-      await s().selectProject(P);
+      await s().loadBmStream(P);
     } finally {
       vi.unstubAllGlobals();
     }

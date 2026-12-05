@@ -106,15 +106,17 @@ describe("App 级 socket 单例", () => {
   });
 });
 
-// ── 首屏上下文:有项目 → 不动;没有项目 → 进接待会话 ──────────────
+// ── 首屏上下文:说话的对象缺省是「不指定项目」(接待会话)────────────────
 //
-// 这是本批次补上的架构缺口的**界面侧一半**:一个项目都没有时,首屏必须是
-// 「与业务经理的接待对话」,而不是一张「创建项目」表单。
-// 反过来的一半同样重要 —— **有项目时绝不能把用户丢进接待会话**(那会让他以为
-// 自己的项目没了)。这一半最容易写错:靠在 effect 里读 projectsLoading 判断,
-// 读到的是本次渲染的旧值(false),于是有项目的用户也进接待会话。
+// 2026-12-05 起业务经理那条流是**跨项目**的:首屏不替用户选项目,说话的对象缺省是
+// 接待会话(谈一个新项目),而全部项目的对话都在同一条流里看得到 —— 所以旧版那条
+// 「有项目时刻意不进接待(进了接待就只剩一段空对话)」的理由不成立了。
 //
-// 所以判断落在 store 的 decideInitialContext() 上,这里直接测它。
+// 仍然落在 store 的 decideInitialContext() 上(而不是 effect 里读 projectsLoading):
+// 那读到的会是本次渲染的旧值。
+//
+// ⚠️ 那条流**不在这里取**:`decideInitialContext` 只决定说话的对象;流由页面挂载时
+// 调 `loadBmStream` 取(这里为了验证「切过去看得见」手动调一次)。
 describe("首屏上下文 · decideInitialContext", () => {
   /** 桩掉 fetch:api.ts 是唯一的网络出口,所以这里只需认路径。 */
   function stubApi(routes: Record<string, unknown>): void {
@@ -141,6 +143,7 @@ describe("首屏上下文 · decideInitialContext", () => {
   }
 
   function resetStore(): void {
+    useChatStore.getState().reset();
     useChatStore.setState({
       projects: [],
       projectsLoading: false,
@@ -154,26 +157,29 @@ describe("首屏上下文 · decideInitialContext", () => {
     });
   }
 
-  it("一个项目都没有 → 进接待会话,并拉回那段历史", async () => {
+  const intakeHistory = {
+    messages: [
+      // `origin` 必填(W3-①):这是一条甲方自己说的话 ⇒ 回合封套 + user。
+      { id: "m1", projectId: null, sessionId: "s_intake", agentId: null, agentName: null, kind: "user",
+        content: "我想做点东西", createdAt: 1, origin: { source: "turn", trigger: { kind: "user" } },
+        projectName: null, sessionLabel: "主对话", sessionKind: "main" },
+    ],
+    more: false,
+  };
+
+  it("一个项目都没有 → 说话的对象是接待会话;那段历史由流取回", async () => {
     resetStore();
-    stubApi({
-      "/projects": { projects: [] },
-      "/intake/messages": {
-        projectId: null,
-        messages: [
-          // `origin` 必填(W3-①):这是一条甲方自己说的话 ⇒ 回合封套 + user。
-          { id: "m1", projectId: null, agentId: null, agentName: null, kind: "user", content: "我想做点东西", createdAt: 1, origin: { source: "turn", trigger: { kind: "user" } } },
-        ],
-      },
-    });
+    stubApi({ "/projects": { projects: [] }, "/bm/messages": intakeHistory });
     await useChatStore.getState().decideInitialContext();
-    const s = useChatStore.getState();
+    let s = useChatStore.getState();
     expect(s.intakeActive).toBe(true);
     expect(s.projectId).toBeNull();
-    expect(s.turns.map((t) => t.role)).toEqual(["user"]);
+    await useChatStore.getState().loadBmStream(null);
+    s = useChatStore.getState();
+    expect(s.turns.map((t) => [t.role, t.projectId])).toEqual([["user", null]]);
   });
 
-  it("**有项目 → 不进接待会话**(保持「未选项目」,不擅自替用户选)", async () => {
+  it("**有项目 → 说话的对象仍是「不指定项目」**(不擅自替用户选一个)", async () => {
     resetStore();
     stubApi({
       "/projects": {
@@ -186,7 +192,7 @@ describe("首屏上下文 · decideInitialContext", () => {
     await useChatStore.getState().decideInitialContext();
     const s = useChatStore.getState();
     expect(s.projects.map((p) => p.id)).toEqual(["pj_1"]);
-    expect(s.intakeActive).toBe(false);
+    expect(s.intakeActive, "流是跨项目的 ⇒ 进接待不再等于「只剩一段空对话」").toBe(true);
     expect(s.projectId).toBeNull();
   });
 
@@ -211,19 +217,15 @@ describe("首屏上下文 · decideInitialContext", () => {
     resetStore();
     useChatStore.setState({ intakeActive: true, projectId: null, contextDecided: true });
     stubApi({
-      // ⚠️ sessions 那一支**必须有**(migration 024):`selectProject` 先列会话、
-      // 挑一条线、再拉那条线的消息。少了它 ⇒ 没有线可选 ⇒ 一条都不回填 ——
-      // 而那个表现像「立项之后消息没迁过来」,其实是夹具缺了一条路由。
-      "/projects/pj_new/sessions": {
-        projectId: "pj_new",
-        sessions: [{ id: "s_main", kind: "main", title: null, channel: "internal",
-          deliverableArtifactId: null, createdAt: 0, lastMessageAt: 1 }],
-      },
-      "/projects/pj_new/messages": {
-        projectId: "pj_new",
+      // ⚠️ 立项那一步 store 会**整页重取**那条流(接待的消息被搬进了新项目:增量取回
+      // 看不见被改过坐标的行)⇒ 夹具给的是 `/bm/messages`,不是旧的那两条会话端点。
+      "/bm/messages": {
         messages: [
-          { id: "m1", sessionId: "s_main", projectId: "pj_new", agentId: null, agentName: null, kind: "user", content: "最初那句话", createdAt: 1, origin: { source: "turn", trigger: { kind: "user" } } },
+          { id: "m1", sessionId: "s_main", projectId: "pj_new", agentId: null, agentName: null, kind: "user",
+            content: "最初那句话", createdAt: 1, origin: { source: "turn", trigger: { kind: "user" } },
+            projectName: "新项目", sessionLabel: "主对话", sessionKind: "main" },
         ],
+        more: false,
       },
     });
     useChatStore.getState().applyEvent({ type: "project_opened", projectId: "pj_new", name: "新项目" });

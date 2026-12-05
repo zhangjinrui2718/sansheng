@@ -13,6 +13,21 @@
  *     前端不再在 store 里攒提问,而是收到事件后**回查后端**(见 `bumpRevisions`);
  *   - 总线已删 → `busStream` 整个字段删除。
  *
+ * ── 2026-12-05:对话不再按项目切(批 1.2)──────────────────────────
+ *
+ * 用户原话:「把业务经理单独独立出来,业务经理管着非常多的项目,项目作为一个列表,
+ * 而不是和业务经理的对话有关系」。存储没动(每个项目仍各存一条主对话),动的是这个
+ * store 的语义:
+ *
+ *   - `turns` = **业务经理那条流**(跨项目):接待 + 全部项目的主对话 / 另开的线 /
+ *     交付线,按时间归并;每条轮自带 `projectId` / `sessionId`,标签从 `sessionMeta` 查;
+ *   - 「当前项目」(`projectId` / `intakeActive` / `sessionId`)= **说话的对象**
+ *     (这句话发给哪个项目的主对话,还是「不指定项目」的接待会话),不再是「在看哪段对话」;
+ *   - 对话线不再是可选择的二级目录:输入区只发往主对话(另开的线 / 交付线仍在流里可读)。
+ *
+ * ⚠️ 下面各字段上 2026-12-05 之前写的注释,凡是说「换项目 = 换了一整条对话 / 清空 turns」
+ *    的,描述的都是旧模型 —— 以每个字段**现在**的说明为准。
+ *
  * ── 一条纪律:事件只是「有变更」的信号,真值回查后端 ────────────────
  *
  * WS 推来的 `work_changed` / `client_question` 只带增量
@@ -25,20 +40,20 @@ import {
   eventProjectId,
   todoKindReachesClient,
   type ArtifactAcceptanceView,
+  type BmMessageView,
   type DeliveryVerdict,
   type MessageOrigin,
   type ProjectSummary,
   type ServerEvent,
   type SessionMessageView,
-  type SessionSummaryView as SessionSummary,
   type TurnTrigger,
   type TurnTriggerKind,
   type TriggerTodoKind,
   type WsToolInfo,
 } from "@shared/types/platform";
 import * as api from "../lib/api";
-import { invalidateHarnessCache, staleTurnIds } from "../lib/data";
-import { errorMessage } from "../lib/api";
+import { invalidateHarnessCache, staleTurnIds, turnMayReachClient } from "../lib/data";
+import { errorMessage, type MessageCursor } from "../lib/api";
 import type { PlatformSocket, SocketStatus } from "../lib/ws";
 
 export type Role = "user" | "assistant" | "system";
@@ -156,6 +171,24 @@ export interface Turn {
    * 那一轮,说话人没变(`agentId` 照旧),但**正文不是对甲方说的话**。
    */
   origin: TurnOrigin;
+  /**
+   * **这一轮是乐观上屏出来的**(`sendMessage` 里甲方刚发出、服务端还没回执)。
+   *
+   * 它的 id 是前端自己编的(`u_…`),不是落库那条消息的 id ⇒ REST 那一层永远不会
+   * 「按 id 认领」它。它的去留只由两件事决定:服务端的回显(`message_start(user)` 一到
+   * 就换成真 id,见 `applyEvent`)与回执超时(`armReceiptTimer`)。重取**不许**碰它 ——
+   * 抹掉就是「我说了话,它没了」(与 `sendMessage` 里撤回乐观轮那条纪律同一个方向)。
+   */
+  optimistic?: true;
+  /**
+   * **这一轮是本地产生的**(乐观上屏 / 回显补出来 / 收口 flush),已落库那一层还没按 id
+   * 接手;值 = 产生那一刻的**本地**时间。
+   *
+   * 两个读者:次序(`byStreamOrder` —— 本地轮排在已落库那些之后,不拿浏览器时钟去跟
+   * 服务端时钟比大小)与增量取回时的取舍(`mergeStreamTurns` —— 一次请求发出**之前**
+   * 就已经收口的本地轮,如果那一页没交出来,它就不在这条流的窗口里)。
+   */
+  localAt?: number;
 }
 
 export type ChatStatus = "idle" | "streaming" | "error" | "connecting";
@@ -165,54 +198,51 @@ export interface ChatState {
   projects: ProjectSummary[];
   projectsLoading: boolean;
   /**
-   * 会话索引(左栏二级目录)读不到时的消息。
+   * 业务经理那条流的取数状态(见 `StreamState`)。
    *
-   * ⚠️ **与 `error` 分开**:那个会让对话页进入错误态、顶掉正在看的内容;
-   * 而「线列表读不到」只影响左栏的第二层 —— 把它升级成整页错误,就是拿一件
-   * 小事盖掉大事。⚠️ `null` **不是**「该项目没有线」——那是 `sessionsByProject`
-   * 里那个键不存在。
+   * ⚠️ 与 `error` 分开:`error` 会让对话页进入错误态、顶掉正在看的内容;
+   * 而「这一页重取失败」只影响流本身 —— 手上还有上一次取回的那一份,该照常显示。
    */
-  sessionIndexError: string | null;
-  /** 当前项目 = 当前上下文(项目即上下文容器)。 */
+  stream: StreamState;
+  /**
+   * **说话的对象是哪个项目**(2026-12-05 起)—— 这句话发给谁的主对话。
+   *
+   * ⚠️ 它**不再是「在看哪段对话」**:那条流是跨项目的,换它不清 `turns`。
+   * 项目页 / 交付物 / 工件 / 成员 / 工作项仍按它决定「说的是哪个项目」。
+   */
   projectId: string | null;
   /**
-   * 是否正在**接待会话**(第一个项目之前那段,见 `@shared/types/platform`)。
+   * **说话的对象是「不指定项目」**(接待会话 —— 第一个项目之前那段,谈拢后立项)。
    *
-   * 为什么不把「接待中」直接编码成 `projectId === null`:null 在此之前就已经有
-   * 一个含义 —— **还没选项目**(有项目但用户没点)。两者混成一个值,界面就再也
-   * 分不清「该显示接待对话」还是「该显示『先选一个项目』」。
-   * 合法组合只有三种:`(true, null)` 接待中、`(false, null)` 未选、`(false, id)` 项目内。
+   * 2026-12-05 起它是**缺省**的说话对象:零项目、或有项目但还没点过,都是它。
+   * (旧版「有项目时刻意不进接待」的理由是「进了接待就只剩一段空对话」——
+   * 那条流跨项目之后这个理由不成立了。)
+   *
+   * 为什么不把它编码成 `projectId === null`:null 还有一个含义 —— **列表还没回来 /
+   * 首屏还没决定**。合法组合:`(true, null)` 说话对象是接待;`(false, id)` 是某个项目;
+   * `(false, null)` 只在首屏决定之前出现(那时输入区不许发)。
    */
   intakeActive: boolean;
   /**
-   * 当前**在看哪条对话线**(migration 024)。`null` = 还没解析出来。
+   * **说话对象那条线**(主对话)的 id —— 发送与乐观上屏都用它;`null` = 还解析不出来。
    *
-   * ⚠️ **它与 `projectId` 是两个维度**:`projectId` 选「哪个项目」,`sessionId`
-   * 选「这个项目里的哪条线」。2026-10-06 之前后者**不存在**,所有线的消息混在
-   * 一起 —— 而那在「一个项目一条对话」的年代是对的。
+   * 2026-12-05 起**输入区只发往主对话**(另开的线 / 交付线仍在流里可读,但不再是
+   * 可选择的落点)。它从 `sessionMeta` 里按说话对象解析(见 `mainSessionIdOf`);
+   * 一个还没说过话的项目在这里是 `null` —— 那时**不做乐观上屏**,发送时也不带
+   * `sessionId`(契约里它可选,省略 = 服务端按项目解析出主对话)。
    *
-   * ⚠️ **接待会话也有 sessionId**(那唯一一条接待会话的 id)。它**不是** `null` ——
-   * `null` 在这里是「还没解析出来」,而这两件事必须分得开。
+   * ⚠️ 接待会话的发送**从不**带 `sessionId`(全局只有那一条),所以接待中它是 `null`。
    */
   sessionId: string | null;
   /**
-   * **每个项目底下有哪几条对话线**,按项目分组(读面 `GET /api/sessions`)。
+   * 每条会话在业务经理那条流里的坐标与标签 —— 从流的读面
+   * (`GET /api/bm/messages` 的 `sessionLabel` / `sessionKind` / `projectId`)里带回来,
+   * 键 = sessionId。**在飞的轮靠它标出「这句说的是哪个项目、哪条线」**。
    *
-   * ⚠️ 它是**全局**索引而不是「当前项目的那几条」—— 因为左栏的二级目录要在
-   * **所有项目**上显示线,而左栏在所有路由下都挂着。曾经这里是一条扁平的
-   * `SessionSummary[]`(只装当前项目的),于是第二层信息只能被挤进对话页里
-   * 那条横向页签 —— 真机 9 条线时它压成「一个字一行」且右边几个按钮点不到
-   * (见那个组件删除前的文件头)。
-   *
-   * ⚠️ **接待会话不在这里**(`projectId` 恒非空)—— 它在左栏里是独立入口。
+   * ⚠️ 一条**刚出生**的会话(第一条消息正在流)在这里还没有条目:那时只标得出项目名,
+   * 线名要等这一轮收口、流重取之后才补上 —— 不编一个。
    */
-  sessionsByProject: Record<string, SessionSummary[]>;
-  /**
-   * 某项目底下的线。**没有就是空数组**,不是 `undefined` ——
-   * 「这个项目一条线都没有」是正常状态(刚立项还没说过话),
-   * 而读面不能把它渲染成「加载中」或「坏了」。
-   */
-  sessionsOf(projectId: string): SessionSummary[];
+  sessionMeta: Record<string, BmSessionMeta>;
   /** 首屏上下文是否已经决定过(见 `decideInitialContext`)。 */
   contextDecided: boolean;
   /**
@@ -260,7 +290,17 @@ export interface ChatState {
   projectsRevision: number;
 
   // ── 对话 ──
-  /** 已收口的轮(会话消息 + 每个 `agent_end` flush 出来的进行中轮)。 */
+  /**
+   * **业务经理那条流**(2026-12-05 起跨项目):已收口的轮 —— 已落库那一层
+   * (`loadBmStream` 取回的消息,按服务端时钟排)+ 本地那一层(乐观上屏的那一句、
+   * 回显补出来的、刚被 `agent_end` flush 出来、REST 还没按 id 接手的轮,排在后面)。
+   * 接待 + 全部项目都在里面;每条轮自带 `projectId` / `sessionId`。次序见 `byStreamOrder`。
+   *
+   * 两层怎么合、本地轮什么时候算被接手 —— 判据在 `mergeStreamTurns`(纯函数)。
+   *
+   * ⚠️ 已落库那一层**只装可能上甲方通道的行**(服务端预筛),且 `stream.filterProjectId`
+   * 给了就只取那个项目的;本地那一层不分项目(在飞与刚收口的轮都有),页面按过滤筛它们。
+   */
   turns: Turn[];
   /**
    * **进行中的轮表,键 = `messageId`**(设计 1 §2.10.3 的修法)。
@@ -452,60 +492,57 @@ export interface ChatState {
   socketStatus: SocketStatus;
 
   loadProjects(): Promise<void>;
-  loadSessionIndex(): Promise<void>;
   /**
-   * 切到某个项目。
+   * 取业务经理那条流(2026-12-05)。`projectId`:`null` = 全部项目(含接待);
+   * 给了就只看那个项目(换过滤会清空再取)。
+   *
+   * 两种取法,由 store 自己按手上有什么决定:
+   *   · **第一页**(还没取回过 / 换了过滤 / `opts.full`):全局最新的 `limit` 条;
+   *   · **增量**(其余时候):只取比手上最新那条**更新**的行 —— 断线期间落库的、
+   *     刚开的交付线、别的页签发来的话,都从这条路补上。
+   *
+   * ⚠️ **两种都是合并,不是替换**(`mergeStreamTurns`):请求在途时甲方又发了一句
+   * (乐观轮)、或别的项目刚收口一轮(flush 出来的轮),这份响应里还没有它们 ——
+   * 整体替换会让它们消失到下一次重取(「我说了话,它没了」);往回翻出来的更早几页
+   * 也不在这一页里。
+   */
+  loadBmStream(projectId: string | null, opts?: { full?: boolean }): Promise<void>;
+  /**
+   * 往回翻一页(「加载更早的消息」)。游标 = 手上已落库的最旧那条(`stream.oldest`);
+   * 没有更早的(`stream.more === false`)或正在翻时什么都不做。
+   */
+  loadOlderBmStream(): Promise<void>;
+  /**
+   * 把**说话的对象**换成某个项目(2026-12-05 起它不再切「在看哪段对话」)。
    *
    * ⚠️ `notice` 是**给用户看的一句话**(切换原因)。它在切换时出现在对话页顶部,
    * 直到下一次切换或用户发消息为止 —— 因为「界面变了」这件事必须**有解释**。
    */
+  selectProject(id: string, opts?: { notice?: string }): Promise<void>;
   /**
-   * `opts.sessionId` = **落指定的那条线**,而不是默认的主对话。
+   * **首屏的说话对象**:拉项目列表之后决定。
    *
-   * 左栏二级目录点某个线程时用它(那个线程可能属于**另一个**项目)。顺序是
-   * 「先切项目,再落线」—— 反过来会拿上一个项目的 `projectId` 去选线,
-   * 表现是「点了 B 项目的线,却打开了 A 项目的对话」,而界面上没有任何报错。
-   */
-  selectProject(id: string, opts?: { notice?: string; sessionId?: string }): Promise<void>;
-  /**
-   * 切到某条对话线(migration 024)。
-   *
-   * ⚠️ 它**不**改 `projectId` —— 那两件事独立:换线是「这个项目里的哪条」,
-   * 换项目是「哪个项目」。混在一起之后「我在看哪」就需要两个字段做仲裁。
-   */
-  selectSession(sid: string): Promise<void>;
-  /** 另开一条对话线并切过去。`title` 可省 —— 平台不猜它该叫什么 */
-  newThread(title?: string): Promise<void>;
-  /**
-   * **首屏上下文**:拉项目列表,一个项目都没有就进接待会话;有项目就什么都不做
-   * (保持原来的「未选项目」,不擅自替用户选中某个项目)。
-   *
-   * 做成 store 动作而不是 App 里的 effect,有两个具体理由:
-   *   1. 它必须**等列表拉回来**再决定。写成 `useEffect` 靠 `projectsLoading`
-   *      判断会读到那次渲染的旧值(false)—— 有项目的用户会先被丢进接待会话,
-   *      而且再也没人把他切回来。
-   *   2. 这样它可以在 node 里被直接测(见 tests/web/app-socket.test.ts)——
-   *      「有项目时**不**进接待会话」是这件事最容易写错、也最难在界面上发现的一半。
+   * 2026-12-05 起**总是「不指定项目」**(接待会话)—— 零项目、或有项目但还没点过都一样:
+   * 那条流跨项目,说话不先选项目也看得到所有对话。做成 store 动作而不是 App 里的
+   * effect,是要**等列表拉回来再决定**(地址里的项目坐标会在列表回来后由
+   * `useProjectCoordinate` 接手,与这里的先后无关:它切的项目会覆盖这里的缺省)。
    *
    * 幂等:`contextDecided` 置起后再调直接返回(StrictMode 双 effect 安全)。
    */
   decideInitialContext(): Promise<void>;
   /**
-   * 切到**接待会话**:与业务经理谈一个新项目。
+   * 把说话的对象换成**「不指定项目」**(接待会话):谈一个新项目。
    *
-   * 这是「新建项目」按钮现在做的事 —— 它不再打开一张 name / client / goal 表单。
-   * 立项由业务经理在谈拢之后执行(`project_open`),前端只负责显示这段对话;
-   * 服务端随后广播 `project_opened`,本 store 自动切到新项目。
+   * 这是「新建」按钮现在做的事 —— 它不打开一张 name / client / goal 表单。
+   * 立项由业务经理在谈拢之后执行(`project_open`),服务端随后广播 `project_opened`。
+   * ⚠️ 流是跨项目的:进接待**不清** `turns` / `inFlight`。
    */
   startIntake(): Promise<void>;
-  /** 拉接待会话的历史(首屏没有项目时、以及刷新之后)。 */
-  loadIntakeMessages(): Promise<void>;
   /**
    * 问一次服务端「**此刻**这个上下文有没有回合在跑」,写进 {@link remoteRunning}。
    *
-   * 调用点都是**本地状态归零或可能过期**的时刻:进入上下文(`selectProject` /
-   * `selectSession` / `startIntake`)与 WS 重连(`ready`)。失败时清成 `null`
-   * (读不到 ≠ 没在跑),不抛。
+   * 调用点都是**本地状态归零或可能过期**的时刻:换说话对象(`selectProject` /
+   * `startIntake`)与 WS 重连(`ready`)。失败时清成 `null`(读不到 ≠ 没在跑),不抛。
    *
    * ⚠️ **返回值 = 此刻占着闩的那些 agent**(服务端忙闩的粒度就是
    * `(上下文, agent)`)⇒ 它是「本地那一格过期了哪些轮」的判据输入
@@ -520,18 +557,19 @@ export interface ChatState {
    * —— 用户的话还在他手里,清掉就是「我说了话,它没了」。
    */
   sendMessage(text: string): boolean;
-  /** 中断当前上下文正在跑的那一轮。**返回指令有没有发出去。** */
+  /** 中断说话对象那个上下文正在跑的那一轮。**返回指令有没有发出去。** */
   sendInterrupt(): boolean;
   /**
    * **重连之后对账** —— 断线期间发生的事,本地一条事件都没收到过。
    *
-   * 做三件事:① 按**服务端那份**把本地过期的那几轮收掉(否则输入框永久死锁);
-   * ② 把那一轮的**最终正文**从库里找回来(否则用户看到的是半句话凭空消失);
-   * ③ 重新问一次运行态(灯与中断入口按事实收回)。
+   * 做三件事:① 重新问一次运行态(灯与中断入口按事实收回);② 按**服务端那份**把本地
+   * 过期的那几轮收掉(否则它们永远挂在「推演中」);③ 整页重取那条流(断线期间落库的
+   * 行、以及被改过坐标的行 —— 比如立项时从接待搬进项目的那些 —— 都从这一步找回来)。
+   *
+   * ⚠️ 流是跨项目的 ⇒ **别的上下文**里在飞的轮也看得见,它们同样需要对账:
+   * 逐个上下文问一次服务端,用的还是同一条判据(`staleTurnIds`)。
    */
   resyncAfterReconnect(): Promise<void>;
-  /** 重新拉当前对话的历史(只换 `turns`,**不动** `inFlight`)。 */
-  reloadCurrentMessages(): Promise<void>;
   /** 回答问题(HTTP POST;WS 也有等价命令,前端统一走 HTTP 有回执)。 */
   answerQuestion(questionId: string, answer: string): Promise<boolean>;
   /**
@@ -548,6 +586,275 @@ export interface ChatState {
   attachSocket(s: PlatformSocket | null): void;
   reset(): void;
   applyEvent(e: ServerEvent): void;
+}
+
+/** 一条会话在业务经理那条流里的坐标与标签(键 = sessionId,见 `ChatState.sessionMeta`)。 */
+export interface BmSessionMeta {
+  /** `null` = 接待会话 */
+  readonly projectId: string | null;
+  readonly kind: "main" | "thread";
+  /** 服务端给的标签:另开的线用甲方起的名、交付线用交付物标题、主对话是「主对话」 */
+  readonly label: string;
+}
+
+/**
+ * 业务经理那条流的取数状态(见 `ChatState.stream`)。
+ *
+ * ⚠️ `loaded` 与 `loading` 分开,是为了「加载中」与「还没有消息」不是同一句话:
+ * 还没取回过就说「没有消息」,是把「还没查过」渲染成「没有」。
+ */
+export interface StreamState {
+  /** 正在取(第一页 / 增量 / 立项后的整页重取) */
+  loading: boolean;
+  /** 至少成功取回过一次 */
+  loaded: boolean;
+  /** 最近一次取回失败的原因;`null` = 没失败。失败时手上那一份照常显示。 */
+  error: string | null;
+  /**
+   * 游标的两个端点 —— 都是**已落库那一层**的坐标(`createdAt` 是服务端时钟,彼此可比;
+   * 本地产生的轮不在这条轴上,见 `byStreamOrder`):
+   *   · `oldest`:「加载更早」从它往前翻(`more` = 它之前还有没有);
+   *   · `newest`:增量取回从它往后取。
+   * `null` = 手上还没有已落库的行。
+   */
+  oldest: MessageCursor | null;
+  newest: MessageCursor | null;
+  /** 这个窗口之前还有没有更早的消息 */
+  more: boolean;
+  /** 正在往回翻一页 */
+  loadingMore: boolean;
+  /** 往回翻失败的原因;`null` = 没失败 */
+  olderError: string | null;
+  /**
+   * 这条流按哪个项目取(`null` = 全部项目,含接待)。
+   * ⚠️ 它只是**取数的范围**:在飞的轮不分项目(页面按它筛在飞的那一段)。
+   */
+  filterProjectId: string | null;
+}
+
+const INITIAL_STREAM: StreamState = {
+  loading: false, loaded: false, error: null,
+  oldest: null, newest: null, more: false,
+  loadingMore: false, olderError: null, filterProjectId: null,
+};
+
+/**
+ * 乐观轮最多等回执多久(毫秒)。回显正常几毫秒就到;过这么久还没到,说明那一句的
+ * 回执丢了(发出之后连接断的 / 服务端拒了却没带上)—— 那时把乐观轮撤掉并如实说一句
+ * (`armReceiptTimer`),而不是让它一直挂在流里冒充「已经发出去了」。
+ */
+export const OPTIMISTIC_TTL_MS = 15_000;
+
+const byStartedAt = (a: Turn, b: Turn): number =>
+  a.startedAt - b.startedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** 已落库那一层 = 0,本地产生的轮 = 1(见 `Turn.localAt`)。 */
+function layerOf(t: Turn): number {
+  return t.localAt === undefined ? 0 : 1;
+}
+
+/**
+ * 流里的次序:**已落库的那一层在前**(服务端时钟),**本地产生的轮在后**(本地时钟)。
+ *
+ * 为什么不按时间混排:两层的时钟不是同一个 —— 本地轮的 `startedAt` 是浏览器时钟,
+ * 已落库行的 `createdAt` 是服务端时钟;手机浏览器差几十秒很常见,混排会把刚发出的
+ * 那一句排到几分钟前的消息中间去。而「本地轮比手上已落库的行都新」是真的:它们是
+ * 上一次取回之后才产生的;增量取回会按 id 把它们换成已落库的那一份,自动回到时间轴上
+ * 正确的位置。
+ */
+function byStreamOrder(a: Turn, b: Turn): number {
+  return layerOf(a) - layerOf(b) || byStartedAt(a, b);
+}
+
+/** 一条已落库的轮在流那个全序上的坐标(`startedAt` 就是服务端的 `createdAt`)。 */
+function cursorOf(t: Turn): MessageCursor {
+  return { at: t.startedAt, id: t.id };
+}
+
+/** 一次取回**覆盖了什么** —— 增量取回时据此认定哪些本地轮已经被服务端那份对过账。 */
+export interface StreamCoverage {
+  /** 这一页覆盖哪个项目(`null` = 全部)—— 手上的轮不都在它的范围里 */
+  readonly scope: string | null;
+  /** 请求发出那一刻的本地时间 */
+  readonly issuedAt: number;
+  /** 这一页是不是「从游标起全覆盖」(增量取回才是;只取最新一页的不是) */
+  readonly exhaustive: boolean;
+}
+
+/**
+ * 把一批轮并进手上那一份(**纯函数,判据在这里**)—— `incoming` 按 id 覆盖
+ * `held` 里同一条,其余照留。
+ *
+ * ── 为什么是合并而不是替换 ──────────────────────────────────────
+ *
+ * 取回的请求在途时,本地可能又多了轮:甲方刚发了一句(乐观上屏)、或别的项目刚收口
+ * 一轮(`agent_end` flush 出来)。这份响应里**还没有它们** —— 整体替换会让它们消失
+ * 到下一次重取,而屏幕上它看起来就是「我说了话,它没了」。往回翻出来的更早几页
+ * 也不在最新一页里,替换会把它们卷走。
+ *
+ * ── 规则只有一条:按 id ──────────────────────────────────────────
+ *
+ * `incoming` 里有同一条 ⇒ 用它(它是更新的事实:REST 交出来的是已落库的那份);
+ * 没有 ⇒ 留着。更早几页、回显补出来的甲方那句、刚收口的轮都是这一类。
+ *
+ * ⚠️ 乐观上屏的那一句**永远不丢**(`optimistic`):它的 id 是前端编的,REST 永远不会
+ * 按 id 认领它。它的去留由回显(`message_start(user)` 一到就换成真 id)与回执超时
+ * (`armReceiptTimer`)决定 —— 猜「同线同文、时间相近」会在甲方连发两句一样的话时认错。
+ *
+ * ── 唯一的例外:增量取回时,「请求发出前就收口了」却没被交出来的本地轮 ──────
+ *
+ * 已落库那一层的窗口切在「可能上甲方通道」的行上(服务端预筛)。一轮在 `issuedAt`
+ * 之前就已经在本地收口 ⇒ 它落库一定早于服务端那次快照(收口是跟着落库之后的广播
+ * 来的);它在这一页的范围里、这一页又是**全覆盖**的,却没交出来 ⇒ 它不在这条流的
+ * 窗口里(纯内部的轮)⇒ 丢掉。请求在途时才收口的轮(`localAt > issuedAt`)快照里
+ * 没有 ⇒ 留着,下一次增量取回接手。只取最新一页的(不是全覆盖)**什么都不丢** ——
+ * 它答不了「更早的那些还在不在」。
+ */
+export function mergeStreamTurns(
+  incoming: readonly Turn[],
+  held: readonly Turn[],
+  coverage?: StreamCoverage,
+): Turn[] {
+  const incomingIds = new Set(incoming.map((t) => t.id));
+  const kept = held.filter((t) => {
+    if (incomingIds.has(t.id)) return false;
+    if (coverage === undefined || t.localAt === undefined || t.optimistic === true) return true;
+    const inScope = coverage.scope === null || t.projectId === coverage.scope;
+    return !(coverage.exhaustive && inScope && t.localAt <= coverage.issuedAt);
+  });
+  const out = [...incoming, ...kept];
+  return kept.length === 0 ? out : out.sort(byStreamOrder);
+}
+
+/** 某个项目的主对话在 `sessionMeta` 里是哪一条(没取回过那个项目的消息 ⇒ `null`)。 */
+export function mainSessionIdOf(
+  meta: Readonly<Record<string, BmSessionMeta>>,
+  projectId: string,
+): string | null {
+  for (const [sessionId, m] of Object.entries(meta)) {
+    if (m.projectId === projectId && m.kind === "main") return sessionId;
+  }
+  return null;
+}
+
+/**
+ * 某个上下文此刻占着闩的那些回合(`null` = **读不到**:运行态没装配,或请求失败)。
+ *
+ * ⚠️ **`runtime !== "host"` = 读不到,不是「没在跑」** —— 与
+ * `ProjectLiveView.runtime` / `IntakeLiveView.runtime` 的注释同一条纪律。
+ * 「读不到」必须落成 `null`,而 `null` 的读者不许据此清理任何东西。
+ */
+async function liveTurnsOfContext(
+  projectId: string | null,
+): Promise<ReadonlyArray<{ agentId: string; trigger: TurnTrigger }> | null> {
+  if (projectId === null) {
+    const live = (await api.getIntakeLive()).live;
+    return live.runtime === "host" ? live.turns : null;
+  }
+  const live = (await api.getProjectLive(projectId)).live;
+  if (live.runtime !== "host") return null;
+  return live.agents.flatMap((a) =>
+    a.turn === null ? [] : [{ agentId: a.agentId, trigger: a.turn.trigger }],
+  );
+}
+
+/**
+ * 流的请求序号(模块级):晚到的旧响应不许覆盖更新的那一份。
+ * 重取与翻页各一个 —— 增量取回不动在途的「加载更早」;整页重取会换掉最旧那条的坐标,
+ * 所以它把在途的翻页作废(`loadBmStream` 里 `++olderReqSeq`)。
+ */
+let streamReqSeq = 0;
+let olderReqSeq = 0;
+
+let optimisticSeq = 0;
+
+/**
+ * 乐观轮的**回执超时**(模块级,键 = 乐观轮的本地 id)。回显一到 / 发送失败 / 重置 ⇒ 清掉;
+ * 到点时那条乐观轮还在(回执没来)⇒ 撤掉它,并如实说一句 —— 只在**没有别的错误**占着
+ * 那一格时说(服务端自己给的拒收理由更要紧,不被这句话顶掉)。
+ *
+ * 为什么是定时器而不是「重取时顺带清」:回执丢了之后未必再有重取 —— 那一句就会一直
+ * 挂在流里,看起来像已经发出去了。
+ */
+const receiptTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function clearReceiptTimer(localId: string): void {
+  const timer = receiptTimers.get(localId);
+  if (timer !== undefined) clearTimeout(timer);
+  receiptTimers.delete(localId);
+}
+
+function armReceiptTimer(localId: string): void {
+  clearReceiptTimer(localId);
+  receiptTimers.set(
+    localId,
+    setTimeout(() => {
+      receiptTimers.delete(localId);
+      useChatStore.setState((s) => ({
+        turns: s.turns.filter((t) => t.id !== localId),
+        error: s.error ?? {
+          code: "send_unconfirmed",
+          message: "没收到送达回执,这句话可能没发出去 —— 确认后可以再发。",
+        },
+      }));
+    }, OPTIMISTIC_TTL_MS),
+  );
+}
+
+/** REST 交出来的一页落在流的哪一端:第一页(两个端点都定)/ 往回翻的一页 / 增量取回的一页。 */
+type StreamEdge = "first" | "older" | "newer";
+
+/**
+ * 把 REST 交出来的一页(升序)并进手上那一份之后的状态(**纯计算**,写盘由调用方做;
+ * `loadBmStream` 与 `loadOlderBmStream` 共用这一个落库口)。
+ *
+ *   · 轮:按 id 归并(`mergeStreamTurns`);
+ *   · 会话标签:这一页里每条会话的坐标都记下(标签只有 REST 那一层知道);
+ *   · 游标:第一页两个端点都定;往回翻只挪 `oldest`、`more` 听服务端的;增量只挪 `newest`。
+ *   · 说话对象那条主对话的 id:现在解析得出来了就补上(之前这个项目还没取回过消息)。
+ */
+function streamPageState(
+  s: Pick<ChatState, "turns" | "sessionMeta" | "sessionId" | "stream" | "projectId" | "intakeActive">,
+  msgs: readonly BmMessageView[],
+  edge: StreamEdge,
+  more: boolean | null,
+  coverage: StreamCoverage,
+): Pick<ChatState, "turns" | "sessionMeta" | "sessionId" | "stream"> {
+  const page = msgs.map((m) => messageToTurn(m, m.projectId));
+  const sessionMeta: Record<string, BmSessionMeta> = { ...s.sessionMeta };
+  for (const m of msgs) {
+    sessionMeta[m.sessionId] = { projectId: m.projectId, kind: m.sessionKind, label: m.sessionLabel };
+  }
+  const first = page[0];
+  const last = page[page.length - 1];
+  // 已经有的那个 id 还认得出就留着 —— 一页里未必有主对话的行(交付线多的时候)。
+  const sessionId =
+    s.intakeActive || s.projectId === null
+      ? s.sessionId
+      : s.sessionId !== null && sessionMeta[s.sessionId] !== undefined
+        ? s.sessionId
+        : (mainSessionIdOf(sessionMeta, s.projectId) ?? null);
+  return {
+    turns: mergeStreamTurns(page, s.turns, coverage),
+    sessionMeta,
+    sessionId,
+    stream: {
+      ...s.stream,
+      loading: false,
+      loaded: true,
+      error: null,
+      more: more ?? s.stream.more,
+      ...(edge === "newer"
+        ? {}
+        : {
+            oldest: first === undefined ? s.stream.oldest : cursorOf(first),
+            loadingMore: false,
+            olderError: null,
+          }),
+      // 只有第一页与增量那一页会带来更新的行;往回翻的一页**不许**把 `newest` 拖回去
+      newest: edge === "older" || last === undefined ? s.stream.newest : cursorOf(last),
+    },
+  };
 }
 
 const newTurn = (
@@ -793,13 +1100,11 @@ let socketStatusUnsubscribe: (() => void) | null = null;
 export const useChatStore = create<ChatState>((set, get) => ({
   projects: [],
   projectsLoading: false,
-  sessionIndexError: null,
+  sessionMeta: {},
+  stream: INITIAL_STREAM,
   projectId: null,
   intakeActive: false,
   sessionId: null,
-  sessionsByProject: {},
-  /** ⚠️ 读 getter 而不是存第二份数组 —— 两份会漂开。 */
-  sessionsOf: (projectId) => get().sessionsByProject[projectId] ?? [],
   contextDecided: false,
   contextNotice: null,
   projectRevision: 0,
@@ -852,207 +1157,124 @@ export const useChatStore = create<ChatState>((set, get) => ({
     try {
       const { projects } = await api.listProjects();
       set({ projects: Array.isArray(projects) ? projects : [], projectsLoading: false, error: null });
-      // ⚠️ 左栏的二级目录要**每个项目**的线。逐个项目问 `listProjectSessions`
-      // 就是 N+1,而左栏在所有路由下都挂着 —— 一次取齐(`loadSessionIndex`)。
-      //
-      // ⚠️ 它**不并进上面那个 try**:会话索引挂了不该让项目列表变成「加载失败」。
-      // 两件事的失败后果不同,合成一个 try 就是拿一件坏的事遮住另一件。
-      void get().loadSessionIndex();
     } catch (e) {
       set({ projectsLoading: false, error: { code: "projects_load_failed", message: errorMessage(e) } });
     }
   },
 
-  /**
-   * 拉全项目的对话线索引(左栏二级目录)。
-   *
-   * ⚠️ **失败时如实报出,但不抛**:左栏仍要列项目 —— 一个只有项目、没有线的
-   * 左栏是「这个项目还没开过对话」,而把整个左栏换成错误块会让人以为项目也没了。
-   */
-  async loadSessionIndex() {
+  async loadBmStream(projectId, opts) {
+    const seq = ++streamReqSeq;
+    // 在途的「加载更早」作废:整页重取会换掉「最旧那条」的坐标(见 `streamPageState`)。
+    ++olderReqSeq;
+    const held = get().stream;
+    const filterChanged = held.filterProjectId !== projectId;
+    // 第一页的三种情形:点名要整页 / 换了过滤 / 手上还没有已落库的行。其余都是增量。
+    const full = opts?.full === true || filterChanged || held.newest === null;
+    if (filterChanged) {
+      // 换了过滤 ⇒ 手上那一份是别的范围的 ⇒ 清掉(在飞的轮不用清:页面按过滤筛它们)
+      set({ turns: [], sessionMeta: {} });
+    }
+    set((s) => ({
+      stream: {
+        ...(full ? INITIAL_STREAM : s.stream),
+        filterProjectId: projectId,
+        loading: true,
+        error: null,
+      },
+    }));
     try {
-      const res = await api.listAllSessions();
-      const next: Record<string, SessionSummary[]> = {};
-      for (const s of res.sessions ?? []) {
-        const bucket = next[s.projectId];
-        if (bucket === undefined) next[s.projectId] = [s];
-        else bucket.push(s);
+      // 增量偶尔会攒下比一页更多的(断得久 + 那边一直在出活)⇒ 接着从新的游标往后取。
+      for (let round = 0; round < 4; round++) {
+        const issuedAt = Date.now();
+        const r = await api.getBmMessages({
+          projectId, limit: api.BM_STREAM_PAGE,
+          ...(full ? {} : { after: get().stream.newest }),
+        });
+        // 期间又发了一次重取 ⇒ 那一份数据更新,这一份作废;换了过滤同理。
+        if (seq !== streamReqSeq || get().stream.filterProjectId !== projectId) return;
+        const msgs = Array.isArray(r.messages) ? r.messages : [];
+        set((s) =>
+          streamPageState(s, msgs, full ? "first" : "newer", full ? r.more === true : null, {
+            scope: projectId, issuedAt,
+            // 这一页之后还有更新的 ⇒ 它还没覆盖到最新,本地轮先不动
+            exhaustive: !full && r.more !== true,
+          }),
+        );
+        if (full || r.more !== true || msgs.length === 0) break;
       }
-      set({ sessionsByProject: next, sessionIndexError: null });
     } catch (e) {
-      set({ sessionIndexError: errorMessage(e) });
+      if (seq !== streamReqSeq || get().stream.filterProjectId !== projectId) return;
+      // 读不到 ⇒ 手上那一份照常显示,只记一句失败(不把「读不到」渲染成「没有」)
+      set((x) => ({ stream: { ...x.stream, loading: false, error: errorMessage(e) } }));
+    }
+  },
+
+  async loadOlderBmStream() {
+    const st = get().stream;
+    const before = st.oldest;
+    if (st.loadingMore || !st.more || before === null) return;
+    const filterProjectId = st.filterProjectId;
+    const seq = ++olderReqSeq;
+    set((s) => ({ stream: { ...s.stream, loadingMore: true, olderError: null } }));
+    try {
+      const r = await api.getBmMessages({ projectId: filterProjectId, limit: api.BM_STREAM_PAGE, before });
+      // 翻页期间换了过滤 / 整页重取了 ⇒ 这一页的坐标已经不作数,作废
+      if (seq !== olderReqSeq || get().stream.filterProjectId !== filterProjectId) return;
+      set((s) =>
+        streamPageState(
+          s, Array.isArray(r.messages) ? r.messages : [], "older", r.more === true,
+          { scope: filterProjectId, issuedAt: Date.now(), exhaustive: false },
+        ),
+      );
+    } catch (e) {
+      if (seq !== olderReqSeq || get().stream.filterProjectId !== filterProjectId) return;
+      set((x) => ({ stream: { ...x.stream, loadingMore: false, olderError: errorMessage(e) } }));
     }
   },
 
   async selectProject(id, opts) {
+    const meta = mainSessionIdOf(get().sessionMeta, id);
     set({
       projectId: id,
       intakeActive: false,
-      sessionId: null,
-      // ⚠️ 这里**不再清 `sessionsByProject`** —— 它是**全局**索引(所有项目的线),
-      // 以前那条扁平的 `sessions: []` 装的是「上一个项目的线」,清掉是对的;
-      // 把全局索引清掉会让左栏所有项目的二级目录同时消失。
+      sessionId: meta,
       contextNotice: opts?.notice ?? null,
-      turns: [],
-      inFlight: {},
-      inFlightOrder: [],
-      currentTurn: null,
       // 上一个上下文的运行态在这一刻作废 —— 留着它会让新项目的灯按旧项目亮。
       remoteRunning: null,
       error: null,
-      status: "idle",
+      // ⚠️ 流是跨项目的:换说话对象**不清** `turns` / `inFlight` —— 别的项目正在流的轮
+      //    也在这条流里,清掉它们 = 屏幕上正在打字的那一段凭空消失。
+      status: inFlightTurns(get()).length > 0 ? "streaming" : "idle",
     });
-    // 先拉会话清单,再挑一条线 —— **顺序不能反**:主线可能已经不存在了
-    // (交付会话被开出来过),那时挑不出可看的线,而直接拉 messages 会拿到
-    // 一个「归并了所有线」的结果。
-    // 先取这个项目的线。**优先用左栏那份全局索引** —— 它已经随项目列表取过了,
-    // 不再逐项目问一次;而拿不到(旧索引 / 刚开线还没刷新)时回落到单项目端点,
-    // 因为「进一个项目必须有线可看」是硬要求(一条线都没有 = 发不出消息)。
-    let sessions = get().sessionsOf(id);
-    if (sessions.length === 0) {
-      try {
-        sessions = (await api.listProjectSessions(id)).sessions ?? [];
-      } catch (e) {
-        if (get().projectId !== id) return;
-        set({ error: { code: "sessions_load_failed", message: errorMessage(e) }, status: "error" });
-        return;
-      }
-    }
-    if (get().projectId !== id) return;
-    // 把回落拿到的那份并回索引 —— 否则左栏这一项仍然是空的(两份读面给出不同答案)。
-    set((s) => ({
-      sessionsByProject: sessions.length > 0
-        ? { ...s.sessionsByProject, [id]: sessions }
-        : s.sessionsByProject,
-    }));
-    // 默认看**主对话**:待办的回合落在那里,甲方不开新线时它就是那条线。
-    const main = sessions.find((s) => s.kind === "main") ?? sessions[0];
-    if (main === undefined) {
-      set({
-        sessionId: null, turns: [], inFlight: {}, inFlightOrder: [],
-        currentTurn: null, status: "idle",
-      });
-      // 一条线都没有时也要问运行态:排空器可能正在这个项目里跑内部角色。
-      void get().refreshRunning();
-      return;
-    }
-    // ⚠️ `opts.sessionId` **必须在会话清单之后**才生效 —— 它得先被确认存在
-    // 于这个项目里。早于 `main` 的分支处理会导致「点一条已被删/不属于本项目的线」
-    // 也照样切过去。
-    const wanted = opts?.sessionId !== undefined
-      ? sessions.find((s) => s.id === opts.sessionId)
-      : undefined;
-    await get().selectSession(wanted?.id ?? main.id);
-  },
-
-  /**
-   * 切到某条对话线(migration 024)。
-   *
-   * ⚠️ **拉取期间用户可能又切走** —— 迟到的响应不许覆盖当前选中的线。
-   * 判据是 `sessionId` 的**恒等比较**(与 `selectProject` 同一条纪律)。
-   */
-  async selectSession(sid) {
-    const id = get().projectId;
-    if (id === null) return;
-    set({ sessionId: sid, turns: [], inFlight: {}, inFlightOrder: [], currentTurn: null, status: "idle" });
-    try {
-      const res = await api.getProjectMessages(id, sid);
-      if (get().sessionId !== sid) return;
-      set({
-        turns: (res.messages ?? []).map((m) => messageToTurn(m, id)),
-        inFlight: {}, inFlightOrder: [], currentTurn: null, status: "idle",
-      });
-      // 同上:`inFlight` 被清空了,而在飞的那一轮不在 REST 历史里 —— 补问运行态。
-      void get().refreshRunning();
-    } catch (e) {
-      if (get().sessionId !== sid) return;
-      set({ error: { code: "messages_load_failed", message: errorMessage(e) }, status: "error" });
-    }
-  },
-
-  /** 另开一条对话线并切过去。**平台不猜它叫什么** —— `title` 由甲方给。 */
-  async newThread(title) {
-    const id = get().projectId;
-    if (id === null) return;
-    const r = await api.createProjectSession(id, title);
-    // ⚠️ 并进**索引**,而不是当前项目那份 —— 左栏是全局读面,只更一处会让
-    // 「切到别的项目再切回来」时新线消失(重拉才补上)。
-    set((s) => ({
-      sessionsByProject: {
-        ...s.sessionsByProject,
-        [id]: [...(s.sessionsByProject[id] ?? []), {
-          id: r.sessionId, kind: "thread", title: r.title, channel: "internal",
-          deliverableArtifactId: null, createdAt: Date.now(), lastMessageAt: Date.now(),
-        }],
-      },
-    }));
-    await get().selectSession(r.sessionId);
+    void get().refreshRunning();
   },
 
   async decideInitialContext() {
     if (get().contextDecided) return;
     set({ contextDecided: true });
     // **先等列表回来再决定** —— 这正是不能写成 `useEffect` 靠 projectsLoading
-    // 判断的原因(那时读到的是本次渲染的旧值 false,有项目的用户会被丢进接待会话)
+    // 判断的原因(那时读到的是本次渲染的旧值 false)
     await get().loadProjects();
-    if (get().projects.length === 0) await get().startIntake();
+    // 说话的对象缺省是「不指定项目」(接待会话)—— 零项目、或有项目但还没点过都一样。
+    // 地址里带了项目坐标的话,`useProjectCoordinate` 会在列表回来后切过去,覆盖这个缺省。
+    if (get().projectId === null) await get().startIntake();
   },
 
   async startIntake() {
     set({
       projectId: null,
       intakeActive: true,
-      // ⚠️ **这两行是 2026-10-06 真机事故的修复**(migration 024 的后续)。
-      //
-      // 原来这里只清了 `projectId` / `intakeActive`,**`sessionId` 与 `sessions`
-      // 留着上一个项目的值**。于是:
-      //   用户在项目 A 的对话里 → 点「接待会话」→ 发一句话
-      //   → `sendMessage` 把 **A 的 sessionId** 连同 `projectId: null` 一起发出去
-      //   → 服务端校验归属:`getSession(A的会话).projectId !== null`
-      //   → **`code: not_found`,消息被拒**
-      //   → 用户看到自己的乐观上屏气泡,然后**什么都没有**。
-      //
-      // 而「被服务端拒收」这件事**没有任何反馈** —— 表现与「服务端挂了」一模一样,
-      // 且整条链路上没有一个异常:每一个动作都是正常点击。
+      // ⚠️ 这一行是 2026-10-06 真机事故的修复:不清的话 `sendMessage` 会把**上一个项目
+      // 的 sessionId** 连同 `projectId: null` 一起发出去 ⇒ 服务端校验归属 ⇒ 消息被拒,
+      // 而用户只看到自己的乐观上屏气泡,然后什么都没有。
       sessionId: null,
-      // 同上:`sessionsByProject` 是**全局**索引,接待会话不拥有它,不清。
-      turns: [],
-      inFlight: {},
-      inFlightOrder: [],
-      currentTurn: null,
-      // 上一个上下文的运行态作废(同上);`loadIntakeMessages` 会补问新的那一份。
+      // 上一个上下文的运行态作废;下面会补问新的那一份。
       remoteRunning: null,
       error: null,
-      status: "idle",
+      // 流是跨项目的:进接待不清 `turns` / `inFlight`(见 `selectProject`)。
+      status: inFlightTurns(get()).length > 0 ? "streaming" : "idle",
     });
-    await get().loadIntakeMessages();
-  },
-
-  async loadIntakeMessages() {
-    try {
-      const res = await api.getIntakeMessages();
-      // 拉取期间用户可能已经切到某个项目 —— 迟到的响应不许覆盖当前上下文。
-      if (!get().intakeActive) return;
-      const msgs = res.messages ?? [];
-      set({
-        turns: msgs.map((m) => messageToTurn(m, null)),
-        // ⚠️ **接待会话也有 sessionId**(那唯一一条的 id)。它从消息里读出来,
-        // 不另查一次接口 —— 而**没有消息的接待会话拿不到它**(那条会话由第一条
-        // 消息惰性建出)。那时它就是「还没有」,发送时省略 sessionId 即可
-        // (契约里它是**可选的**,省略 = 后端按项目/接待解析出那条)。
-        sessionId: msgs[0]?.sessionId ?? get().sessionId,
-        inFlight: {},
-        inFlightOrder: [],
-        currentTurn: null,
-        status: "idle",
-      });
-      // 历史是 REST 拿回来的,而**在飞的那一轮不在里面** —— 补问一次运行态,
-      // 否则「刷新时正好有个回合在跑」会显示成「就绪」(见 `remoteRunning`)。
-      void get().refreshRunning();
-    } catch (e) {
-      if (!get().intakeActive) return;
-      set({ error: { code: "messages_load_failed", message: errorMessage(e) }, status: "error" });
-    }
+    void get().refreshRunning();
   },
 
   async refreshRunning(): Promise<ReadonlySet<string> | null> {
@@ -1073,25 +1295,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // 而它喂的是那盏灯与(现在)中断入口的可见性。
       // 「读不到」必须落成 `remoteRunning = null` —— 那一位是「没有服务端信息」,
       // 不是「服务端说没人跑」(判据见 `lib/data.ts` 的 `interruptAvailableOf`)。
-      let running: ReadonlyArray<{ agentId: string; trigger: TurnTrigger }>;
-      if (intakeActive) {
-        const live = (await api.getIntakeLive()).live;
-        if (live.runtime !== "host") {
-          set({ remoteRunning: null });
-          return null;
-        }
-        running = live.turns;
-      } else {
-        const live = (await api.getProjectLive(projectId as string)).live;
-        if (live.runtime !== "host") {
-          set({ remoteRunning: null });
-          return null;
-        }
-        running = live.agents.flatMap((a) =>
-          a.turn === null
-            ? []
-            : [{ agentId: a.agentId, trigger: a.turn.trigger }],
-        );
+      // 两个读面(接待 / 项目)的取法在 `liveTurnsOfContext` 里,读不到一律交回 `null`。
+      const running = await liveTurnsOfContext(intakeActive ? null : projectId);
+      if (running === null) {
+        set({ remoteRunning: null });
+        return null;
       }
       // 判据与 `channelOf` 的第 4 步同源(**不另立一份**):
       //   甲方亲口发起 ⇒ 甲方通道;三类客户端待办 ⇒ 甲方通道;其余 ⇒ 内部。
@@ -1123,7 +1331,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   sendMessage(text): boolean {
-    const { projectId, intakeActive, socket, socketStatus } = get();
+    const { projectId, intakeActive, socket, socketStatus, sessionId } = get();
     if (!socket) return false;
     // 既没选项目、也不在接待会话 —— 没有可发送的上下文(而不是发进 void)
     if (projectId === null && !intakeActive) return false;
@@ -1149,24 +1357,30 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // 一层治「就算带过来了也别发」。
     // 提示已经显示过了,用户开始新的话题 ⇒ 它不该一直挂着。
     set({ contextNotice: null });
-    const line = intakeActive ? null : get().sessionId;
+    const line = intakeActive ? null : sessionId;
     /** 乐观上屏的那一条 —— 发送失败时**按引用**把它撤掉。 */
     let optimisticTurn: Turn | null = null;
     if (line !== null) {
-      const t = newTurn(
-        `u_${Date.now().toString(36)}`,
-        "user",
-        null,
-        intakeActive ? null : projectId,
-        { source: "turn", trigger: { kind: "user" } },
-        line,
-      );
-      optimisticTurn = { ...t, blocks: [{ kind: "text", text }] };
-      set((s) => ({ turns: [...s.turns, optimisticTurn as Turn] }));
+      const localId = `u_${Date.now().toString(36)}${(optimisticSeq++).toString(36)}`;
+      optimisticTurn = {
+        ...newTurn(
+          localId,
+          "user",
+          null,
+          projectId,
+          { source: "turn", trigger: { kind: "user" } },
+          line,
+        ),
+        blocks: [{ kind: "text", text }],
+        optimistic: true,
+        localAt: Date.now(),
+      };
+      set((s) => ({ turns: mergeStreamTurns([optimisticTurn as Turn], s.turns) }));
+      armReceiptTimer(localId);
     }
     // **把「这一句发出去时上没上屏」记下来** —— 接待会话不上屏(`line` 恒为 null),
-    // 而 server 的 `message_start(user)` 回显又假设已经上屏了、不建轮。
-    // 没有这个记录,接待里甲方说的话就**没有任何一条路**能进 `turns`(见字段注释)。
+    // server 的 `message_start(user)` 回显要靠它补出轮来。回显一到这条记录就清掉
+    // (一句发送对应一条回执;见 `applyEvent` 的 user 分支)。
     set({ lastUserSend: { text, optimistic: line !== null } });
     // 接待会话发送 `projectId: null` —— 契约里这就是「第一个项目之前」那条会话
     //
@@ -1177,6 +1391,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (!delivered) {
       if (optimisticTurn !== null) {
         const gone = optimisticTurn;
+        clearReceiptTimer(gone.id);
         set((s) => ({ turns: s.turns.filter((t) => t !== gone) }));
       }
       set({
@@ -1241,53 +1456,53 @@ export const useChatStore = create<ChatState>((set, get) => ({
    * `/live` 读不读得到 —— 轨迹是库里的行,与运行态无关。
    */
   async resyncAfterReconnect() {
+    // ④ 执行轨迹补齐:断线期间落库的轨迹行,本地一条 `tool_end` 都没收到过 ⇒ 敲一下
+    //    `turnLogRevision`,让开着的成员面板重拉。排在最前面、不看 `/live` 读不读得到。
     set((s) => ({ turnLogRevision: s.turnLogRevision + 1 }));
-    // ① 服务端那份 —— **读不到(`null`)⇒ 下面两步都不动**
-    // (读不到的时候「清掉」就是在瞎猜)。
-    const runningAgentIds = await get().refreshRunning();
-    if (runningAgentIds === null) return;
-    // ② 本地过期的那几轮(只算**当前上下文**的 —— 别的上下文的轮,
-    //    服务端这份运行态答不了,不能顺带清掉)。
     const { inFlight, inFlightOrder, projectId, intakeActive } = get();
     const contextKey = intakeActive ? null : projectId;
-    const local = inFlightOrder
-      .map((id) => inFlight[id])
-      .filter((t): t is Turn => t !== undefined && t.projectId === contextKey);
-    const stale = staleTurnIds(local, runningAgentIds);
-    if (stale.length === 0) return;
-    const gone = new Set(stale);
-    set((s) => ({
-      inFlight: Object.fromEntries(Object.entries(s.inFlight).filter(([id]) => !gone.has(id))),
-      inFlightOrder: s.inFlightOrder.filter((id) => !gone.has(id)),
-    }));
-    // ③ 把最终正文找回来。
-    await get().reloadCurrentMessages();
-  },
-
-  /**
-   * 重新拉当前对话的历史。**只换 `turns`,不动 `inFlight`** ——
-   * 正在流的那一轮不在 REST 历史里,把它一起清掉就是「正在写的字凭空消失」。
-   */
-  async reloadCurrentMessages() {
-    const { projectId, intakeActive, sessionId } = get();
-    try {
-      if (intakeActive) {
-        const res = await api.getIntakeMessages();
-        if (!get().intakeActive) return;
-        const msgs = res.messages ?? [];
-        set({
-          turns: msgs.map((m) => messageToTurn(m, null)),
-          sessionId: msgs[0]?.sessionId ?? get().sessionId,
-        });
-        return;
-      }
-      if (projectId === null || sessionId === null) return;
-      const res = await api.getProjectMessages(projectId, sessionId);
-      if (get().projectId !== projectId || get().sessionId !== sessionId) return;
-      set({ turns: (res.messages ?? []).map((m) => messageToTurn(m, projectId)) });
-    } catch {
-      // ⚠️ **读不到就保持原样** —— 不把「读不到」渲染成「没有」。
+    const stale = new Set<string>();
+    // ① 服务端那份 —— **读不到(`null`)⇒ 什么都不清**(读不到的时候「清掉」就是在瞎猜)。
+    const runningAgentIds = await get().refreshRunning();
+    if (runningAgentIds !== null) {
+      const local = inFlightTurns({ inFlight, inFlightOrder }).filter((t) => t.projectId === contextKey);
+      for (const id of staleTurnIds(local, runningAgentIds)) stale.add(id);
     }
+    // ② 别的上下文:流里也在显示它们的在飞轮 ⇒ 各问各的运行态(同一条判据;答不了的不清)。
+    const others = [...new Set(inFlightOrder.map((id) => inFlight[id]?.projectId))].filter(
+      (p): p is string | null => p !== undefined && p !== contextKey,
+    );
+    for (const pid of others) {
+      try {
+        const running = await liveTurnsOfContext(pid);
+        if (running === null) continue;
+        const local = inFlightTurns({ inFlight, inFlightOrder }).filter((t) => t.projectId === pid);
+        for (const id of staleTurnIds(local, new Set(running.map((t) => t.agentId)))) stale.add(id);
+      } catch {
+        // 读不到 ≠ 没在跑 —— 这一段不动
+      }
+    }
+    if (stale.size > 0) {
+      const kept = (s: Pick<ChatState, "inFlight" | "inFlightOrder">) => ({
+        inFlight: Object.fromEntries(Object.entries(s.inFlight).filter(([id]) => !stale.has(id))),
+        inFlightOrder: s.inFlightOrder.filter((id) => !stale.has(id)),
+      });
+      set((s) => {
+        const rest = kept(s);
+        const stillLive = inFlightTurns(rest);
+        return {
+          ...rest,
+          // 兼容指针只在它指向的轮真的被收掉时交接(与 `agent_end` 同一条纪律)
+          currentTurn:
+            s.currentTurn !== null && stale.has(s.currentTurn.id)
+              ? (stillLive[stillLive.length - 1] ?? null)
+              : s.currentTurn,
+          status: stillLive.length > 0 ? "streaming" : s.status === "streaming" ? "idle" : s.status,
+        };
+      });
+    }
+    // ③ 整页重取那条流:断线期间落库的行、以及被改过坐标的行(立项时从接待搬进项目的)。
+    void get().loadBmStream(get().stream.filterProjectId, { full: true });
   },
 
   async answerQuestion(questionId, answer) {
@@ -1333,8 +1548,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   reset() {
+    // 在途的取回与回执超时一并作废:它们回来时写的已经是重置之后的那份状态了。
+    streamReqSeq += 1;
+    olderReqSeq += 1;
+    for (const timer of receiptTimers.values()) clearTimeout(timer);
+    receiptTimers.clear();
     set({
       turns: [],
+      sessionMeta: {},
+      stream: INITIAL_STREAM,
       inFlight: {},
       inFlightOrder: [],
       currentTurn: null,
@@ -1373,30 +1595,46 @@ export const useChatStore = create<ChatState>((set, get) => ({
         // 它不该出现在 `inFlight` 里(那会让渲染层多一个「推演中」的甲方气泡)。
         if (e.role === "user") {
           set({ lastUserEchoId: e.messageId });
-          // ⚠️ **没乐观上屏的那一轮,靠这条回显补出轮来**(2026-10-07 真机)。
+          // **这一句的回执到了**(2026-10-07 真机那条的延续):
           //
-          // 上面那句注释假设「用户那条消息在 sendMessage 里已乐观上屏」—— 那个假设
-          // **在接待会话里不成立**(`sendMessage` 的 `line` 恒为 null ⇒ 不上屏),
-          // 于是接待里甲方的话既没有乐观轮、回显这里又 `return` 掉,`delta` 还被
-          // `lastUserEchoId` 跳过 ⇒ **屏幕上永远没有它**,只有刷新才看得到。
+          //   · 乐观上屏过的 ⇒ 把那条轮的 id 换成服务端给的真 id —— 之后它与其它的轮
+          //     没有任何区别,增量取回会按 id 接手它。回执没到之前它的 id 是前端编的,
+          //     REST 永远不会认领它(见 `Turn.optimistic`)。
+          //   · 没乐观上屏的(接待会话从不带 `sessionId`;或回执超时先一步把乐观轮撤了)
+          //     ⇒ 靠这条回显**补出轮来**。正文用发送时记下的原文(回显不带正文,而
+          //     `delta` 按 id 被跳过),`sessionId` 用回显带来的那个 —— 不编一个。
           //
-          // 正文用**发送时记下的原文**(回显不带正文,而 `delta` 按 id 被跳过),
-          // `sessionId` 用**回显带来的那个** —— 不编一个(那条纪律见 `sendMessage`)。
+          // ⚠️ `lastUserSend` 用完即清:一句发送对应一条回执。留着的话,别的页签发来的
+          // 一句话(本页签没有它的发送记录)会拿**上一句的原文**去补轮。
           const sent = get().lastUserSend;
-          // `e.projectId === get().projectId` 是**上下文守卫**:`turns` 只装当前
-          // 上下文,发送与回显之间用户可能已经切走 —— 那时这条轮不属于眼前这一屏。
-          if (sent !== null && !sent.optimistic && e.projectId === get().projectId) {
-            const t = newTurn(
-              e.messageId,
-              "user",
-              null,
-              e.projectId,
-              originOfMessageStart(e),
-              e.sessionId,
-            );
-            set((s) => ({
-              turns: [...s.turns, { ...t, blocks: [{ kind: "text", text: sent.text }] }],
-            }));
+          if (sent !== null) {
+            set((s) => {
+              const pending = sent.optimistic ? s.turns.find((t) => t.optimistic === true) : undefined;
+              if (pending === undefined) {
+                if (s.turns.some((t) => t.id === e.messageId)) return { lastUserSend: null };
+                const t = newTurn(e.messageId, "user", null, e.projectId, originOfMessageStart(e), e.sessionId);
+                return {
+                  turns: mergeStreamTurns(
+                    [{ ...t, blocks: [{ kind: "text", text: sent.text }], localAt: Date.now() }], s.turns,
+                  ),
+                  lastUserSend: null,
+                };
+              }
+              clearReceiptTimer(pending.id);
+              const rest = s.turns.filter((t) => t !== pending);
+              // 流里已经有这个真 id(增量取回抢在回显前面把它带回来了)⇒ 只去掉乐观那一份。
+              return {
+                turns: rest.some((t) => t.id === e.messageId)
+                  ? rest
+                  : mergeStreamTurns(
+                      [{ ...pending, id: e.messageId, sessionId: e.sessionId, optimistic: undefined }], rest,
+                    ),
+                lastUserSend: null,
+              };
+            });
+          } else {
+            // 本页签没有这一句的发送记录 ⇒ 是别的页签发的:增量取回把它带进来。
+            void get().loadBmStream(get().stream.filterProjectId);
           }
           return;
         }
@@ -1410,11 +1648,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
         // 一个漏填的夹具在这里**抛**(不是静默降级),否则 `channelOf` 会读到一个
         // 没有 `trigger` 的 `origin` —— 那正是 W1-① 警告的那个 TypeError。
         const origin = originOfMessageStart(e);
+        const turn: Turn = {
+          ...newTurn(e.messageId, "assistant", e.agentId, e.projectId, origin, e.sessionId),
+          isStreaming: true,
+        };
         set((s) => ({
-          ...withTurn(s, {
-            ...newTurn(e.messageId, "assistant", e.agentId, e.projectId, origin, e.sessionId),
-            isStreaming: true,
-          }),
+          ...withTurn(s, turn),
           status: "streaming",
           error: null,
           // 「有人在跑」这件事要**立刻**反映到成员页 / 工件页的运行态上:
@@ -1423,6 +1662,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
           activityRevision:
             e.projectId === s.projectId ? s.activityRevision + 1 : s.activityRevision,
         }));
+        // 一条**本页签没见过的线**正在说话(多半是刚开的交付线):线名只有 REST 那一层
+        // 知道(交付线的标签是交付物标题)⇒ 增量取回一次把它补上。纯内部的线不触发
+        // (它们的会话本来就不在这条流里);过滤在别的项目上时也不触发(取不回来)。
+        const filter = get().stream.filterProjectId;
+        if (
+          turnMayReachClient(turn) && get().sessionMeta[e.sessionId] === undefined &&
+          (filter === null || filter === e.projectId)
+        ) {
+          void get().loadBmStream(filter);
+        }
         return;
       }
       case "delta": {
@@ -1547,18 +1796,17 @@ export const useChatStore = create<ChatState>((set, get) => ({
             inFlightOrder: s.inFlightOrder.filter((id) => !flushed.has(id)),
           };
           const stillLive = inFlightTurns(kept);
-          // ⚠️ **flush 按 `projectId`,落进 `turns` 却要按 `sessionId`**(migration 024)。
-          //
-          // 收尾必须**按项目**做(一条 `agent_end` 要把它自己那个上下文里所有
-          // 进行中的轮都收掉,包括别的线上的 —— 否则那条轮永远收不了尾),
-          // 但**落进 `turns`** 只能落**当前正在看的那条线**的:用户正看着
-          // 「W1–W7 调研推进」时,「v2 的想法」那边刚跑完的一轮**不该**冒出来。
-          //
-          // ⚠️ 这**不是**丢数据 —— `inFlight` 里它照样在,切到那条线时
-          // `selectSession` 会从库里把完整历史拉回来。
-          const visible = finished.filter((t) => s.sessionId === null || t.sessionId === s.sessionId);
+          // 收尾按项目做(把它自己那个上下文里**所有线**上在飞的轮都收掉),落进流的是
+          // 其中**可能上甲方通道**的那些(超集判据 `turnMayReachClient`;判据仍在
+          // `channelOf` 一处)。纯内部的轮 —— 别的角色的回合、被内部待办叫醒的那几轮 ——
+          // 收口即出表:流是给甲方看的那一条,已落库那一层本来也只取这一类(服务端预筛)。
+          // 流里已经有同一条 id(增量取回抢在收口前面把它带回来了)⇒ 留已落库那一份。
+          const settledAt = Date.now();
+          const settled = finished
+            .filter((t) => turnMayReachClient(t) && !s.turns.some((x) => x.id === t.id))
+            .map((t) => ({ ...t, localAt: settledAt }));
           return {
-            turns: visible.length > 0 ? [...s.turns, ...visible] : s.turns,
+            turns: settled.length > 0 ? mergeStreamTurns(settled, s.turns) : s.turns,
             ...kept,
             // ⚠️ **「他正忙着」那条拒收在回合收口时过期** —— 它解释的是
             // 「为什么你那条没发出去」,而理由是「他当时在跑一个回合」。
@@ -1620,6 +1868,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
         // 而它看起来完全正常。
         invalidateHarnessCache();
         set((s) => ({ projectsRevision: s.projectsRevision + 1 }));
+        // 接待会话的消息被服务端**搬进了新项目**(id 不变,项目与会话变了)⇒ 手上那一份里
+        // 它们的坐标已经不对。增量取回只看「比最新那条更新的」,看不见这种改动 ⇒ 整页重取。
+        void get().loadBmStream(get().stream.filterProjectId, { full: true });
         if (onIntake) {
           // ⚠️ **带一句解释过去**。接待会话的消息已经被服务端迁进新项目、
           // 接待会话本身被删掉了 —— 那是一次**静默的上下文变更**,而用户刚

@@ -272,6 +272,45 @@ describe("③ 游标翻页", () => {
     expect(ids({ limit: 2, beforeId: "b2" })).toEqual(["a3", "b4"]);
   });
 
+  it("★ 增量游标(afterAt / afterId):只取严格晚于那个坐标的 —— 前端「手上最新那条之后」", () => {
+    seedFive();
+    // 手上是 [a0, b1];之后新落库的是 [b2, a3, b4]
+    const r = listClientFacingMessages(db, { afterAt: T + 2, afterId: "b1" });
+    expect(r.messages.map((m) => m.id), "仍然升序交出去").toEqual(["b2", "a3", "b4"]);
+    expect(r.more, "那个方向没有了").toBe(false);
+    // 手上已经是最新的 ⇒ 空(增量取回的常态:大多数时候什么都没有)
+    expect(listClientFacingMessages(db, { afterAt: T + 5, afterId: "b4" })).toEqual({ messages: [], more: false });
+  });
+
+  it("增量游标的窗口贴着游标,不是最新的那几条:more 说「那个方向还有」", () => {
+    insertSession(db, { id: "s1", projectId: "p1", createdAt: T, kind: "main" });
+    for (let i = 0; i < 6; i++) say("s1", `m${i}`, `第 ${i} 句`, T + i);
+    // 手上最新是 m0;之后新落库 5 条,一页只取 2 ⇒ 取**紧挨着游标**的两条,不是最新的两条
+    const r = listClientFacingMessages(db, { afterAt: T, afterId: "m0", limit: 2 });
+    expect(r.messages.map((m) => m.id)).toEqual(["m1", "m2"]);
+    expect(r.more, "更新的还有 ⇒ 前端接着从 m2 往后取").toBe(true);
+    const next = listClientFacingMessages(db, { afterAt: r.messages[1]!.createdAt, afterId: "m2", limit: 2 });
+    expect(next.messages.map((m) => m.id)).toEqual(["m3", "m4"]);
+    expect(next.more).toBe(true);
+  });
+
+  it("增量游标:同毫秒不漏不重;只给一半 / 与往回翻同时给 ⇒ 当第一页 / 往回翻优先", () => {
+    insertSession(db, { id: "s1", projectId: "p1", createdAt: T, kind: "main" });
+    for (const id of ["a", "b", "c", "d"]) say("s1", `m_${id}`, id, T);
+    expect(ids({ afterAt: T, afterId: "m_b" }), "同一毫秒里 id 更大的两条").toEqual(["m_c", "m_d"]);
+    expect(ids({ limit: 2, afterAt: T }), "只给 afterAt").toEqual(["m_c", "m_d"]);
+    expect(ids({ limit: 2, afterId: "m_b" }), "只给 afterId").toEqual(["m_c", "m_d"]);
+    expect(
+      ids({ limit: 2, beforeAt: T, beforeId: "m_c", afterAt: T, afterId: "m_a" }),
+      "两个方向同时给 ⇒ 往回翻优先(取比 m_c 早的)",
+    ).toEqual(["m_a", "m_b"]);
+  });
+
+  it("增量游标同样只看那个项目(范围与游标都跟着 `project=`)", () => {
+    seedFive();
+    expect(ids({ projectId: "p1", afterAt: T + 1, afterId: "a0" })).toEqual(["a3"]);
+  });
+
   it("只看一个项目:`project=` 过滤之后窗口与游标都只在这一个项目里", () => {
     seedFive();
     expect(ids({ projectId: "p1" })).toEqual(["a0", "a3"]);
@@ -391,6 +430,23 @@ describe("⑤ HTTP 面 · GET /api/bm/*", () => {
     }
     // 游标写坏(非数字 / 只给一半)⇒ 当第一页,不 500
     for (const q of ["beforeAt=abc&beforeId=b4", "beforeAt=1700000000104", "beforeId=b4"]) {
+      const res = await a.request(`/api/bm/messages?limit=2&${q}`);
+      expect(res.status, q).toBe(200);
+      expect(((await res.json()) as { messages: Array<{ id: string }> }).messages.map((m) => m.id), q)
+        .toEqual(firstTwo);
+    }
+  });
+
+  it("/api/bm/messages?afterAt=…&afterId=… :只取比它更新的(增量取回);写坏 ⇒ 当第一页", async () => {
+    seedTwo();
+    const a = app();
+    const newer = await a.request("/api/bm/messages?afterAt=1700000000001&afterId=a0&limit=2");
+    expect(newer.status).toBe(200);
+    const body = (await newer.json()) as { messages: Array<{ id: string }>; more: boolean };
+    expect(body.messages.map((m) => m.id)).toEqual(["b0", "b1"]);
+    expect(body.more).toBe(true);
+
+    for (const q of ["afterAt=abc&afterId=a0", "afterAt=1700000000001", "afterId=a0", "afterAt=&afterId="]) {
       const res = await a.request(`/api/bm/messages?limit=2&${q}`);
       expect(res.status, q).toBe(200);
       expect(((await res.json()) as { messages: Array<{ id: string }> }).messages.map((m) => m.id), q)

@@ -242,49 +242,39 @@ describe("A2 · agentId 存进轮里(A3 用它过滤与标注,A2 不做过滤)",
 
 // ── REST 回填那条路径(§2.10.1:「`messageToTurn` 拿到又丢掉」)──────────
 //
-// `agentId` 有两个来源:WS 建轮(上面)+ 刷新时的 REST 回填(`selectProject` /
-// `loadIntakeMessages`)。只补前者的话,**刷新一次作者就没了** —— 而 A3 要靠它标注。
+// `agentId` 有两个来源:WS 建轮(上面)+ 取回业务经理那条流时的 REST 回填
+// (`loadBmStream`;2026-12-05 起对话不再按项目切)。只补前者的话,**刷新一次作者就没了**
+// —— 而 A3 要靠它标注。
 describe("A2 · REST 回填也把 agentId 带进轮里", () => {
   afterAll(() => {
     vi.unstubAllGlobals();
   });
 
-  it("selectProject 拉回的消息按 SessionMessageView.agentId 落轮(null = 甲方)", async () => {
-    // ⚠️ `/projects/:id/sessions` **必须也在夹具里**(migration 024):`selectProject`
-    // 现在先列会话、挑一条线,再拉那条线的消息。少了这一条,`listProjectSessions`
-    // 拿 404 ⇒ `sessions` 空 ⇒ 没有线可选 ⇒ **一条消息都不回填** ——
-    // 而那个表现像「REST 回填坏了」,其实是夹具缺了一条路由。
+  it("loadBmStream 拉回的消息按 SessionMessageView.agentId 落轮(null = 甲方)", async () => {
+    useChatStore.getState().reset();
     const routes: Record<string, unknown> = {
-      "/projects/p-rest/sessions": {
-        projectId: "p-rest",
-        sessions: [
-          {
-            id: "s_main", kind: "main", title: null, channel: "internal",
-            deliverableArtifactId: null, createdAt: 0, lastMessageAt: 2,
-          },
-        ],
-      },
-      "/projects/p-rest/messages?sessionId=s_main": {
-        projectId: "p-rest",
+      // 流读面(`GET /api/bm/messages`):行 = `SessionMessageView` + 项目名 / 线名 / 线种类
+      "/bm/messages": {
         messages: [
           // ⚠️ `origin` 是 `SessionMessageView` 的**必填**字段(W3-①,migration 019):
           // REST 回填现在照抄库里的封套。漏了它 `channelOf` 会抛一个看不出是哪条
           // 字段漏了的 TypeError(`tests/` 不受 tsc 约束)—— 由
           // `fixture-envelope-fields.test.ts` 的规则 3 扫着。
-          { id: "m1", sessionId: "s_main", projectId: "p-rest", agentId: "ag_wk", agentName: "wk", kind: "assistant", content: "我来做", createdAt: 1, origin: { source: "turn", trigger: { kind: "todo" } } },
-          { id: "m2", sessionId: "s_main", projectId: "p-rest", agentId: null, agentName: null, kind: "user", content: "好", createdAt: 2, origin: { source: "turn", trigger: { kind: "user" } } },
+          { id: "m1", sessionId: "s_main", projectId: "p-rest", agentId: "ag_wk", agentName: "wk", kind: "assistant", content: "我来做", createdAt: 1, origin: { source: "turn", trigger: { kind: "todo" } }, projectName: "已有项目", sessionLabel: "主对话", sessionKind: "main" },
+          { id: "m2", sessionId: "s_main", projectId: "p-rest", agentId: null, agentName: null, kind: "user", content: "好", createdAt: 2, origin: { source: "turn", trigger: { kind: "user" } }, projectName: "已有项目", sessionLabel: "主对话", sessionKind: "main" },
         ],
+        more: false,
       },
     };
     vi.stubGlobal("fetch", async (url: string) => {
-      const path = String(url).replace("/api", "");
+      const path = String(url).replace("/api", "").split("?")[0];
       if (!(path in routes)) {
         return { ok: false, status: 404, statusText: "Not Found", text: async () => "{}" };
       }
       return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(routes[path]) };
     });
 
-    await useChatStore.getState().selectProject("p-rest");
+    await useChatStore.getState().loadBmStream("p-rest");
 
     expect(useChatStore.getState().turns.map((t) => [t.id, t.agentId])).toEqual([
       ["m1", "ag_wk"],

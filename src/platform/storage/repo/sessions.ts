@@ -343,6 +343,13 @@ export interface BmStreamQuery {
   readonly beforeAt: number | null;
   readonly beforeId: string | null;
   /**
+   * 游标的另一个方向(2026-12-05):只取严格晚于 `(afterAt, afterId)` 的行 ——
+   * 手上已经有一份、只想取「这之后新落库的」(增量取回)。`before*` 与 `after*`
+   * 同时给时 `before*` 优先;两半同样必须成对。
+   */
+  readonly afterAt: number | null;
+  readonly afterId: string | null;
+  /**
    * 面向甲方的待办类别 —— **由调用方从 `CLIENT_FACING_TODO_KINDS` 交进来**。
    * 那个闭集的唯一真相在 shared,这里不抄一份(两份定义迟早漂)。
    */
@@ -359,9 +366,22 @@ export interface BmStreamRow {
   readonly deliverableArtifactId: string | null;
 }
 
+/** 业务经理那条流的一页:**升序**的 `limit` 行以内,加「游标那个方向还有没有更多」。 */
+export interface BmStreamPage {
+  readonly rows: BmStreamRow[];
+  readonly more: boolean;
+}
+
 /**
- * 业务经理那条流的消息候选(2026-12-05)—— **只取可能上甲方通道的行**,
- * 全局按 `(created_at, id)` 倒序取一个窗口,可带游标。交出的是**新的在前**。
+ * 业务经理那条流的一页(2026-12-05)—— **只取可能上甲方通道的行**,
+ * 全局按 `(created_at, id)` 取一个窗口,可带游标(往回翻 / 往前增量取)。
+ * 交出的**永远是升序的一页** + 「那个方向还有没有更多」。
+ *
+ * ── 窗口落在哪 ──────────────────────────────────────────────────
+ *
+ * 不带游标 = 最新的 `limit` 条;带游标 = **贴着游标**的那一端的 `limit` 条
+ * (往回翻取紧挨着的更早的,往前取紧挨着的更晚的)—— 而不是离游标最远的那一头。
+ * 「切哪一段」与「还有没有更多」只在这里判一次(`limit + 1` 探底),视图层只做映射。
  *
  * ── 为什么先筛再取窗口(顺序不能反)───────────────────────────────
  *
@@ -383,8 +403,8 @@ export interface BmStreamRow {
  * ⚠️ **没有索引可用**:过滤条件不可下推,每次调用扫一遍 `session_messages` 再排序
  * 取前 N。今天这张表是几千行的量级(毫秒级);到十万行量级再补 `(created_at, id)` 索引。
  */
-export function listBmStreamRows(db: Database.Database, q: BmStreamQuery): BmStreamRow[] {
-  if (q.limit === 0) return [];
+export function listBmStreamRows(db: Database.Database, q: BmStreamQuery): BmStreamPage {
+  if (q.limit === 0) return { rows: [], more: false };
   const kinds = q.clientFacingTodoKinds;
   const surface = [
     "m.kind IN ('user', 'system')",
@@ -408,19 +428,27 @@ export function listBmStreamRows(db: Database.Database, q: BmStreamQuery): BmStr
     params.push(q.projectId);
   }
   // 游标两半必须成对:只给一半不是一个有效的坐标 ⇒ 当作第一页(不猜另一半)。
-  // ⚠️ 这条只在这里判(视图层原样交过来)。
-  if (q.beforeAt !== null && q.beforeId !== null) {
+  // ⚠️ 这条只在这里判(视图层原样交过来)。两个方向同时给时往回翻优先。
+  const backward = q.beforeAt !== null && q.beforeId !== null;
+  const forward = !backward && q.afterAt !== null && q.afterId !== null;
+  if (backward) {
     where.push("(m.created_at < ? OR (m.created_at = ? AND m.id < ?))");
     params.push(q.beforeAt, q.beforeAt, q.beforeId);
   }
-  const rows = db
+  if (forward) {
+    where.push("(m.created_at > ? OR (m.created_at = ? AND m.id > ?))");
+    params.push(q.afterAt, q.afterAt, q.afterId);
+  }
+  // 两个方向都是「贴着游标的那一端先取」:窗口落在游标旁边,而不是离它最远的那一头。
+  const order = forward ? "ASC" : "DESC";
+  const fetched = db
     .prepare(
       `SELECT m.*, s.project_id AS s_project_id, s.kind AS s_kind, s.title AS s_title,
               s.deliverable_artifact_id AS s_deliverable
        FROM session_messages m
        JOIN project_sessions s ON s.id = m.session_id
        WHERE ${where.join(" AND ")}
-       ORDER BY m.created_at DESC, m.id DESC
+       ORDER BY m.created_at ${order}, m.id ${order}
        LIMIT ?`,
     )
     .all(...params, q.limit + 1) as Array<
@@ -431,7 +459,12 @@ export function listBmStreamRows(db: Database.Database, q: BmStreamQuery): BmStr
         s_deliverable: string | null;
       }
     >;
-  return rows.map((r) => {
+  const more = fetched.length > q.limit;
+  // 对外统一成升序的一页:往前取时 SQL 本来就是升序;往回翻 / 第一页取的是倒序,翻回来。
+  const page = forward ? fetched.slice(0, q.limit) : fetched.slice(0, q.limit).reverse();
+  return {
+    more,
+    rows: page.map((r) => {
     const kind = r.s_kind;
     if (!isSessionKind(kind)) {
       throw new Error(
@@ -439,14 +472,15 @@ export function listBmStreamRows(db: Database.Database, q: BmStreamQuery): BmStr
           `闭集是 ${SESSION_KINDS.join(" | ")},schema 的 CHECK 本该拦住它`,
       );
     }
-    return {
-      message: toSessionMessageRow(r),
-      projectId: r.s_project_id,
-      sessionKind: kind,
-      sessionTitle: r.s_title,
-      deliverableArtifactId: r.s_deliverable,
-    };
-  });
+      return {
+        message: toSessionMessageRow(r),
+        projectId: r.s_project_id,
+        sessionKind: kind,
+        sessionTitle: r.s_title,
+        deliverableArtifactId: r.s_deliverable,
+      };
+    }),
+  };
 }
 
 /**

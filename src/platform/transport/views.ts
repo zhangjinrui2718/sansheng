@@ -669,6 +669,13 @@ export interface BmMessagesQuery {
   /** 游标:只取严格早于 `(beforeAt, beforeId)` 的;不给 = 第一页 */
   beforeAt?: number | null;
   beforeId?: string | null;
+  /**
+   * 游标的另一个方向(2026-12-05):只取严格晚于 `(afterAt, afterId)` 的 ——
+   * 前端增量取回「手上最新那条之后新落库的行」。与 `before*` 同时给时 `before*` 优先;
+   * 两半同样必须成对(只给一半 = 第一页,判在 `listBmStreamRows` 里)。
+   */
+  afterAt?: number | null;
+  afterId?: string | null;
 }
 
 /**
@@ -689,7 +696,7 @@ function bmSessionLabel(
 
 /**
  * **业务经理的跨项目对话流**(2026-12-04 · 批 1.1;2026-12-05 改成全局窗口):
- * 一页按 `(createdAt, id)` 升序的消息,加「还有没有更早的」。
+ * 一页按 `(createdAt, id)` 升序的消息,加「游标那个方向还有没有更多」。
  *
  * ── 三条语义 ────────────────────────────────────────────────────
  *
@@ -697,6 +704,9 @@ function bmSessionLabel(
  *    这是一条合并的时间线,「最新 N 条」说的就是这条线上的最新 N 条。
  *    更早的消息用游标翻(`beforeAt` / `beforeId` = 手上最旧那条的坐标),
  *    翻到头 `more` 为假。
+ *    ⚠️ 给了 `afterAt` / `afterId` 时这一页是**从那个坐标起、贴着它的** `limit` 条
+ *    (不是最新的 `limit` 条),`more` 说的是「那个方向还有没有更多」——
+ *    两个方向合起来是同一条规矩:窗口落在游标旁边。
  * 2. **窗口切在「可能上甲方通道」的行上**(预筛的判据与理由写在
  *    `repo/sessions.ts` 的 `listBmStreamRows`)。这里**不筛通道**:留下的是超集,
  *    真正的判据仍只在前端 `channelOf` 一处。
@@ -711,20 +721,21 @@ function bmSessionLabel(
 export function listClientFacingMessages(db: Database.Database, q: BmMessagesQuery = {}): BmMessagesResponse {
   const limit = normalizeMessageLimit(q.limit ?? BM_STREAM_PAGE);
   if (limit === 0) return { messages: [], more: false };
-  const rows = listBmStreamRows(db, {
+  // 切页与「还有没有更多」都在 `listBmStreamRows` 里判(它拿 `limit + 1` 探底);这里只做映射。
+  const { rows, more } = listBmStreamRows(db, {
     projectId: q.projectId ?? null,
     limit,
     // ⚠️ 游标「两半必须成对、只给一半 = 第一页」只判一处:在 `listBmStreamRows` 里
     // (它要拿两半拼 SQL)。这里原样交过去,不再判第二遍。
     beforeAt: q.beforeAt ?? null,
     beforeId: q.beforeId ?? null,
+    afterAt: q.afterAt ?? null,
+    afterId: q.afterId ?? null,
     clientFacingTodoKinds: [...CLIENT_FACING_TODO_KINDS],
   });
-  const more = rows.length > limit;
-  const page = rows.slice(0, limit).reverse();
   const name = agentNameCache(db);
   const projectNames = new Map(listProjects(db).map((p) => [p.id, p.name]));
-  const messages: BmMessageView[] = page.map((r) => ({
+  const messages: BmMessageView[] = rows.map((r) => ({
     ...toMessageView(r.message, name, r.projectId),
     projectName: r.projectId === null ? null : (projectNames.get(r.projectId) ?? null),
     sessionLabel: bmSessionLabel(db, r),

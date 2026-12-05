@@ -892,6 +892,35 @@ export function channelOf(turn: Turn, ctx: ChannelContext): TurnChannel {
 }
 
 /**
+ * 这一轮**有没有可能**进甲方通道 —— `channelOf` 的**超集**判据(2026-12-05)。
+ *
+ * `channelOf` 答「进不进」;这里只答「有没有可能」,而且**故意不看说话人是谁**:那一跳
+ * 要查全局角色目录,而调用它的地方(`stores/chat.ts` 在回合收口时决定哪些轮落进
+ * 业务经理那条流)手上只有轮本身。它只会**多留**,不会少留 —— 多留下的轮渲染时照样
+ * 过 `channelOf`(判据只有一处),被滤掉的照常计入「内部回合 N」。
+ *
+ * 与服务端那个预筛(`repo/sessions.ts` 的 `listBmStreamRows`)是同一个方向的两端:
+ * 已落库那一层在服务端先筛,在飞 / 刚收口的这一层在前端这里先筛。
+ * ⚠️ 两处都必须是 `channelOf` 的超集 —— `tests/web/bm-stream-surface.test.ts` 钉服务端那一份,
+ * `tests/web/bm-stream.test.ts` 钉这一份(全组合矩阵)。
+ */
+export function turnMayReachClient(turn: Turn): boolean {
+  if (turn.role === "system") return true;
+  if (turn.agentId === null) return true;
+  const origin = turn.origin;
+  if (origin.source === "broadcast") return true;
+  if (origin.source === "turn") {
+    if (origin.trigger.kind === "user") return true;
+    if (origin.trigger.kind !== "todo") return false;
+    // 行首 `[未播报]` = 这一回合自己声明了没对甲方说(与 `channelOf` 第 4 步同一条)
+    if (turnIsWorkLog(turn)) return false;
+    return todoKindReachesClient(origin.trigger.todoKind);
+  }
+  // 封套没到:回退判据在接待会话里可能判甲方通道 ⇒ 拿不准就留
+  return true;
+}
+
+/**
  * 工作记录标记的行首判据 —— **行首**,不是包含(设计 1 §2.10.2c 的 ④)。
  *
  * ⚠️ **`web/src/features/chat/MessageList.tsx` 的 `splitWorkLog` 与本函数共用它**

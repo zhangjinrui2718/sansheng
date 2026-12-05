@@ -42,6 +42,8 @@ import type {
   ArtifactStatus,
   ArtifactView,
   AskView,
+  BmMessagesResponse,
+  BmProjectActions,
   BlockerView,
   ChangeView,
   ClientQuestionList,
@@ -58,7 +60,6 @@ import type {
   OwnToolView,
   ProjectRole,
   HealthResponse,
-  IntakeMessagesResponse,
   MemberConversationsResponse,
   MemberView,
   KnowledgeChunkView,
@@ -66,8 +67,6 @@ import type {
   MemoryFragmentView,
   MessagesResponse,
   ProjectDetail,
-  ProjectSessionsResponse,
-  SessionsIndexResponse,
   IntakeLiveView,
   ProjectLiveView,
   ProjectStatus,
@@ -240,51 +239,12 @@ export function getProject(id: string): Promise<{ project: ProjectDetail }> {
 }
 
 /**
- * 项目的一条对话。
+ * 一个项目**全部会话**的消息,按时间归并(项目页「组织运行态」卡读平台通知的全文)。
  *
- * ⚠️ `sessionId` **可省**:省略 = 后端把该项目下**所有**会话归并返回。
- * 那是 1:1 时代的正确行为,而**对话页必须传** —— 一个项目下面有多条线,
- * 归并会把「模型在 A 线说的话」混进「B 线的面板」。
+ * ⚠️ **对话页不读这条**:业务经理那条流是跨项目的,走 `getBmMessages`。
  */
-export function getProjectMessages(id: string, sessionId?: string): Promise<MessagesResponse> {
-  const q = sessionId !== undefined ? `?sessionId=${encodeURIComponent(sessionId)}` : "";
-  return request<MessagesResponse>(`/projects/${encodeURIComponent(id)}/messages${q}`);
-}
-
-/** 这个项目下面有哪几条对话线(migration 024)。 */
-export function listProjectSessions(id: string): Promise<ProjectSessionsResponse> {
-  return request<ProjectSessionsResponse>(`/projects/${encodeURIComponent(id)}/sessions`);
-}
-
-/**
- * **所有项目**的对话线,一次取齐 —— 左栏二级目录的唯一数据源。
- *
- * ⚠️ 不逐个项目调 `listProjectSessions`:左栏在所有路由下都挂着,那是 N+1。
- * ⚠️ 不含接待会话(`projectId` 恒非空),接待在左栏里是独立入口。
- */
-export function listAllSessions(): Promise<SessionsIndexResponse> {
-  return request<SessionsIndexResponse>(`/sessions`);
-}
-
-/**
- * 另开一条对话线。
- *
- * ⚠️ `title` **可省** —— 不给就是 `null`,界面显示「对话」。平台**不猜**这条线
- * 该叫什么(那要看甲方在谈什么,§2.11.3:不做语义猜测),编一个「对话 2」出来
- * 会让人以为甲方真的这么命名过。
- */
-export function createProjectSession(
-  id: string,
-  title?: string,
-): Promise<{ sessionId: string; projectId: string; kind: "thread"; title: string | null }> {
-  const trimmed = title !== undefined && title.trim() !== "" ? title.trim() : null;
-  // ⚠️ 走 **body**,不是 query:`request` 只在 `init.body` 存在时才自己加
-  // Content-Type(见它上面那几行),而 query 上的 title 后端也要认 ——
-  // 两边都收是为了「写错一种也不会静默失效」。
-  return request(`/projects/${encodeURIComponent(id)}/sessions`, {
-    method: "POST",
-    body: JSON.stringify(trimmed === null ? {} : { title: trimmed }),
-  });
+export function getProjectMessages(id: string): Promise<MessagesResponse> {
+  return request<MessagesResponse>(`/projects/${encodeURIComponent(id)}/messages`);
 }
 
 /**
@@ -344,17 +304,6 @@ export function listAgentTurnEvents(
   return request<AgentTurnEventsResponse>(
     `/projects/${encodeURIComponent(id)}/agents/${encodeURIComponent(agentId)}/turn-events${q === "" ? "" : `?${q}`}`,
   );
-}
-
-/**
- * **接待会话**(第一个项目之前)的一条连续对话。
- *
- * 与 `getProjectMessages` 是**同一个后端读函数**,只是没有 projectId 可传。
- * 它存在的理由:那条对话也是真的 —— 它落库、它有历史,刷新之后必须还在。
- * 没有接待会话时后端返回空列表(不是 404),所以首屏不会显示成一次错误。
- */
-export function getIntakeMessages(): Promise<IntakeMessagesResponse> {
-  return request<IntakeMessagesResponse>("/intake/messages");
 }
 
 /**
@@ -567,6 +516,56 @@ export function submitDeliveryVerdict(
 /** 全局 agent 目录(2026-12-04 · 批 1.0):判「谁面向甲方」读它,不再读项目成员表。 */
 export function listAgents(): Promise<AgentDirectoryResponse> {
   return request<AgentDirectoryResponse>("/agents");
+}
+
+/**
+ * 业务经理那条流一页取多少条(与服务端 `BM_STREAM_PAGE` 同一个数 ——
+ * 两边各写一份是因为前端拿不到服务端模块;改一处就去看另一处)。
+ */
+export const BM_STREAM_PAGE = 200;
+
+/** 一对游标坐标:服务端按 `(createdAt, id)` 全序比较,两半缺一不可。 */
+export interface MessageCursor {
+  readonly at: number;
+  readonly id: string;
+}
+
+/**
+ * 业务经理那条流的**一页**(跨项目;接待 + 全部项目的主对话 / 另开的线 / 交付线)。
+ *
+ * `projectId` 给了就只看那个项目。两个方向的游标:`before` = 手上**最旧**那条的坐标
+ * (往回翻),`after` = 手上**最新**那条的坐标(增量取回新落库的)。两半必须成对,
+ * 只给一半服务端当第一页,所以这里不成对干脆不带。
+ */
+export function getBmMessages(q: {
+  projectId?: string | null;
+  limit?: number;
+  before?: MessageCursor | null;
+  after?: MessageCursor | null;
+} = {}): Promise<BmMessagesResponse> {
+  const p = new URLSearchParams();
+  if (q.projectId != null) p.set("project", q.projectId);
+  if (q.limit !== undefined) p.set("limit", String(q.limit));
+  if (q.before != null) {
+    p.set("beforeAt", String(q.before.at));
+    p.set("beforeId", q.before.id);
+  }
+  if (q.after != null) {
+    p.set("afterAt", String(q.after.at));
+    p.set("afterId", q.after.id);
+  }
+  const qs = p.toString();
+  return request<BmMessagesResponse>(`/bm/messages${qs === "" ? "" : `?${qs}`}`);
+}
+
+/**
+ * 每个项目的表态事实(行动区 / 塌缩事实的数据源;判据仍在前端 `entities/streamCards.ts`)。
+ * 服务端按项目分好,这里原样交出 —— 空数组是合法答案(一个项目都没有)。
+ */
+export function getBmActions(): Promise<BmProjectActions[]> {
+  return request<{ projects: BmProjectActions[] }>("/bm/actions").then((r) =>
+    Array.isArray(r.projects) ? r.projects : [],
+  );
 }
 
 /** 本项目成员(四个固定职能)。`ProjectDetail` 里也带 members,这一条给成员页单独用。 */export function listMembers(projectId: string): Promise<{ members: MemberView[] }> {

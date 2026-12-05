@@ -461,6 +461,8 @@ export function createPlatformApp(deps: HttpDeps): Hono {
    *   `?project=<id>`                  只看这个项目(缺省 = 全部,含接待会话)
    *   `?limit=<n>`                     这一页多少条(全局窗口;缺省 200)
    *   `?beforeAt=<ms>&beforeId=<id>`   游标:只取比它更早的(手上最旧那条的坐标)
+   *   `?afterAt=<ms>&afterId=<id>`     游标的另一个方向:只取比它更新的
+   *                                    (手上最新那条的坐标 —— 前端增量取回新落库的行)
    *
    * ⚠️ **解析不了的值一律退回缺省,不退回「0 条」**:参数写错被显示成「一条消息都
    * 没有」,而两者在屏幕上长得一样。游标只给一半同理(不是一个有效坐标)⇒ 当第一页。
@@ -472,13 +474,17 @@ export function createPlatformApp(deps: HttpDeps): Hono {
       const n = Number(raw);
       return Number.isFinite(n) ? n : fallback;
     };
+    const cursorHalf = (raw: string | undefined): string | null =>
+      raw !== undefined && raw !== "" ? raw : null;
     const beforeAt = intParam(c.req.query("beforeAt"), Number.NaN);
-    const beforeId = c.req.query("beforeId");
+    const afterAt = intParam(c.req.query("afterAt"), Number.NaN);
     return c.json(listClientFacingMessages(db, {
       projectId: c.req.query("project") ?? null,
       limit: intParam(c.req.query("limit"), BM_STREAM_PAGE),
       beforeAt: Number.isFinite(beforeAt) ? beforeAt : null,
-      beforeId: beforeId !== undefined && beforeId !== "" ? beforeId : null,
+      beforeId: cursorHalf(c.req.query("beforeId")),
+      afterAt: Number.isFinite(afterAt) ? afterAt : null,
+      afterId: cursorHalf(c.req.query("afterId")),
     }));
   });
 

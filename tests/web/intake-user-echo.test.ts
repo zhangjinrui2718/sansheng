@@ -131,11 +131,22 @@ describe("2026-10-07 · 接待会话里甲方自己的消息必须上屏", () =>
     expect(userTurns()[0]!.blocks[0]).toEqual({ kind: "text", text: "做点事" });
   });
 
-  it("⚠️ 负样本:上下文不匹配的回显不污染当前屏", () => {
+  it("⚠️ 回显说它落在**别的**上下文 ⇒ 那一轮标的是它自己的上下文,不冒充当前说话对象说的", () => {
     useChatStore.setState({ projectId: null, intakeActive: true, sessionId: null });
     s().sendMessage("接待里发的");
-    // 回显说它属于**别的**项目 —— 那一轮不属于眼前这一屏
+    // 2026-12-05 起这条流是**跨项目**的:发送与回显之间说话对象换了(或服务端把这句话
+    // 落在了别处)⇒ 那一轮照样进流,但 `projectId` / `sessionId` 用**回显带来的**那两个
+    // —— 它说的是「这句话落在哪」,页面按过滤筛它。旧版在这里守的是「turns 只装当前
+    // 上下文」,那条前提已经不成立了。
     s().applyEvent(userEcho("mx", "s_other", "p_other"));
+    const built = userTurns();
+    expect(built).toHaveLength(1);
+    expect(built[0]).toMatchObject({ projectId: "p_other", sessionId: "s_other" });
+  });
+
+  it("⚠️ 负样本:不是本页签发的那句话(没有发送记录)⇒ 回显不建轮 —— 由增量取回带进来", () => {
+    useChatStore.setState({ projectId: null, intakeActive: true, sessionId: null, lastUserSend: null });
+    s().applyEvent(userEcho("mx", "s_intake", null));
     expect(userTurns()).toHaveLength(0);
   });
 

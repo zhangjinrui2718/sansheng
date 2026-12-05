@@ -81,13 +81,20 @@ describe("bug② · 交错的两个项目:同一条 WS 上的 agent_end 不许�
     // ── B:排空器在后台跑出来的一个回合 ──
     s().applyEvent({ type: "message_start", projectId: PB, messageId: "b1", role: "assistant", agentId: PM , source: "turn", trigger: { kind: "todo", todoKind: "decompose_project" }});
     s().applyEvent({ type: "delta", projectId: PB, messageId: "b1", text: "B 的产出" });
+    // B 里还有一轮是**对甲方说的**(交代下游结果)—— 与 b1 同一个上下文、同一个 agent_end
+    s().applyEvent({ type: "message_start", projectId: PB, messageId: "b2", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "todo", todoKind: "report_downstream" }});
+    s().applyEvent({ type: "delta", projectId: PB, messageId: "b2", text: "B 向甲方交代" });
     s().applyEvent({ type: "agent_end", projectId: PB, ts: 1 });
 
     // ① A 的轮**还在表里**(修复前:被 B 的 agent_end 一起 flush 掉 ⇒ undefined)
     expect(s().inFlight["a1"]).toBeDefined();
-    // ② B 自己那一轮照常收口(修复不许把 agent_end 变成空操作)
+    // ② B 自己那两轮照常收口(修复不许把 agent_end 变成空操作)。
+    //    ⚠️ 2026-12-05 起流里只落**可能上甲方通道**的轮(`turnMayReachClient`):
+    //    b1 是项目经理的内部待办回合 ⇒ 出表、不进流;b2 是面向甲方的那一轮 ⇒ 进流。
     expect(s().inFlight["b1"]).toBeUndefined();
-    expect(s().turns.map((t) => t.id)).toContain("b1");
+    expect(s().inFlight["b2"]).toBeUndefined();
+    expect(s().turns.map((t) => t.id)).not.toContain("b1");
+    expect(s().turns.map((t) => t.id)).toContain("b2");
 
     // ③ A 的迟到 delta 仍进它自己那一轮(修复前:表里没有 a1 ⇒ 整段丢字)
     s().applyEvent({ type: "delta", projectId: PA, messageId: "a1", text: "后半" });
