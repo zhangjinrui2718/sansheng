@@ -1,5 +1,5 @@
 /**
- * 对话消息流(项目的一条连续对话)
+ * 对话消息流(业务经理那条跨项目的流 —— 接待 + 全部项目;2026-12-05 起)
  *
  * 旧版这里还有两种块:`plan`(计划卡)与 `delivery`(交付物卡)。计划概念在新
  * 架构里已删除(换成 works / 工件),`DeliveryBlock` 只服务旧的 `plan_done`,
@@ -61,7 +61,7 @@
  *    `@/shared/lib/scroll`,这里只做 DOM 侧的接线:
  *      · 贴底 → 新内容跟随(节流 80ms,避免流式高频更新把主线程压住)
  *      · 用户上滚 → 关闭跟随 + 显示「回到底部」;自己滚回底部 → 恢复跟随
- *      · 滚到顶加载历史 → **未做**(后端无分页/游标,见 shared/lib/scroll.ts 文件头)
+ *      · 滚到顶加载历史 → 改成「加载更早的消息」按钮(2026-12-05 起读面有了游标,见文末)
  *
  * ── v5(2026-11-20):表态卡进流 ────────────────────────────────
  *
@@ -69,8 +69,30 @@
  * 归并进历史流(`entities/streamCards.ts` 的 `mergeStream`,判据在那里)。本组件
  * 只做两件事:接 `facts` prop 并归并;渲染 `StreamFactView`。**判据不在这里**
  * —— 哪些卡存在、锚在哪、什么时候塌缩,全部在判据层。
+ *
+ * ── 2026-12-05(批 1.2):一条跨项目的流 ──────────────────────────
+ *
+ * 业务经理独立于项目:这条流 = 接待 + 全部项目的甲方通道消息,按服务端时间排成一条;
+ * 左栏点一个项目 = 只看那个项目(`#/chat?project=X`,`filter` prop)。四件事:
+ *   · **两层都按范围筛**:已落库那一层服务端已筛,本地那一层(乐观上屏 / 刚收口 /
+ *     在飞的轮)在这里筛(`turnsInScope`);
+ *   · **每一轮按它自己的坐标取上下文**(接待那一段与项目里那一段的回退判据不同);
+ *   · **组变了插一行小标题**(`streamGroupLabel`):相邻两句可能不是同一个项目;
+ *   · **往回翻**(「加载更早的消息」;判据与游标在 store 的 `stream`)—— 上面文件头
+ *     写的「滚到顶加载历史 → 未做」自这一批起作废:读面有了游标
+ *     (`GET /api/bm/messages?beforeAt=…`)。翻出来的一页插在视口上方,滚动位置顺移。
  */
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { inFlightTurns, useChatStore, type Block, type Turn } from "@/stores/chat";
 import {
   channelContextOf,
@@ -78,9 +100,9 @@ import {
   partitionTurns,
   useHarnessRoles,
   useAgentsDirectory,
-  useProjectMembers,
   type ConversationPartition,
 } from "@/lib/data";
+import { streamGroupLabel, turnsInScope } from "@/entities/bmStream";
 import {
   mergeStream,
   streamFactKey,
@@ -392,46 +414,73 @@ export function splitWorkLog(text: string): TextSegment[] {
 
 export function MessageList({
   facts = [],
+  filter = null,
 }: {
-  /** 塌缩事实行(判据在 `entities/streamCards.ts` 的 streamFactsOf;
-   *  未完结表态在行动区 ActionRail —— V2 起 `MessageList` 不再渲染可操作卡)。 */
+  /** 塌缩事实行(判据在 `entities/streamCards.ts` 的 streamFactsOf,跨项目的接线与
+   *  「只留已加载的那段」在 `entities/bmStream.ts`;未完结表态在行动区 ActionRail)。 */
   facts?: readonly StreamFact[];
+  /**
+   * 这条流按哪个项目看(`null` = 全部项目,含接待)—— **页面的范围**,对话页从地址里
+   * 读出来交到这里。已落库那一层服务端已按它筛过;本地那一层(乐观上屏 / 刚收口 /
+   * 在飞的轮)不分项目,由这里筛。
+   */
+  filter?: string | null;
 }) {
-  const turns = useChatStore((s) => s.turns);
   // ⚠️ 选择器只取**引用稳定**的字段:`inFlightTurns(s)` 每次调用都返回新数组,
   // 直接当 selector 会让 useSyncExternalStore 每次渲染都读到「新快照」。
+  const held = useChatStore((s) => s.turns);
   const inFlight = useChatStore((s) => s.inFlight);
   const inFlightOrder = useChatStore((s) => s.inFlightOrder);
   const error = useChatStore((s) => s.error);
   const status = useChatStore((s) => s.status);
-  // 切换上下文(项目 / 接待会话)= 换了一整条对话:跟随状态归零并直接跳到底。
-  const projectId = useChatStore((s) => s.projectId);
-  const intakeActive = useChatStore((s) => s.intakeActive);
+  const stream = useChatStore((s) => s.stream);
+  const sessionMeta = useChatStore((s) => s.sessionMeta);
+  const projects = useChatStore((s) => s.projects);
+  const loadBmStream = useChatStore((s) => s.loadBmStream);
+  const loadOlder = useChatStore((s) => s.loadOlderBmStream);
 
-  /** 进行中的轮,按开始顺序 —— A2 交给渲染层的那一个接口。 */
-  const streaming = useMemo(
+  /** 进行中的轮(全部上下文的),按开始顺序 —— A2 交给渲染层的那一个接口。 */
+  const inFlightAll = useMemo(
     () => inFlightTurns({ inFlight, inFlightOrder }),
     [inFlight, inFlightOrder],
   );
+  const turns = useMemo(() => turnsInScope(held, filter), [held, filter]);
+  const streaming = useMemo(() => turnsInScope(inFlightAll, filter), [inFlightAll, filter]);
 
-  // 「谁面向甲方」的两跳输入:成员表(agentId → role)+ 角色能力面(role → clientFacing)。
+  // 「谁面向甲方」的两跳输入:全局 agent 目录 + 角色能力面。**两种上下文各一份** ——
+  // 这条流里接待那一段(`projectId === null`)与项目里那一段的回退判据不同
+  // (接待里查不到角色时判甲方通道,项目里 fail-closed),每一轮按它自己的坐标取。
   const agents = useAgentsDirectory();
   const harness = useHarnessRoles();
-  const ctx = useMemo(
+  const projectCtx = useMemo(
     () =>
       channelContextOf({
         agents: agents.data,
         roles: harness.roles,
         ready: harness.ready,
-        intake: intakeActive,
+        intake: false,
       }),
-    [agents.data, harness.roles, harness.ready, intakeActive],
+    [agents.data, harness.roles, harness.ready],
+  );
+  const intakeCtx = useMemo(
+    () =>
+      channelContextOf({
+        agents: agents.data,
+        roles: harness.roles,
+        ready: harness.ready,
+        intake: true,
+      }),
+    [agents.data, harness.roles, harness.ready],
+  );
+  const ctxFor = useCallback(
+    (turn: Turn) => (turn.projectId === null ? intakeCtx : projectCtx),
+    [intakeCtx, projectCtx],
   );
 
-  const history = useMemo(() => partitionTurns(turns, ctx), [turns, ctx]);
+  const history = useMemo(() => partitionTurns(turns, projectCtx, ctxFor), [turns, projectCtx, ctxFor]);
   /** 表态卡按锚定时刻归并进历史(判据在 entities/streamCards.ts;进行中的轮不参与归并)。 */
   const items = useMemo(() => mergeStream(history.timeline, facts), [history.timeline, facts]);
-  const live = useMemo(() => partitionTurns(streaming, ctx), [streaming, ctx]);
+  const live = useMemo(() => partitionTurns(streaming, projectCtx, ctxFor), [streaming, projectCtx, ctxFor]);
   const hidden = history.hidden + live.hidden;
   const notices = history.notices + live.notices;
   // 文案是**纯函数**产出的(`lib/data.ts` 的 `channelNoteText`):这一层在 SSR 下驱动不了,
@@ -443,11 +492,30 @@ export function MessageList({
     harnessError: harness.error,
   });
 
+  /** 每一段消息属于哪个项目、哪条线(判据在 `entities/bmStream.ts` 的 `streamGroupLabel`)。 */
+  const projectNameOf = useCallback(
+    (projectId: string) => projects.find((p) => p.id === projectId)?.name ?? null,
+    [projects],
+  );
+  const groupOf = useCallback(
+    (turn: Turn) =>
+      streamGroupLabel({
+        projectId: turn.projectId,
+        meta: sessionMeta[turn.sessionId],
+        projectNameOf,
+        filter,
+      }),
+    [sessionMeta, projectNameOf, filter],
+  );
+
   const ref = useRef<HTMLDivElement>(null);
   /** 跟随状态用 ref 持有 —— onScroll 每帧都在读它,不该为它触发一次渲染。 */
   const followRef = useRef<FollowState>(INITIAL_FOLLOW);
   const lastScrollAtRef = useRef(0);
   const pendingScrollRef = useRef<number | null>(null);
+  /** 上一次量到的内容高度与「最旧一条」的坐标 —— 判「是不是往回翻出来了一页」。 */
+  const lastHeightRef = useRef<number | null>(null);
+  const lastOldestRef = useRef<number | null>(null);
   const [showJump, setShowJump] = useState(false);
 
   /** 把一次观察喂给纯函数状态机,并只把「要不要显示按钮」这一位同步到渲染。 */
@@ -510,13 +578,44 @@ export function MessageList({
     scheduleScroll(scrollBehaviorFor("content"));
   }, [contentSignal, apply, scheduleScroll]);
 
-  // ② 换项目 / 进接待会话 → 归零并跳到底(不继承上一条对话的滚动位置)。
+  // ①′ 往回翻出来的一页插在视口**上方** ⇒ 把滚动位置顺移同样的高度,
+  //    用户正在看的那一句不动(不然「加载更早」一按,屏幕上滚走的正是他要读的东西)。
+  //    ⚠️ 判据是「最旧一条的坐标变小了」:新消息落在下面,不走这条。
+  //    ⚠️ 浏览器自带的滚动锚定在这里关掉(`overflowAnchor: "none"`)—— 两套都动会挪两次。
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) {
+      lastHeightRef.current = null;
+      return;
+    }
+    const height = el.scrollHeight;
+    const oldest = stream.oldest?.at ?? null;
+    const grew = lastHeightRef.current === null ? 0 : height - lastHeightRef.current;
+    if (
+      lastOldestRef.current !== null &&
+      oldest !== null &&
+      oldest < lastOldestRef.current &&
+      grew > 0
+    ) {
+      el.scrollTop += grew;
+      followRef.current = { ...followRef.current, lastTop: el.scrollTop };
+    }
+    lastHeightRef.current = height;
+    lastOldestRef.current = oldest;
+  }, [contentSignal, stream.oldest]);
+
+  // ② 换范围(全部对话 ↔ 某个项目)→ 归零并跳到底(不继承上一条对话的滚动位置)。
+  //    ⚠️ **归零不依赖滚动容器**:换范围之后容器要等取数回来才挂上(那期间屏幕上是
+  //    「加载中」)。只在容器在时才归零的话,上滚着切项目的人到了新范围会停在顶部、
+  //    而且不跟随(旧范围的「不跟随」被带了过来)。所以状态先归零,容器在才滚。
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
-    apply({ kind: "reset", metrics: metricsOf(el) });
-    doScroll(scrollBehaviorFor("reset"));
-  }, [projectId, intakeActive, apply, doScroll]);
+    apply({
+      kind: "reset",
+      metrics: el === null ? { scrollTop: 0, clientHeight: 0, scrollHeight: 0 } : metricsOf(el),
+    });
+    if (el !== null) doScroll(scrollBehaviorFor("reset"));
+  }, [filter, apply, doScroll]);
 
   /** 用户滚回底部 → 恢复跟随;上滚 → 关闭跟随(见 shared/lib/scroll.ts 的方向判据)。 */
   function handleScroll() {
@@ -531,11 +630,24 @@ export function MessageList({
     scheduleScroll(scrollBehaviorFor("pin-bottom"));
   }
 
-  // 一条轮都没有(且没有在跑的回合、没有表态卡)= 真的空。**注意判据是「有没有轮」
-  // 而不是「有没有可见的轮」**:全是内部角色的发言时不能显示空态 —— 那等于告诉甲方
-  // 「什么都没发生」,而实际上团队刚说了 20 句(下面的条数提示才是对的回答)。
-  // 表态卡也算内容:一个刚拆解完、消息还没落库的项目,计划卡不该被空态吃掉。
-  if (turns.length === 0 && streaming.length === 0 && facts.length === 0) return <Empty />;
+  // 三态,**判据是「手上有没有东西」而不是「取没取到」**:
+  //   · 什么都没有、而且还没取回过 ⇒ 「加载中」/「对话读不到」(说「没有消息」是把
+  //     「还没查过 / 查失败」渲染成「查过了是空的」);
+  //   · 什么都没有、取回过 ⇒ 真的空;
+  //   · 有东西(哪怕只有内部回合)⇒ 照常渲染 —— 全是内部发言时也不能显示空态,
+  //     那等于告诉甲方「什么都没发生」(下面的条数提示才是对的回答)。
+  const nothing = turns.length === 0 && streaming.length === 0 && facts.length === 0;
+  if (nothing && !stream.loaded) {
+    return stream.error === null ? (
+      <StreamStatus text="加载中…" />
+    ) : (
+      <StreamStatus
+        text={`对话读不到:${stream.error}`}
+        action={{ label: "重试", onClick: () => void loadBmStream(filter) }}
+      />
+    );
+  }
+  if (nothing) return <Empty />;
 
   return (
     <div className="flex-1 relative flex flex-col" style={{ minHeight: 0 }}>
@@ -543,13 +655,32 @@ export function MessageList({
         ref={ref}
         onScroll={handleScroll}
         className="flex-1 overflow-y-auto px-6 py-5"
-        style={{ minHeight: 0 }}
+        style={{ minHeight: 0, overflowAnchor: "none" }}
       >
         <div className="max-w-3xl mx-auto flex flex-col gap-6">
+          {/* 往回翻:游标与「还有没有」都在 store 的 `stream` 里(服务端时钟,不是墙钟)。 */}
+          {stream.more && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                className="ss-load-older"
+                data-role="load-older"
+                disabled={stream.loadingMore}
+                onClick={() => void loadOlder()}
+              >
+                {stream.loadingMore
+                  ? "加载中…"
+                  : stream.olderError !== null
+                    ? "没加载出来,再试一次"
+                    : "加载更早的消息"}
+              </button>
+            </div>
+          )}
           <ConversationStream
             history={items}
             streaming={live.timeline}
             hiddenNote={hiddenNote}
+            groupOf={groupOf}
           />
           {/*
             ⚠️ **`busy` 那一条不是故障,但它必须看得见** ——
@@ -572,6 +703,23 @@ export function MessageList({
             >
               <div className="font-mono">{error.code}</div>
               <div className="mt-1">{error.message}</div>
+            </div>
+          )}
+          {/*
+            手上有东西、但最新那一段没取到 ⇒ 如实说,并给一个重试(「读不到」不许
+            渲染成「没有更新的消息」)。放在流的**末尾** —— 缺的正是本该出现在这里的那几条。
+          */}
+          {stream.error !== null && (
+            <div className="flex items-center justify-center gap-2 ss-note" data-role="stream-stale">
+              <span>最新的消息没取到:{stream.error}</span>
+              <button
+                type="button"
+                className="sansheng-button"
+                style={{ padding: "1px 8px", fontSize: 11 }}
+                onClick={() => void loadBmStream(filter)}
+              >
+                重试
+              </button>
             </div>
           )}
         </div>
@@ -608,31 +756,85 @@ export function ConversationStream({
   history,
   streaming,
   hiddenNote,
+  groupOf,
 }: {
   /** 归并后的流(v5:轮 + 表态卡;纯轮的旧形状见 `StreamItem`)。 */
   history: readonly StreamItem[];
   streaming: ConversationPartition["timeline"];
   /** 「不在这一屏里的东西」那一行(内部回合 + 平台通知的条数);`null` = 一条都没有 */
   hiddenNote: string | null;
+  /**
+   * 这一条属于哪一组(项目 · 线)—— 组变了就插一行小标题。缺省 = 不分组。
+   * 判据在 `entities/bmStream.ts` 的 `streamGroupLabel`,这里只认「和上一条一样不一样」。
+   */
+  groupOf?: (turn: Turn) => string | null;
 }) {
   // ⚠️ 2026-10-05:**类型上只可能有 `client`**。平台通知与内部回合都被
   // `partitionTurns` 挡在外面了(前者只留条数,全文与状态在项目页的「组织运行态」)——
   // 所以这里没有「如果是 system 就渲染另一条带」那一支了。别再把它加回来:
   // 那条路的存在本身就是「对话页里出现机器记录」的原因。
+  const rows: ReactNode[] = [];
+  let lastGroup: string | null | undefined;
+  const push = (turn: Turn, live: boolean) => {
+    if (groupOf !== undefined) {
+      const group = groupOf(turn);
+      // `null` = 这一组不标(只看一个项目时的主对话):它不打断上一组的标题。
+      if (group !== null && group !== lastGroup) {
+        rows.push(<StreamGroupHeading key={`group:${turn.id}`} label={group} />);
+      }
+      if (group !== null) lastGroup = group;
+    }
+    rows.push(<TurnView key={turn.id} turn={turn} streaming={live} />);
+  };
+  for (const item of history) {
+    if (item.kind === "turn") push(item.turn, false);
+    else rows.push(<StreamFactView key={streamFactKey(item.fact)} fact={item.fact} />);
+  }
+  for (const { turn } of streaming) push(turn, true);
   return (
     <>
-      {history.map((item) =>
-        item.kind === "turn" ? (
-          <TurnView key={item.turn.id} turn={item.turn} />
-        ) : (
-          <StreamFactView key={streamFactKey(item.fact)} fact={item.fact} />
-        ),
-      )}
-      {streaming.map(({ turn }) => (
-        <TurnView key={turn.id} turn={turn} streaming />
-      ))}
+      {rows}
       {hiddenNote !== null && <HiddenNotice note={hiddenNote} />}
     </>
+  );
+}
+
+/**
+ * 一段消息的小标题:`── 项目名 ──`(全部对话是一条按时间排的全局流,相邻两句
+ * 可能不是同一个项目 —— 不隔开的话,读的人不知道上一句在说哪个项目的事)。
+ */
+export function StreamGroupHeading({ label }: { label: string }) {
+  return (
+    <div className="ss-stream-group" data-role="stream-group">
+      <span aria-hidden className="ss-stream-group-rule" />
+      <span className="ss-stream-group-label">{label}</span>
+      <span aria-hidden className="ss-stream-group-rule" />
+    </div>
+  );
+}
+
+/** 流还没取回时的那一行(加载中 / 读不到)—— 不是空态:手上确实什么都没有,但原因不同。 */
+function StreamStatus({
+  text,
+  action,
+}: {
+  text: string;
+  action?: { label: string; onClick: () => void };
+}) {
+  return (
+    <div className="flex-1 flex items-center justify-center gap-2 px-6" data-role="stream-status">
+      <span className="ss-note">{text}</span>
+      {action !== undefined && (
+        <button
+          type="button"
+          className="sansheng-button"
+          style={{ padding: "2px 8px", fontSize: 11 }}
+          onClick={action.onClick}
+        >
+          {action.label}
+        </button>
+      )}
+    </div>
   );
 }
 

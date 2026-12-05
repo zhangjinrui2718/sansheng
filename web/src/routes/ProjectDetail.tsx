@@ -67,7 +67,7 @@ import { RelationsRail } from "@/components/relations/RelationsRail";
 import { DashboardCards } from "@/components/dashboard/DashboardCards";
 import { countCards, nextThing, costWarning } from "@/lib/dashboard";
 import type { RelationContext } from "@/lib/relations";
-import { useAppLocation, paramOf } from "@/app/router";
+import { toHash, toRoute, useAppLocation, paramOf } from "@/app/router";
 
 /**
  * 悬停时补一句「这一类意味着什么」。类名本身只有一处
@@ -342,12 +342,13 @@ export function ProjectDetailPage() {
         aside={
           <>
             <a
-              href="#/chat"
+              href={detail ? toHash(toRoute("chat", { project: detail.id })) : "#/chat"}
               className="sansheng-button"
               style={{ padding: "2px 8px", fontSize: 11, marginRight: 8 }}
-              title="回到工作台(对话与等你表态的收件箱)"
+              title="回到对话,只看这个项目说过的"
+              data-role="project-to-chat"
             >
-              ← 工作台
+              ← 对话
             </a>
             {detail ? (
               <StatStrip

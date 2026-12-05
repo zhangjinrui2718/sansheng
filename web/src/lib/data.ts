@@ -35,6 +35,8 @@ import type {
   ArtifactView,
   AskView,
   BlockerView,
+  // 跨项目的表态事实(批 1.2):对话页行动区与塌缩事实的来源
+  BmProjectActions,
   ChangeView,
   ClientQuestionView,
   DutyView,
@@ -427,6 +429,21 @@ export function useProjectDetail(
   }, [load, pollMs]);
 
   return { projectId, detail, blockers, loading, error };
+}
+
+/**
+ * **跨项目的表态事实**(2026-12-05 · 批 1.2):`GET /api/bm/actions`,每个项目一份
+ * (待验收 / 裁决 / 提问台账 / 工作项的确认时刻)。业务经理那条流跨项目之后,
+ * 对话页的行动区与塌缩事实从这一份算出来 —— **这里不下判断**,判据仍在
+ * `entities/streamCards.ts`,逐个项目过一遍的接线在 `entities/bmStream.ts`。
+ *
+ * 随 `projectsRevision` 重拉:答问 / 裁决 / 确认开工之后的 WS 事件都推它
+ * (与 `useClientQuestions` 同一个敲门砖)。
+ */
+export function useBmActions(): Loaded<BmProjectActions[]> {
+  const revision = useChatStore((s) => s.projectsRevision);
+  const r = useLoad(() => api.getBmActions(), [revision]);
+  return { data: r.data ?? [], loading: r.loading, error: r.error };
 }
 
 /** 所有项目里等甲方答的问题(待办 / 评审队列)。 */
@@ -1005,16 +1022,25 @@ export interface ConversationPartition {
   notices: number;
 }
 
-/** 把一屏轮按通道分开。纯函数 —— 判据在这里,渲染层只消费结果。 */
+/**
+ * 把一屏轮按通道分开。纯函数 —— 判据在这里,渲染层只消费结果。
+ *
+ * `ctxFor`(2026-12-05,那条流跨项目之后):**按轮选上下文**;缺省 = 全部用 `ctx`。
+ * 接待的那一段(`projectId === null`)与项目里的那一段,回退判据不一样
+ * (`fallbackChannelOf`:接待里查不到角色时判甲方通道,项目里 fail-closed)——
+ * 一条流里两种上下文都有 ⇒ 每一轮按它自己的 `projectId` 取那一份。
+ * ⚠️ 判据仍然只有 `channelOf` 一处,这里只是把「哪一份 ctx」交回去。
+ */
 export function partitionTurns(
   turns: readonly Turn[],
   ctx: ChannelContext,
+  ctxFor?: (turn: Turn) => ChannelContext,
 ): ConversationPartition {
   const timeline: ConversationPartition["timeline"] = [];
   let hidden = 0;
   let notices = 0;
   for (const turn of turns) {
-    const channel = channelOf(turn, ctx);
+    const channel = channelOf(turn, ctxFor === undefined ? ctx : ctxFor(turn));
     if (channel === "system") {
       notices += 1;
       continue;

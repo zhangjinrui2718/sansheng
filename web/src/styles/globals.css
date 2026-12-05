@@ -777,19 +777,6 @@
     }
   }
 }
-/* ── S-G(2026-11-17,减法):左栏展开箭头默认隐匿,悬停/键盘聚焦才现形 ──
-   默认视场里每个项目只剩「名字 + 状态点 + 非零徽标」。opacity 而非 display:
-   元素保持可点击与可聚焦(触屏没有 hover,轻点行内任意处即可见)。 */
-@layer utilities {
-  .rail-chevron {
-    opacity: 0;
-    transition: opacity 120ms var(--ease-out, ease-out);
-  }
-  .rail-row:hover .rail-chevron,
-  .rail-row:focus-within .rail-chevron {
-    opacity: 1;
-  }
-}
 
 /* ══════════════════════════════════════════════════════════════
  * V2 外壳(AppShell/Sidebar/TopBar,设计书 §3.1「frame + 页卡」)
@@ -1030,6 +1017,88 @@
     padding: 6px 10px;
     font-size: 11px;
     color: var(--text-3);
+  }
+  /* 跨项目(2026-12-05):一行 = [项目名] [状态点 类型词 · 摘要 动词] */
+  .ss-action-head {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .ss-action-project {
+    flex: none;
+    max-width: 34%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0 8px;
+    font-size: 11px;
+    color: var(--text-2);
+    text-decoration: none;
+    border-left: 2px solid var(--brand);
+  }
+  .ss-action-project:hover {
+    color: var(--brand);
+    text-decoration: underline;
+  }
+  /* 跨项目:塌缩事实前面的项目名 */
+  .ss-fact-scope {
+    margin-right: 6px;
+    padding: 0 5px;
+    border-radius: var(--radius-s);
+    background: var(--surface-hover);
+    color: var(--text-2);
+  }
+  /* 跨项目:每换一个项目 / 一条线插一行小标题 ── 项目名 ── */
+  .ss-stream-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 4px 0;
+  }
+  .ss-stream-group-rule {
+    flex: 1;
+    height: 1px;
+    background: var(--surface-border);
+  }
+  .ss-stream-group-label {
+    flex: none;
+    max-width: 70%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--text-3);
+  }
+  /* 往回翻 */
+  .ss-load-older {
+    background: none;
+    border: 1px solid var(--surface-border);
+    border-radius: var(--radius-s);
+    padding: 3px 12px;
+    font-size: 11px;
+    color: var(--text-3);
+    cursor: pointer;
+  }
+  .ss-load-older:hover {
+    color: var(--text-1);
+    border-color: var(--text-3);
+  }
+  .ss-load-older:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+  /* 「发给谁」 */
+  .ss-bm-target-select {
+    max-width: 320px;
+    font-size: 11px;
+    color: var(--text-1);
+    background: var(--surface);
+    border: 1px solid var(--surface-border);
+    border-radius: var(--radius-s);
+    padding: 1px 4px;
+  }
+  .ss-bm-target-name {
+    font-size: 12px;
   }
 }
 

@@ -19,7 +19,9 @@
   (`hub.runningTurns()`,重启即清零)/ 库里的工作项与 `collectTodos` 的待办 / 落库痕迹。
   `runtime: "unavailable"` 是**读不到**,不是「空闲」—— 前端不许把它渲染成后者。
   工件页的产出图靠 `ArtifactView.workId`(migration 014 的产出边)把工件挂回环节。
-- **导航现在是左栏 5 项**:对话 / 项目 / **交付物** / 工件 / 记忆(2026-11-29 加「交付物」:
+- **导航现在是左栏 5 项**:**业务经理**(2026-12-05 起改名,原「对话」—— 那一页现在是业务经理
+  **一条跨项目的对话**,项目是他管着的一份列表,见下面「业务经理跨项目对话 + 项目列表」一节)/
+  项目 / **交付物** / 工件 / 记忆(2026-11-29 加「交付物」:
   用户原话「让我验收的东西,我都找不到在哪里……应该有一个专门的页面来展示项目交付物」——
   验收原先散在一条条对话线里,左栏没有入口;新页 `web/src/routes/Deliverables.tsx`
   + `web/src/features/deliverables/DeliverableBoard.tsx`,带「待你验收 N」的徽标,
@@ -32,6 +34,12 @@
   **「Harness」并入「成员」**(`web/src/components/members/RoleHarness.tsx`,同日)。
   **「待办」页签也已删除**(2026-10-06):它是**唯一需要甲方动手**的数据,而甲方 90% 的时间在
   「对话」页 —— 现在长在对话页右下角(`web/src/components/client/ClientQuestionDock.tsx`)。
+  ⚠️ **上面这个落点与下面「四类卡进对话流」那一段描述的是 v5 形态**(2026-12-05 核对:
+  `web/src/components/client/` 目录已不存在)。前端 V2 重做之后,未完结的表态长在对话页
+  输入区**上方的行动区**(`web/src/features/chat/ActionRail.tsx`),完结的仍在流里塌缩成一行事实;
+  现行设计书是 `docs/DESIGN-FRONTEND-V2.md`,判据仍在 `web/src/entities/streamCards.ts`。
+  下面几段的**判据思想**(锚定时刻 / 完结塌缩 / 空栏与读不到)仍然成立,**文件路径与「长在哪」
+  以那一节与设计书为准。
   **「等你表态」四类卡已全部进对话流**(2026-11-20 v5,用户裁决「待答和验收的
   交互都放在聊天框里面」;**取代** 2026-11-17 的右栏收件箱 R-A 与
   `PlanConfirmCard:6-13` 的旧推理「提问是状态不是消息」—— 新形态 = **锚定时刻 +
@@ -117,7 +125,8 @@
   编辑 / 恢复出厂 / 备份数都在那里,写面四条规矩与后端一致。**未来角色 harness 的配置就放这张卡**。
   **甲方对话面去角色化(2026-11-20 v5)**:对话里只有「三生」一个声音 ——
   五个角色中文名不许出现在甲方对话面源码里(`components/chat|client|deliverable`
-  + `HistoryRail`,哨兵 `tests/web/chat-no-persona.test.ts` + 变异脚本,4 条实测变红);
+  + `HistoryRail`,哨兵 `tests/web/chat-no-persona.test.ts` + 变异脚本 `.probe/mutation-chat-no-persona.py`,
+  5 条实测变红 —— 2026-12-05 实跑:路径改到 `features/chat/**`,左栏标题那条是新加的);
   **内部视图(成员页/工作项页/词汇表/关于页)保留角色名** —— 那是组织现场,不是人格泄漏。
 - **平台记录的落点 = 项目页一段「平台记录」**(S-C,2026-11-17 三段合一;
   原来的「两段按主体分家」退场 —— 三类记录同源,都是 `kind='system'` 的平台消息)。
@@ -152,9 +161,9 @@
   (`SKILL.md` + 可选脚本 / `mcp.json`),角色自己写、**不经放行**下一轮生效(用户裁决),人只有「停用」这一个刹车
   (成员页角色 harness 卡);经验库按角色隔离、跨项目,每轮开工前把最相关的三条旧经验摆在任务前面。
   同批关掉了 SDK 对项目目录的自动装载(`.pi/`、`AGENTS.md`):**会话里进什么只由平台决定**。
-- 基线:**3206 passed / 4 failed / 181 test files**(2026-12-01「交付时给甲方发飞书消息」实测,
-  分支已并入 master)。4 条红:3 条是 model-catalog(工作区里 pi-ai 版本漂移,
-  先于 2026-11-22 批次存在);1 条是 `d1-d4-parallel-projects` 的 ③b ——
+- 基线:**3352 passed / 4 failed / 187 test files**(2026-12-05 分支 `feat/role-models` 实测;
+  master 上最近一次记的是 3206 / 4 / 181)。4 条红**一条没变**:3 条是 model-catalog(工作区里
+  pi-ai 版本漂移,先于 2026-11-22 批次存在);1 条是 `d1-d4-parallel-projects` 的 ③b ——
   **全量负载下才红,单跑恒绿**(「职责」那批之前就有这条记录)。
 - **角色中文名只有一处**:`src/platform/runtime/org.ts` 的 `ORG`(播种 / `roleDisplayName()` /
   `RoleHarnessView.displayName` / **系统提示里的「# 你的角色:X」**全走它);
@@ -169,7 +178,7 @@
   (把旧写法喂回去,它当场变红)。这是本项目第 3 类静默失败(坏掉的检查返回了看起来正常的答案)的一次复发。
 - 日志只走 stdout:`~/.sansheng/logs/sansheng.log` 恒为 0 字节,别去 tail 它。
 
-## 源码地图(`find src -name '*.ts' | wc -l` = 107)
+## 源码地图(`find src -name '*.ts' | wc -l` = 114 —— 2026-12-05 核对;此前写着 107)
 
 ```
 src/cli/                 CLI 入口(index.ts + paths.ts)
@@ -186,7 +195,8 @@ src/platform/runtime/agentRuntime/  AgentRuntime 端口(types.ts:RuntimeSession 
                          (session 工厂 / events 翻译 / toolsAdapter / mcpConfig /
                          providers)—— 换运行时 = 在这里加一个适配器目录(见下
                          「AgentRuntime 端口」一节)
-src/platform/tools/      工具层:`ls *.ts` 19 个文件、**53** 个平台工具定义 + registry.ts 的 dispatch()
+src/platform/tools/      工具层:`ls *.ts` 20 个文件、**54** 个平台工具定义 + registry.ts 的 dispatch()
+                         (2026-12-05 核对;此前写着 19 / 53 —— 038 加了 schedule.ts、041 加了 deliverable_publish)
 src/platform/mcp/        MCP:server 目录 / secret 存储 / 角色授权 / 求解 / pi 配置转换(见下「MCP」一节)
 src/platform/codeservice/ 代码服务:port.ts(端口)+ git.ts(真实现,盘上核对仓库)
 src/platform/feishu/     飞书文档:port.ts(端口)/ larkCli.ts(进程层)/ docs.ts(真实现:导入·读回核对·健康退避)/
@@ -195,7 +205,7 @@ src/platform/harness/    授权:capability(能力↔工具表)/ authorize(三道
                          ownTools(自己的仓库:扫描与校验,「仓库就是真相」)
 
 src/platform/identity/   角色:role.ts 的 ROLE_SPECS
-src/platform/storage/    db.ts + repo/(`ls *.ts` 21 个文件,含 index.ts;knowledge.ts / deliveryVerdicts.ts / duties.ts /
+src/platform/storage/    db.ts + repo/(`ls *.ts` 22 个文件,含 index.ts;knowledge.ts / deliveryVerdicts.ts / duties.ts /
                          agentNotes.ts 经验库 / agentTools.ts 自己的工具的停用记录)
 src/platform/infra/      keyring / settings / settingsApply / providers / migrations
 src/platform/memory/     MemoryPort 端口 + sqlite 实现(**关于用户**,会淡忘)
@@ -205,7 +215,7 @@ src/platform/client/     ClientChannel 端口
 shared/types/            跨端协议类型(platform.ts / settings.ts)
 ```
 
-工具表合计 **60 个工具 = 53 平台 + 7 SDK 内置**,能力 **44** 条 —— 这几个数字由 `check:design`
+工具表合计 **61 个工具 = 54 平台 + 7 SDK 内置**,能力 **44** 条(2026-12-05 实测)—— 这几个数字由 `check:design`
 (能力/工具)与 `tests/platform/client.test.ts` 的哨兵(已实现工具数)每次核对。
 
 > **不要按「单向分层」的假设推理依赖方向。** 实测 `identity ↔ harness` 之间有**值级 import 环**(`src/platform/identity/role.ts` 从 `src/platform/harness/capability.ts` 取能力表,`src/platform/harness/authorize.ts` 从 `src/platform/identity/role.ts` 取 `ROLE_SPECS`),`transport` 也会向上引 `host`。这是现状,不代表可以随手加新的反向依赖。
@@ -401,6 +411,12 @@ dev/prod + CI/CD」,09:54 业务经理只回了一句「我先看下你之前留
 | 会话池键 | `(项目, 角色)` ⇒ 两条线共用一个 SDK 会话 | `(项目, **会话**, 角色)` |
 | WS 事件 | 不带会话维 | 七条消息类事件**必填** `sessionId` |
 | 前端 | 单指针,没有列表 | `SessionPicker` 页签 + 「另开一条」 |
+
+> ⚠️ **2026-12-05 起上表最后一行又变了**:`SessionPicker` 页签与「另开一条」入口都退场 ——
+> 业务经理的对话是**一条跨项目的流**(主对话 / 另开的线 / 交付线都在里面,换线处一行小标题),
+> 左栏只剩项目列表(见「业务经理跨项目对话 + 项目列表」)。服务端的三个会话端点
+> (`GET /api/sessions`、`GET|POST /api/projects/:id/sessions`)**没动,只是前端不再有读者**;
+> 存量的线程仍可在流里读。下文关于会话与线的纪律(事件必带 `sessionId`、主对话按 `kind` 认)照旧。
 
 **两条纪律**:
 - **事件上的 `sessionId` 必填,`send` 上的可省** —— 事件漏传是「模型在 A 线说的话显示在 B 线面板」(**看不出来**);`send` 漏传是「落到主对话」(**看得见**)。
@@ -2933,7 +2949,109 @@ providers),全仓 grep `@earendil-works` 在 `src/` 里**只命中这个目录**
 
 **回归**:`tests/platform/bm-read-faces.test.ts`(19:归并 / 全序 / 标签 / 全局窗口 / 预筛 / 游标 /
 三清单分家 / 工作项拆两份 / HTTP 面)· `tests/web/bm-stream-surface.test.ts`(2,跨边界)·
-变异自检 `.probe/mutation-bm-read-faces.py`(**17 条,全部被点名的测试抓住**)。
+变异自检 `.probe/mutation-bm-read-faces.py`(**17 条,全部被点名的测试抓住**;
+store 那一半提交时补到 **23 条**)。
+
+### 批 1.2 · store(已完成,e72c0e2)+ 界面这一半(2026-12-05)
+
+**界面上的形态**:左栏导航第一项从「对话」改名「**业务经理**」(仍 5 项,`about-page` 钉住);
+那一页 = **一条流**(接待那一段 + 所有项目的主对话 / 另开的线 / 交付线,按时间升序);
+左栏 = **一份项目列表**(只有一级:对话线二级、接待入口行、「另开一条」都退场)。
+
+| 面 | 之前 | 现在 |
+|---|---|---|
+| 「在看哪个范围的对话」 | store 里隐式的 `projectId`,地址不记 | **地址**:`#/chat?project=X` = 这条流的范围;不带 = 全部对话。store 的 `projectId` 仍只由 `useProjectCoordinate` 按地址切(全应用唯一一处,没动);**对话页自己不改地址**,「看全部 / 只看这个项目」经 `onScope` 交给 App |
+| 消息流 | 一个项目 `kind='main'` 那一条 | `GET /api/bm/messages` 的一页 + 顶部「加载更早的消息」往回翻(`more` + 游标在 store);换组处一行小标题(`streamGroupLabel`:接待 =「谈新项目」;看全部时主对话标项目名、别的线标「项目 · 线名」;只看一个项目时主对话**不标**、别的线只标线名) |
+| 说话对象 | 恒为「当前项目」 | 判据 `chatTargetOf`(`entities/bmStream.ts`)**六态**:地址点名了项目 ⇒ 锁到它(列表里找不到 / 列表读不到 / 正在切,各自如实说,输入框禁用、占位各不相同);没点名 ⇒ 输入区「发给」下拉(缺省「不指定项目 · 谈新项目」= 接待会话) |
+| 行动区(四类表态) | 当前项目的 | **跨项目**:每个项目各跑一遍 `actionItemsOf` 再按锚定时刻归并(`bmActionRowsOf`);看全部时每行带项目名(**真链接** ⇒ 那个项目的范围),只看一个项目时不标 |
+| 塌缩事实 | 当前项目的 | 跨项目归并(`bmStreamFactsOf`,看全部时每条带项目名);**只摆已加载窗口里的**(`factsInWindow`:比手上最旧一条已落库消息还早的不上屏 —— 否则一进页面就堆在流的顶上;翻到头了就不再裁) |
+| 表态事实的取数 | `useProjectDetail` + `useClientQuestions` + `useWorks` | `useBmActions()`(`GET /api/bm/actions`;随 `projectsRevision` 重拉,**重连对账也推一次** revision —— 断线期间到的提问靠它回来) |
+| 左栏 | 项目(一级)+ 对话线(二级)+ 顶上一行接待入口 | **只有项目列表**(分组判据 `groupProjects` 没动);「+ 谈新项目」= 去对话页、不指定项目;**在对话页点项目 = 改地址去那个项目的范围,别的页点项目 = 只换当前项目**(`onOpenChat` 只在 chat 路由给) |
+| 导航徽标 | — | 「业务经理」那一项的徽标 = 所有项目的 待答 + 待验收 |
+
+⚠️ **判据只有一处,没破**:哪些算「待你动作」、哪些塌缩,仍是 `entities/streamCards.ts` 的
+`actionItemsOf` / `streamFactsOf`(一个字没改);新层只做「逐个项目跑 + 归并 + 标项目名」。
+跨项目事实只带得到工作项的几个字段 ⇒ `StreamCardsInput.works.data` 的类型收窄成 `Pick<WorkView, …>`。
+
+⚠️ **读不到 ≠ 没有**(四处):① 流没取回过 =「加载中…」,读不到 =「对话读不到:…」+ 重试,
+真空才是空态;② **手上有东西、但最新一段没取到** ⇒ 底部一行「最新的消息没取到」+ 重试,不静默;
+③ 地址指向不存在的项目 ⇒ 页头「找不到这个项目」+「看全部」(找不到时它正是出路);
+④ 项目列表读不到 ⇒ 「项目列表读不到」,不说成「正在切」。
+
+⚠️ **滚动两条**(单测量不了布局:源码哨兵 + 真机走查钉):换范围 ⇒ 归零到底部,**不依赖容器**
+(上滚着切项目也要落到新范围的底部);往回翻出来的一页插在视口上方 ⇒ `scrollTop` 顺移增长量
+(浏览器自带的滚动锚定关掉 `overflowAnchor: "none"`,否则挪两次),**只对「往回翻」顺移**,
+新消息到达不顺移。
+
+**与批准方案的偏差(如实记)**:没有新建 `features/bm/` 目录 —— 判据层落在 `entities/bmStream.ts`,
+渲染沿用 `features/chat/{ChatSurface,MessageList,ActionRail,StreamFacts}.tsx`(卡身与流都在那里,
+换目录等于白搬一遍);输入区的「说的是哪个项目」做成了「发给」下拉 + 「只看这个项目」;
+项目页的「在业务经理对话里看这个项目」是页头的「← 对话」链接。
+
+⚠️ **对话页必须撑满页卡 —— 真机走查抓到、master 上就有的缺陷**。V2 外壳把每一页包在一层整页滚动的
+容器里(`App.tsx` 的 `page()`:`overflow-y-auto` + `height: 100%`),而对话页的根节点只有 `minHeight: 0`、
+不定高 ⇒ 被消息撑到内容那么高。实测(视口 960):**master 的构建**选一个有历史的项目之后页面卡高
+6446 px、**输入区在 6437 px 处**;换成跨项目那条流之后是一万四千多像素,而页面卡是 `overflow: hidden`
+⇒ **连滚动条都没有,说不了话、表不了态**。修法一行:根节点 `height: "100%"`,让**只有消息列表**滚动
+(修后:列表 687 px 内部滚动,行动区 781、「发给」826、输入框 881,全在视口里)。
+⇒ 与「测试是绿的在变异实测过之前不算数」同一类:**源码级哨兵 + 单测全绿,真浏览器里页面是不可用的**
+—— V2 批次表里写的「真机走检」没有抓到它。现在钉了一条源码哨兵(`bm-page.test.ts`「对话页撑满页卡高度」)
++ 变异 C9;布局本身仍然只有真机能验。
+
+⚠️ **中间那一次提交单独检出是坏的**:e72c0e2(store)之后、界面这一半之前,旧对话页还在读 store 里
+已经删掉的字段 ⇒ 真浏览器里**白屏**(`Cannot read properties of undefined (reading '<projectId>')`),
+而全量测试是绿的(`tests/web` 不渲染 store 驱动的组件)。两次提交要一起看。
+
+**真机走查(2026-12-05;只读实例 = 临时数据目录里的库快照 + 两个假 key 的 provider,
+`--dispatch-interval 3600000`,用完即删;无头 Chrome 量 DOM)**:
+- 过了的:导航 5 项 / 左栏只剩项目列表 + 「谈新项目」/ 页头「全部对话」/ 六段小标题在两个项目之间
+  切换 / 行动区那一行带项目名且是真链接 / 23 条事实每条带项目名 / 点左栏项目 ⇒ 地址带范围、下拉消失、
+  出现「看全部」、事实与小标题不再标项目名 / 「看全部」回去 / 行动区点项目名 ⇒ 那个范围 /
+  「谈新项目」⇒ 接待 / 项目页「← 对话」⇒ 那个范围、别的页点左栏只换当前项目 / 指向空气的地址如实说。
+- 往回翻页(往临时库里播种 230 条合成消息,让流超过一页 200 条):按钮在;点下去 `scrollHeight` 长 7977、
+  `scrollTop` 恰好 +7977,翻页前视口顶端那条消息翻页后原地(163 → 162);翻到头按钮消失;换范围回到底部。
+- 交付线:合成一条放进交付线程 ⇒ 看全部标「项目 · 交付物标题」、只看那个项目只标标题。
+- 顺带:设置页「角色 → 模型」表(批 2.1)在真构建里读回正确(五项各一行,工程师那行指向 Flash 条目)。
+
+**store 那一半(e72c0e2;提交时没在这里记)**:流 = 已落库那一层(服务端时钟)+ 本地那一层(浏览器时钟),
+按 id 归并、不按时间混排;取回分「第一页 / 增量(`after` 游标)」;回显一到乐观轮换成真 id,回执丢了由
+超时撤掉并如实说一句;回合收口只把可能上甲方通道的轮落进流(`turnMayReachClient` 是 `channelOf` 的超集);
+重连对账覆盖别的项目里在飞的轮。`tests/web/session-rail-data.test.ts` 随左栏二级目录一起删除。
+
+**回归**:`tests/web/bm-page.test.ts`(**59**)· `bm-stream.test.ts`(33,store)· `bm-stream-surface.test.ts`(2)。
+既有哨兵同步:`about-page`(导航第一项改名)· `stream-cards` / `artifact-view`(行动区的行形状)·
+`project-dashboard`(`useProjectDetail(` 不再出现在对话页,`useBmActions(` 恰一处)· `interrupt-stop`(左栏只报
+加载失败)· `text-budget`(总量 10,709 → **10,645**,逐文件明细在 `BASELINE`)。web 侧 70 文件 / 1064 条全绿。
+**变异自检**:`.probe/mutation-bm-page.py`(**63 条,全部被点名的测试抓住**)· `mutation-bm-stream.py` 28/28。
+
+**存量变异脚本的账(2026-12-05 第一次逐个实跑 —— 此前只做过语法检查)**:
+- 这一批弄坏、已修:`mutation-interrupt-stop.py` 的 M5 / M23 / M13 与 `mutation-long-turns.py` 的 L7
+  (store 那一半改了 `refreshRunning` / `resyncAfterReconnect` / 在飞登记的形状);
+  `mutation-chat-no-persona.py` 与 `mutation-stream-cards.py`(路径 / 挂载点跟着改)。
+- 我自己修脚本时改坏过一次、实跑才发现:`mutation-interrupt-stop.py` 的 **M13 整条被弄丢**、一半错接进 M12
+  ⇒ **脚本只做 `ast.parse` 不算验过,要真跑**。
+- 顺手补强(分支基点上就不咬合):`interrupt-stop` 的 M24 是空操作(改真改坏)· M25 的哨兵只查字串出现过
+  (注释里也有同一串 ⇒ 改钉调用本身)· M26(传输层丢 channel)此前没有任何测试钉;`text-budget` 的 M2
+  落在早已删除的页签上(换到左栏项目行);`dashboard` / `entity-spine` / `relations` / `wave1` 四个脚本
+  写死 `/root/projects/sansheng`,在本机一跑即崩(改成按脚本位置算仓库根)。
+- 现在逐个实跑:`bm-page` 63/63 · `bm-stream` 28/28 · `stream-cards` 8/8 · `chat-no-persona` 5/5 ·
+  `interrupt-stop` 26/26 · `text-budget` 5/5 · `dashboard` 10/10 · `long-turns`(前端那 10 条)10/10 ·
+  `duties` Q14 · `feishu-deliverables` F34。
+- **基点上就失效、没修的(如实记)**:`wave0b` / `wave2e` / `relations` / `wave1`(指向 V2 重做之前的路径,
+  文件早已搬家);`entity-spine` 的 M6 / M8(成员页 / 项目页重做后锚点没了;其余 6 条咬合)。
+  `long-turns` / `duties` / `feishu-deliverables` 的**平台侧**那几百条这次没重跑(这一批没动那些文件)。
+
+**还没做的 / 没验证的(如实记)**:
+- **真模型下的流没在浏览器里看过**:走查用的是假 key,没有任何真回合 ⇒ 回合进行中的消息经 WS 进流、
+  乐观上屏、回执超时撤回、补话提示这一条线只有单测 + 变异,没有真机样本。第一次真用的时候要盯它。
+- 当前库里待答 / 待验收都是 0 ⇒ 导航徽标与「在等你」分组没在真机上见过(单测 + 变异 S4 / S5);
+  窗口外的事实裁剪同理(库里的事实都在窗口内)。
+- 「另开一条」没有入口了:`GET /api/sessions`、`GET|POST /api/projects/:id/sessions` 三个端点前端已无读者
+  —— 删不删单独一批;`http.ts` 里两处注释还写着「左栏二级目录」,没改。
+- 「业务经理不属于任何项目」那条更深的路(schema + 工具入口门 + 排空器 + WS 协议)没动(见本节开头)。
+- 行动区跨项目之后的**上下文割裂**风险(方案里点名的):每行带项目名并能跳过去,是现在的全部缓解;
+  好不好用要真用过才知道。
+- 别的页面仍是整页滚动(V2 外壳的既定行为),这一批只修了对话页。
 
 ## 历史文档(读之前先知道它描述的是什么)
 

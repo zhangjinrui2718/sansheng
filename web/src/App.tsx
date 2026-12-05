@@ -13,6 +13,7 @@
  * 2. App 级 socket 单例 mount 即连;项目列表 App 唯一负责(所有路由都挂着),
  *    按 `projectsRevision` 重拉,各页面只读 store。
  * 3. 零项目 ⇒ 自动进接待会话(`decideInitialContext`,必须等列表拉回再决定)。
+ *    (2026-12-05 起有项目时缺省也是它:那条流跨项目,不先选项目也看得到全部对话。)
  * 4. 地址 `?project=` 坐标全应用只挂一处(`useProjectCoordinate`)。
  * 5. 所有请求经 `lib/api.ts`。
  */
@@ -36,7 +37,7 @@ import { useSettingsStore, activeProviderOf } from "./stores/settings";
 import { useChatStore } from "./stores/chat";
 import { initAppSocket } from "./lib/appSocket";
 import { getConfig, getHealth } from "./lib/api";
-import { useAppLocation, toRoute } from "./app/router";
+import { paramOf, toRoute, useAppLocation } from "./app/router";
 import { useProjectCoordinate } from "./app/deepLink";
 import type { Route } from "./app/router";
 
@@ -48,7 +49,7 @@ import type { Route } from "./app/router";
 export type { Route } from "./app/router";
 
 export function App() {
-  const { loc, navigate } = useAppLocation();
+  const { loc, navigate, setParam } = useAppLocation();
   /** 当前页面 —— 读的是 `location.hash`,所以 F5 / 分享链接落回同一页。 */
   const route = loc.route;
   const go = (r: Route) => navigate(toRoute(r));
@@ -64,6 +65,7 @@ export function App() {
   const projectsRevision = useChatStore((s) => s.projectsRevision);
   const loadProjects = useChatStore((s) => s.loadProjects);
   const decideInitialContext = useChatStore((s) => s.decideInitialContext);
+  const startIntake = useChatStore((s) => s.startIntake);
 
   // App 级 socket 单例 —— mount 即连接,生命周期与 App 相同,路由切换不断流。
   // initAppSocket 幂等(StrictMode 双 effect 安全);无 cleanup —— 单例常驻。
@@ -114,6 +116,22 @@ export function App() {
   const active = activeProviderOf(settings);
   const needsSetup = !settings || settings.providers.length === 0 || !active?.hasApiKey;
 
+  /**
+   * 去业务经理的对话(2026-12-05):`null` = 不指定项目(谈新项目),给了项目 = 只看
+   * 那个项目的对话(`#/chat?project=X`;说话对象由 `useProjectCoordinate` 跟着切)。
+   * 地址归这里改 —— 左栏(Sidebar)只转发意图。
+   */
+  const openChat = (projectId: string | null) => {
+    if (projectId === null) {
+      void startIntake();
+      navigate(toRoute("chat"));
+      return;
+    }
+    navigate(toRoute("chat", { project: projectId }));
+  };
+  /** 对话页上的范围(只看哪个项目)—— 读地址;`null` = 全部对话。 */
+  const chatFilter = paramOf(loc, "project");
+
   /** 页卡内的滚动容器 —— 滚动只在这里出现一次,各路由渲染自己的内容块。 */
   const page = (node: ReactNode) => (
     <div className="overflow-y-auto" style={{ minHeight: 0, height: "100%" }}>
@@ -134,12 +152,17 @@ export function App() {
           status={status}
         />
       }
-      sidebar={<Sidebar route={route} onRoute={go} />}
+      sidebar={<Sidebar route={route} onRoute={go} onOpenChat={openChat} />}
     >
       {needsSetup && route !== "settings" ? (
         <SetupHint onGo={() => go("settings")} />
       ) : route === "chat" ? (
-        page(<ChatSurface />)
+        page(
+          <ChatSurface
+            filter={chatFilter}
+            onScope={(projectId) => setParam("project", projectId)}
+          />,
+        )
       ) : route === "project" ? (
         page(<ProjectDetailPage />)
       ) : route === "artifacts" ? (

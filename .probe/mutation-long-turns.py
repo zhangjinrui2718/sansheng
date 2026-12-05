@@ -376,8 +376,8 @@ MUTATIONS = [
     (
         "L7",
         "web/src/stores/chat.ts",
-        "    set((s) => ({ turnLogRevision: s.turnLogRevision + 1 }));\n    // ① 服务端那份",
-        "    /* MUT: 重连不敲 */\n    // ① 服务端那份",
+        "    set((s) => ({ turnLogRevision: s.turnLogRevision + 1 }));\n    const { inFlight, inFlightOrder, projectId, intakeActive } = get();",
+        "    /* MUT: 重连不敲 */\n    const { inFlight, inFlightOrder, projectId, intakeActive } = get();",
         "重连对账不补轨迹(断线期间落库的行永远取不到)⇒ turn-log-refresh ③ 红",
     ),
     (

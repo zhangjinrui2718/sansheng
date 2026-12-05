@@ -14,16 +14,20 @@ ROOT = Path(__file__).resolve().parent.parent
 TEST = "tests/web/chat-no-persona.test.ts"
 
 MUTATIONS = [
-    # M1:人格漏回接待页头(「接待 · 业务经理」复活)
-    ("web/src/components/chat/ChatSurface.tsx",
-     '{intakeActive ? "接待" : project ? project.name : "未选项目"}',
-     '{intakeActive ? "接待 · 业务经理" : project ? project.name : "未选项目"}'),
+    # M1:人格漏回对话页头(2026-12-05 批 1.2 之后页头写的是这条流的范围)
+    ("web/src/features/chat/ChatSurface.tsx",
+     '            {scopeTitle}\n',
+     '            {"业务经理 · "}{scopeTitle}\n'),
     # M2:占位符漏回角色名
-    ("web/src/components/chat/ChatSurface.tsx",
-     "? \"说说你想做什么 —— 三生会和你对齐,谈拢后立项\"",
-     "? \"说说你想做什么 —— 业务经理会和你对齐\""),
+    ("web/src/features/chat/ChatSurface.tsx",
+     '? "说说你想做什么 —— 三生会和你对齐,谈拢后立项"',
+     '? "说说你想做什么 —— 业务经理会和你对齐"'),
+    # M2b:人格漏回左栏项目列表的标题(左栏是工作台里单列的那一个文件)
+    ("web/src/components/shell/HistoryRail.tsx",
+     '<span style={{ fontSize: 12, color: "var(--bone-dim)" }}>项目</span>',
+     '<span style={{ fontSize: 12, color: "var(--bone-dim)" }}>业务经理的项目</span>'),
     # M3:工作记录悬停漏回
-    ("web/src/components/chat/MessageList.tsx",
+    ("web/src/features/chat/MessageList.tsx",
      'title="决定「不值得打扰你」时留下的现场"',
      'title="业务经理判断「不值得打扰你」时留下的现场"'),
     # M4:哨兵自缴 —— 扫描器漏一个目录(deliverable 漏扫)

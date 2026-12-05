@@ -120,7 +120,7 @@ describe("接线 · 「关于」是 `?`,不是第七个页签", () => {
     expect(tb).toContain('onRoute("about")');
   });
 
-  it("**左栏导航 `TABS` 恒 5 项(对话/项目/交付物/工件/记忆),且里面没有 about/settings/works/members**", () => {
+  it("**左栏导航 `TABS` 恒 5 项(业务经理/项目/交付物/工件/记忆),且里面没有 about/settings/works/members**", () => {
     // 判据变更记录(2026-11-21,V2 重做):导航从 TopBar 挪进左栏 Sidebar;
     // 项目恢复一级;设置退为顶栏图标。
     // 2026-11-21 用户裁决「工件是一等公民」:导航改 4 项,工作项与成员
@@ -128,6 +128,8 @@ describe("接线 · 「关于」是 `?`,不是第七个页签", () => {
     // 2026-11-29 用户裁决(041):导航 4 → 5 项 —— 用户原话「让我验收的东西,我都找不到在
     // 哪里……我们应该有一个专门的页面来展示项目交付物」⇒「交付物」回到一级,带非零的
     // 「待你验收」徽标。settings / about / works / members 照旧不在里面。
+    // 2026-12-05(业务经理那条流,批 1.2):「对话」改名「业务经理」—— 业务经理独立于
+    // 项目,与他的对话是一条跨项目的流,导航上那个入口就是他。项数不变。
     const sb = source("app/Sidebar.tsx");
     const block = sb.slice(sb.indexOf("const TABS"), sb.indexOf("];", sb.indexOf("const TABS")));
     const routes = block.match(/\{ route: "/g) ?? [];
@@ -136,11 +138,11 @@ describe("接线 · 「关于」是 `?`,不是第七个页签", () => {
     expect(block).not.toContain('"settings"');
     expect(block).not.toContain('"works"');
     expect(block).not.toContain('"members"');
-    expect(block).toContain('route: "chat", label: "对话"');
+    expect(block).toContain('route: "chat", label: "业务经理"');
     expect(block).toContain('route: "artifacts", label: "工件"');
     expect(block).toContain('route: "deliverables", label: "交付物"');
     // 变异自检:把 about 塞进 TABS ⇒ 上面两条当场变红(这里模拟一次)
-    const mutated = block.replace('{ route: "chat", label: "对话", icon: <IconChat /> },', '{ route: "chat", label: "对话", icon: <IconChat /> },\n  { route: "about", label: "关于" },');
+    const mutated = block.replace('{ route: "chat", label: "业务经理", icon: <IconChat /> },', '{ route: "chat", label: "业务经理", icon: <IconChat /> },\n  { route: "about", label: "关于" },');
     expect(mutated).toContain('"about"');
     expect((mutated.match(/\{ route: "/g) ?? []).length).toBe(6);
   });

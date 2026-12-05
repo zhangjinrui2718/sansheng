@@ -308,13 +308,22 @@ describe("接线:项目页降级为仪表盘", () => {
     expect(page).toContain("nextThing(");
   });
 
-  it("⚠️ 表态卡的取数层里 useProjectDetail( 仍只出现一次(v5 后唯一落点 = ChatSurface)", () => {
+  it("⚠️ 表态卡的取数层仍只有一个实例(2026-12-05 起是 useBmActions,唯一落点 = ChatSurface)", () => {
     // 多个 hook 实例 = 多份 loading = 「一处写加载中、另一处写没有」。
     // v5 判据变更记录(2026-11-20):原判据在 ChatRightRail(R-A),右栏退场后
     // 搬到这里 —— 判据本身没变(详情实例唯一),变的是落点。
-    const files = [chatSurface];
-    const count = files.filter((f) => f.includes("useProjectDetail(")).length;
-    expect(count).toBe(1); // v5 后详情只在 ChatSurface
+    // 2026-12-05(业务经理那条流,批 1.2):那条流跨项目之后,表态的事实从
+    // `GET /api/bm/actions` 来(每个项目一份,`useBmActions` 一份取数实例同时喂
+    // 行动区与塌缩事实)—— 对话页不再取单个项目的详情(`useProjectDetail(` 在
+    // ChatSurface 里出现 0 次)。判据还是那一条:取数实例唯一。
+    expect(chatSurface).not.toContain("useProjectDetail(");
+    const readers = [
+      chatSurface,
+      read("web/src/features/chat/MessageList.tsx"),
+      read("web/src/features/chat/ActionRail.tsx"),
+      read("web/src/features/chat/StreamFacts.tsx"),
+    ];
+    expect(readers.filter((f) => f.includes("useBmActions(")).length).toBe(1);
   });
 });
 

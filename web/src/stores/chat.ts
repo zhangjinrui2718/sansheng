@@ -1503,6 +1503,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
     // ③ 整页重取那条流:断线期间落库的行、以及被改过坐标的行(立项时从接待搬进项目的)。
     void get().loadBmStream(get().stream.filterProjectId, { full: true });
+    // ④ 表态清单回查:断线期间的提问 / 裁决 / 工作项变更事件一条都没收到过 ⇒ 敲一下
+    //    `projectsRevision`(对话页的跨项目行动区、左栏徽标、项目页都靠它重拉)。
+    //    不看 `/live` 读不读得到 —— 列表在库里,WS 断了它也还在变。
+    set((s) => ({ projectsRevision: s.projectsRevision + 1 }));
   },
 
   async answerQuestion(questionId, answer) {

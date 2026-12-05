@@ -46,8 +46,16 @@ export type ActionItem =
   | { type: "close"; at: number; q: ClientQuestionView }
   | { type: "acceptance"; at: number; a: AwaitingAcceptanceView };
 
-/** 流里的塌缩事实行(不可操作,留在发生时刻)。 */
-export type StreamFact =
+/**
+ * 流里的塌缩事实行(不可操作,留在发生时刻)。
+ *
+ * `scope`(可选,2026-12-05)= 这条事实属于哪个项目 —— 那条流跨项目之后,一条事实可能
+ * 落在**别的项目**的两句话之间,不标出来就不知道它在说谁。只看一个项目时不需要
+ * (给不给由 `entities/bmStream.ts` 的 `bmStreamFactsOf` 决定)。
+ */
+export type StreamFact = StreamFactBody & { readonly scope?: string };
+
+type StreamFactBody =
   | { kind: "answered"; at: number; id: string; question: string; consumed: boolean }
   | {
       kind: "verdict";
@@ -83,7 +91,12 @@ export interface StreamCardsInput {
     error: string | null;
   };
   works: {
-    data: readonly WorkView[];
+    /**
+     * 判据只读这三个字段(确认时刻 = 塌缩事实的锚;产生时刻与状态 = 确认开工那张卡的清单)。
+     * 类型收窄到这三个字段是有意的:跨项目那份读面(`GET /api/bm/actions`)给已确认的
+     * 工作项只留这三个,收窄之后两边不必为了凑类型去造整条 `WorkView`。
+     */
+    data: readonly Pick<WorkView, "confirmedAt" | "createdAt" | "status">[];
     loading: boolean;
     error: string | null;
   };
@@ -92,7 +105,9 @@ export interface StreamCardsInput {
 }
 
 /** 计划确认的批次判据:同一毫秒确认的一批算一次事件(confirmWorks 一次写一批)。 */
-function confirmedBatchesOf(works: readonly WorkView[]): Array<{ at: number; count: number }> {
+function confirmedBatchesOf(
+  works: readonly Pick<WorkView, "confirmedAt">[],
+): Array<{ at: number; count: number }> {
   const byAt = new Map<number, number>();
   for (const w of works) {
     if (w.confirmedAt == null) continue;

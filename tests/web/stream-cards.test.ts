@@ -131,8 +131,20 @@ const input = (over: Partial<StreamCardsInput> = {}): StreamCardsInput => ({
 const renderFact = (fact: Parameters<typeof StreamFactView>[0]["fact"]) =>
   renderToStaticMarkup(createElement(StreamFactView, { fact }));
 
+/**
+ * 2026-12-05(批 1.2):行动区跨项目 —— 每一行带着它属于哪个项目(`ActionRow`)。
+ * 这里把单个项目的行动项包成同一个项目的行;跨项目的归并、排序、范围筛选在
+ * `entities/bmStream.ts`(回归 tests/web/bm-page.test.ts)。
+ */
 const renderRail = (actions: readonly ActionItem[], unavailable: string | null = null) =>
-  renderToStaticMarkup(createElement(ActionRail, { actions, unavailable, plan: null }));
+  renderToStaticMarkup(
+    createElement(ActionRail, {
+      actions: actions.map((item) => ({ projectId: "p1", projectName: "项目一", item })),
+      unavailable,
+      plans: new Map(),
+      showProject: false,
+    }),
+  );
 
 // ── 判据:行动项(未完结 → 行动区)──────────────────────────────
 
@@ -434,8 +446,12 @@ describe("落点哨兵 · V2 判据变更", () => {
 
   it("ChatSurface 真的在算行动项与事实并分别接线(MessageList 收 facts,ActionRail 收 actions)", () => {
     const chat = source("features/chat/ChatSurface.tsx");
-    expect(chat).toContain("actionItemsOf(");
-    expect(chat).toContain("streamFactsOf(");
+    // 2026-12-05(批 1.2):那条流跨项目 —— 表态从每个项目一份的读面来,逐个项目过一遍
+    // 既有判据(`actionItemsOf` / `streamFactsOf`)的接线在 entities/bmStream.ts;
+    // 对话页调的是那两个接线函数(接线文件必须真的调既有判据,由
+    // .probe/mutation-bm-page.py 钉)。
+    expect(chat).toContain("bmActionRowsOf(");
+    expect(chat).toContain("bmStreamFactsOf(");
     expect(chat).toContain("cardsUnavailableOf(");
     expect(chat).toMatch(/<MessageList\s+facts=\{facts\}/);
     expect(chat).toMatch(/<ActionRail\s+actions=\{actions\}/);

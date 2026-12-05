@@ -1,42 +1,56 @@
 /**
- * 对话面板(旧 `ChatSurface`)
+ * 对话面板(旧 `ChatSurface`)—— **业务经理的那条流**(2026-12-05 · 批 1.2 重做)
  *
- * ── 相对旧版改了什么 ────────────────────────────────────────────
+ * ── 这一批改了什么 ──────────────────────────────────────────────
+ * 业务经理独立于项目:他管着很多项目,与他的对话是**一条**;项目是一份列表(左栏)。
+ * 所以这一页不再「一个项目一段对话」,而是:
  *
- *  1. **没有 kernel 了**:旧版头部有「内核卡住了 → ↻ 重置 Kernel」,打的是
- *     `POST /api/kernel/reset` —— 新契约里**没有这条路径**(平台没有 kernel 会话)。
- *     那个按钮已删除;头部改为显示**当前上下文**。
- *  2. **`/plan` 快捷指令删除**:计划概念已删(换成项目经理拆 works),再留一个
- *     `/plan` 前缀就是让用户去发一个不存在的命令。
- *  3. **没有项目也能说话了**(本批次):`ClientCommand.send.projectId` 可为 `null`,
- *     那表示**接待会话** —— 第一个项目之前那段,与你说话的是业务经理。
- *     上一版这里在「没选项目」时禁用输入区并提示「先在左栏选一个项目」,
- *     而用户当时**根本建不了项目**(只能撞上表单校验),于是整个系统在第一个项目
- *     之前是哑的。现在头部显示「接待 · 业务经理」,输入区照常可用。
+ *  1. **一条跨项目的流**(`MessageList`):接待 + 全部项目的甲方通道消息按服务端时间排成
+ *     一条,每换一个项目插一行小标题。地址 `#/chat?project=X` = 只看项目 X
+ *     (左栏点项目就落到这里),头部「看全部」回到全部对话。`filter` / `onScope` 两个 prop
+ *     是这一页与地址之间的全部接口 —— 地址由 App 持有(「地址是唯一真相」)。
+ *  2. **行动区跨项目**(`ActionRail`):「在等你」的事从所有项目来,每行带项目名。
+ *     数据是 `GET /api/bm/actions`(`useBmActions`),判据仍是 `entities/streamCards.ts`
+ *     那一份 —— 逐个项目过一遍的接线在 `entities/bmStream.ts`。
+ *  3. **输入区多一行「发给谁」**:不指定项目(谈新项目)/ 某个项目的主对话。
+ *     ⚠️ 地址点名了项目时**锁定**为它:看着 A 的对话、把话发给 B 是最坏的一种错位
+ *     (判据 `chatTargetOf`)。切换说话对象不再换「在看哪段对话」—— 流不动。
+ *
+ * ── 一条没变的纪律:状态灯 / 停止 / 补话只认「说话的对象」────────────
+ * 那条流里别的项目正在跑的轮也看得见,但「■ 停止」停得了的只有**说话对象那个项目**
+ * 的甲方通道(`sendInterrupt` 发的就是它)。所以这三样仍然按 `contextKey`
+ * (= 说话的对象)算,不按整条流算 —— 否则会出现一个按下去停不掉的按钮。
+ *
+ * ── 相对更早的旧版 ──────────────────────────────────────────────
+ *  1. **没有 kernel 了**:旧版头部有「内核卡住了 → ↻ 重置 Kernel」,新契约里没有这条路径。
+ *  2. **`/plan` 快捷指令删除**:计划概念已删(换成项目经理拆 works)。
+ *  3. **没有项目也能说话**:`ClientCommand.send.projectId` 可为 `null`,那是接待会话。
  *  4. socket 仍由 App 级单例持有(lib/appSocket.ts),本组件只经 store 发命令。
- *  5. **「推演中」不再等于「输入框禁用」(bug A,2026-10-05)**:传输级的
- *     `ChatState.status` 是「有没有人在跑」——四个角色在同一个项目里背靠背地跑时
- *     (真机 01:11–01:29:pm → bm → pm → wk → wk → wk → qa → bm),内部角色的回合
- *     把它一直置成 `streaming`,而它们的发言在对话页**看不见**(A3 滤掉了),
- *     于是用户看到的是一个「推演中」且**永远发不出话**的输入框。
- *     现在运行态按**通道**派生(`lib/data.ts` 的 `channelActivityOf` /
- *     `surfaceStatusOf`):只有**甲方通道**(你发起的那一轮 / 播报)才禁用输入框;
- *     内部在跑只显示「内部推进中」+ 保留中断按钮。
- *  6. **W2-④(2026-10-06):判据的成分跟着 `channelOf` 变了,组件本身没换**。
- *     「甲方通道」不再是「面向甲方的角色」,而是「由用户触发在页面上展示的那条
- *     通道」——输入框禁用与屏幕上显示的东西因此仍然是**同一个判据**
- *     (`channelOf`),这正是 bug A 那次修好的一半,不许在这里另立一份。
+ *  5. **「推演中」不再等于「输入框禁用」(bug A,2026-10-05)**:只有**甲方通道**在
+ *     说话对象那个上下文里有在飞的轮才算;内部在跑只显示「内部推进中」。
+ *     运行态按通道派生(`lib/data.ts` 的 `channelActivityOf` / `surfaceStatusOf`)。
+ *  6. **W2-④(2026-10-06):判据的成分跟着 `channelOf` 变了** —— 输入框与屏幕上显示的
+ *     东西永远是同一个判据,不许在这里另立一份。
  */
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { inFlightTurns, useChatStore } from "@/stores/chat";
 import { useSettingsStore, activeProviderOf } from "@/stores/settings";
 import { MessageList } from "./MessageList";
 import { ChatComposer } from "./ChatComposer";
-import { Pill, RedNote } from "@/components/ui/primitives";
+import { RedNote } from "@/components/ui/primitives";
 import { projectLocation } from "@/lib/entityMeta";
 import { toHash } from "@/app/router";
-import { actionItemsOf, cardsUnavailableOf, streamFactsOf } from "@/entities/streamCards";
+import { cardsUnavailableOf } from "@/entities/streamCards";
+import {
+  bmActionRowsOf,
+  bmStreamFactsOf,
+  chatTargetOf,
+  factsInWindow,
+  targetSpeaks,
+  type ChatTarget,
+} from "@/entities/bmStream";
 import { ActionRail } from "./ActionRail";
+import type { PlanCardContext } from "./StreamFacts";
 import {
   channelActivityOf,
   channelContextOf,
@@ -45,36 +59,92 @@ import {
   remoteClaimsRunning,
   REMOTE_WATCH_INTERVAL_MS,
   surfaceStatusOf,
-  useClientQuestions,
-  useHarnessRoles,
-  useProjectDetail,
-  useProjectLive,
   useAgentsDirectory,
-  useProjectMembers,
-  useWorks,
+  useBmActions,
+  useHarnessRoles,
+  useProjectLive,
   type SurfaceStatus,
 } from "@/lib/data";
 
-export function ChatSurface() {
+export function ChatSurface(props: {
+  /** 这条流按哪个项目看(`#/chat?project=X`);`null` = 全部对话(接待 + 全部项目)。 */
+  filter: string | null;
+  /** 换范围:`null` = 看全部,给了项目 id = 只看那个项目。改的是**地址**。 */
+  onScope: (projectId: string | null) => void;
+}) {
   const [input, setInput] = useState("");
+  const filterId = props.filter;
   const status = useChatStore((s) => s.status);
   // ⚠️ 选择器只取**引用稳定**的字段(与 MessageList 同一条):`inFlightTurns(s)`
-  // 每次调用都返回新数组,直接当 selector 会让 useSyncExternalStore 每渲染都
+  // 每次调用都返回新数组,直接当 selector 会让 useSyncExternalStore 每次渲染都
   // 读到「新快照」。
   const inFlight = useChatStore((s) => s.inFlight);
   const inFlightOrder = useChatStore((s) => s.inFlightOrder);
+  // 「说话的对象」—— 2026-12-05 起它不再是「在看哪段对话」(那条流跨项目)。
   const projectId = useChatStore((s) => s.projectId);
   const intakeActive = useChatStore((s) => s.intakeActive);
   const projects = useChatStore((s) => s.projects);
+  const projectsLoading = useChatStore((s) => s.projectsLoading);
+  const contextDecided = useChatStore((s) => s.contextDecided);
   const sendMessage = useChatStore((s) => s.sendMessage);
   const sendInterrupt = useChatStore((s) => s.sendInterrupt);
   const startIntake = useChatStore((s) => s.startIntake);
+  const selectProject = useChatStore((s) => s.selectProject);
+  const loadBmStream = useChatStore((s) => s.loadBmStream);
+  const stream = useChatStore((s) => s.stream);
   const settings = useSettingsStore((s) => s.settings);
   const hasKey = !!activeProviderOf(settings)?.hasApiKey;
 
-  const project = projects.find((p) => p.id === projectId);
-  // 有上下文可说话吗:项目内,或接待会话。两者都没有时(有项目但没选)才禁用。
-  const hasContext = intakeActive || projectId !== null;
+  // 取那条流:进这一页、以及换范围的时候。取第一页还是增量由 store 按手上有什么判。
+  // ⚠️ 用 layout effect:换范围时**先清掉上一个范围的那一份再上屏** —— 异步 effect 会
+  // 让「新范围的名字」与「旧范围的消息」同屏一帧。
+  useLayoutEffect(() => {
+    void loadBmStream(filterId);
+  }, [filterId, loadBmStream]);
+
+  // ── 说话的对象是谁(判据 `chatTargetOf`,纯函数)──────────────────
+  const filterProject = filterId === null ? null : (projects.find((p) => p.id === filterId) ?? null);
+  const listUnreadable = useChatStore((s) => s.error?.code.endsWith("_load_failed") === true);
+  /**
+   * 地址点名的那个项目在不在列表里。`null` = **还判不了**:
+   * 列表没回来、或列表读不到 —— 那时说「项目不存在」是一句假话(读不到 ≠ 不存在)。
+   * 「列表回来了」的判据 = 首屏那次加载走完了(`contextDecided` 由 `decideInitialContext`
+   * 在调 `loadProjects()` 的同一拍置起,所以它为真而 `projectsLoading` 为假 ⇒ 读到过)。
+   */
+  const filterKnown: boolean | null =
+    filterId === null
+      ? null
+      : filterProject !== null
+        ? true
+        : contextDecided && !projectsLoading && !listUnreadable
+          ? false
+          : null;
+  const target = useMemo(
+    () =>
+      chatTargetOf({
+        filterId,
+        filterKnown,
+        listUnreadable,
+        projectId,
+        intakeActive,
+        projectNameOf: (id) => projects.find((p) => p.id === id)?.name ?? null,
+      }),
+    [filterId, filterKnown, listUnreadable, projectId, intakeActive, projects],
+  );
+  const hasContext = targetSpeaks(target);
+  /** 说话的对象是哪个项目(「不指定项目」= `null`)—— 页头「详情」与「项目此刻」行的范围。 */
+  const scopeProjectId =
+    filterId !== null ? (filterProject?.id ?? null) : target.kind === "project" ? target.projectId : null;
+  const scopeProject = scopeProjectId === null ? null : (projects.find((p) => p.id === scopeProjectId) ?? null);
+  const scopeTitle =
+    filterId === null
+      ? "全部对话"
+      : (scopeProject?.name ??
+        (target.kind === "missing"
+          ? "找不到这个项目"
+          : target.kind === "unreadable"
+            ? "项目列表读不到"
+            : "正在打开…"));
 
   /** 当前上下文。`null` = 接待会话(与 `Turn.projectId` 逐字同义,不是通配)。 */
   const contextKey = intakeActive ? null : projectId;
@@ -83,15 +153,10 @@ export function ChatSurface() {
     [inFlight, inFlightOrder],
   );
 
-  // 「谁面向甲方」的两跳输入,与 `MessageList` **同两个来源**(成员表 + 角色能力面)
-  // —— 判据是同一条 `channelOf`,不是这里另立一份。代价是一次重复的成员表请求
-  // (两个组件各读一次 `/api/projects/:id/members`);`/api/harness` 有模块级缓存。
-  //
-  // ⚠️ **W2-④ 起它们的地位降级了**:`channelOf` 的主判据换成了
-  // `Turn.origin`(这一轮为什么存在 / 这个封套是谁发的),
-  // 角色两跳只在 `origin === {source:"unknown"}`(REST 回填出来的历史轮)时
-  // 才被读到。**这里仍要传 `ctx`** —— 否则刷新一次,整段历史按 fail-closed
-  // 全被滤掉,输入框的判据会与屏幕上的内容对不上(见 `lib/data.ts` 的说明)。
+  // 「谁面向甲方」的两跳输入,与 `MessageList` **同两个来源** —— 判据是同一条 `channelOf`,
+  // 不是这里另立一份。⚠️ `channelOf` 的主判据是 `Turn.origin`;角色两跳只在
+  // `origin === {source:"unknown"}` 时才被读到,但**这里仍要传 `ctx`** —— 否则整段历史
+  // 按 fail-closed 被滤掉,输入框的判据会与屏幕上的内容对不上。
   const agents = useAgentsDirectory();
   const harness = useHarnessRoles();
   const ctx = useMemo(
@@ -104,31 +169,8 @@ export function ChatSurface() {
       }),
     [agents.data, harness.roles, harness.ready, intakeActive],
   );
-  // ⚠️ **两个维度都要给**(migration 024):`contextKey` 是「哪个项目」,
-  // `sessionId` 是「这个项目里的哪条线」。只给前一个 ⇒ 一个项目下面所有线的
-  // 消息混进同一个面板。
+  // ⚠️ **两个维度都要给**:`contextKey` 是「哪个项目」,`sessionId` 是「这个项目里的哪条线」。
   const sessionId = useChatStore((s) => s.sessionId);
-  /**
-   * 页头上那个 `› 线名`。
-   *
-   * ⚠️ 必须**订阅** `sessionsByProject`,不能在 `useMemo` 里 `getState()` ——
-   * 那不订阅:索引更新了(比如刚开了一条线)这个值不会重算,页头就停在旧名字上,
-   * 而左栏已经变了 —— 两处读面给出不同答案。
-   *
-   * ⚠️ `null` 的含义要分清:**没选中任何线**(项目刚立项、还没有会话)与
-   * 「有它但那条线没名字」—— 后者显示 `s.title ?? "对话"`。前者**什么都不显示**,
-   * 而不是显示「对话」:那会把「还没到能选线的时候」说成「有一条线没起名」。
-   */
-  const sessionsByProject = useChatStore((s) => s.sessionsByProject);
-  const currentLine = useMemo(() => {
-    if (projectId === null || sessionId === null) return null;
-    const hit = (sessionsByProject[projectId] ?? []).find((s) => s.id === sessionId);
-    if (hit === undefined) return null;
-    // ⚠️ S-G(2026-11-17):主对话不标线名 —— 常态不上屏;只有 thread(交付线 /
-    // 自建线)才是真定位信息。
-    if (hit.kind === "main") return null;
-    return hit.title ?? "对话";
-  }, [projectId, sessionId, sessionsByProject]);
   // 服务端那份「此刻有回合在跑」—— 本地 WS 状态在刷新/切换之后会归零,
   // 那一份是**唯一**还能说出「它还在跑」的东西(见 `surfaceStatusOf` 的第三个参数)。
   const remoteRunning = useChatStore((s) => s.remoteRunning);
@@ -144,7 +186,7 @@ export function ChatSurface() {
   // 话,这一行在这里冒出来就是答非所问)。
   const queuedNote = useChatStore((s) => s.queuedNote);
   const contextNotice = useChatStore((s) => s.contextNotice);
-  /** 「连接断了所以没发出去」那一类错误 —— 它**不是**回合的错,得单独说。 */
+  /** 「连接断了所以没发出去」「没收到送达回执」那一类错误 —— 它**不是**回合的错,得单独说。 */
   const transportError = useChatStore((s) => s.error);
   const activity = useMemo(
     () => channelActivityOf(live, ctx, contextKey, sessionId),
@@ -162,9 +204,8 @@ export function ChatSurface() {
    * 否则会出现「页面上一条甲方消息都没有,而输入框说甲方正在说话」。
    *
    * ⚠️ **2026-11-25(补话)起它不再禁用输入框** —— 此前 `clientBusy` ⇒ 输入框禁用,
-   * 甲方在业务经理回答期间**发不出话**;忙时排队(036)只有在刷新之后、或从别的
-   * 对话线发话时才够得着。现在回答期间可以继续打字发送:发出去的话由服务端补进
-   * 当前这一轮(补不了就排队,两条路都不会丢)。bug A 的纪律原样保留 ——
+   * 甲方在业务经理回答期间**发不出话**。现在回答期间可以继续打字发送:发出去的话由
+   * 服务端补进当前这一轮(补不了就排队,两条路都不会丢)。bug A 的纪律原样保留 ——
    * **内部角色在跑不许锁死输入框**,这一条没有变。
    */
   const clientBusy = activity.client.length > 0;
@@ -240,100 +281,100 @@ export function ChatSurface() {
   const steeredNote = useChatStore((s) => s.steeredNote);
 
   // ── D2:「项目此刻」一行(v3,2026-11-17)──────────────────────────
+  // 说的是**说话对象的那个项目**(看全部对话时它可能只是流里几个项目之一 ⇒ 先点名)。
   // 数据两个来源都**不新增请求路径**:live 走 `useProjectLive` 慢轮询(5s),
   // 计数读左栏同一份 `store.projects`(WS 事件 bump `projectsRevision` 时它会重拉)。
   // 判据在 `lib/data.ts` 的 `projectNowOf`(零态 ⇒ null,整行不渲染;读不到 ⇒ 一行
   // 「运行态读不到」,不渲染成「没人干活」)。
-  const liveNow = useProjectLive(projectId, { pollMs: 5000 });
+  const liveNow = useProjectLive(scopeProjectId, { pollMs: 5000 });
   const nameOf = useCallback(
     (agentId: string) => agents.data.find((a) => a.id === agentId)?.displayName || agentId,
     [agents.data],
   );
   const nowLine = useMemo(() => {
-    if (intakeActive || projectId === null || project === undefined || project === null) return null;
+    if (scopeProjectId === null || scopeProject === null) return null;
     return projectNowOf({
-      projectId,
+      projectId: scopeProjectId,
       live: liveNow.data,
       liveError: liveNow.error,
-      pendingQuestions: project.counts.pendingQuestions,
-      pendingAcceptance: project.counts.pendingAcceptance,
-      openBlockers: project.counts.openBlockers,
+      pendingQuestions: scopeProject.counts.pendingQuestions,
+      pendingAcceptance: scopeProject.counts.pendingAcceptance,
+      openBlockers: scopeProject.counts.openBlockers,
       now: Date.now(),
       nameOf,
     });
-  }, [intakeActive, project, projectId, liveNow.data, liveNow.error, nameOf]);
+  }, [scopeProject, scopeProjectId, liveNow.data, liveNow.error, nameOf]);
 
-  // ── v5(2026-11-20):表态卡进流 ────────────────────────────────────
-  // 详情 + 提问台账 + 工作项清单三份取数实例的**唯一落点**(右栏收件箱退场后,
-  // 「同一份数据一处写加载中、另一处写没有」的判据在这里继续成立:卡由
-  // streamCardsOf 从这三份实例算出,渲染层不再自己拉)。计划卡的旧挂载点
-  // (头部 band)退场 —— 它现在按锚定时刻长在流里,见 MessageList 的 cards。
-  const detailState = useProjectDetail(projectId, { pollMs: 5000 });
-  const questionsState = useClientQuestions();
-  const worksState = useWorks(projectId);
-  /** 表态卡只渲染在主对话线(kind='main')—— 判据见 entities/streamCards.ts 文件头。 */
-  const isMainSession = useMemo(() => {
-    if (intakeActive || projectId === null) return false;
-    if (sessionId === null) return true; // 还没选线 ⇒ 还没有流,这个值此时不影响渲染
-    const hit = (sessionsByProject[projectId] ?? []).find((s) => s.id === sessionId);
-    return hit === undefined ? true : hit.kind === "main";
-  }, [intakeActive, projectId, sessionId, sessionsByProject]);
-  const streamInput = useMemo(
-    () => ({
-      projectId: intakeActive ? null : projectId,
-      isMainSession,
-      detail: {
-        detail: detailState.detail,
-        loading: detailState.loading,
-        error: detailState.error,
-      },
-      questions: {
-        data: questionsState.data,
-        closedProjectQuestions: questionsState.closedProjectQuestions,
-        answered: questionsState.answered,
-        loading: questionsState.loading,
-        error: questionsState.error,
-      },
-      works: { data: worksState.data, loading: worksState.loading, error: worksState.error },
-      unconfirmedCount: project?.counts.unconfirmedWorks ?? 0,
-    }),
-    [intakeActive, projectId, isMainSession, detailState, questionsState, worksState, project],
+  // ── 表态:行动区(未完结)+ 塌缩事实(完结)────────────────────────
+  // 一份取数实例(`GET /api/bm/actions`,每个项目一份事实)同时喂两处,不会两处说法漂移。
+  // 判据仍是 `entities/streamCards.ts` 那一份;逐个项目过一遍的接线在 `entities/bmStream.ts`。
+  const bmActions = useBmActions();
+  const actions = useMemo(
+    () => bmActionRowsOf(bmActions.data, filterId, bmActions.loading, bmActions.error),
+    [bmActions.data, bmActions.loading, bmActions.error, filterId],
   );
-  // V2(2026-11-21):未完结表态 → 行动区(钉在输入区上方,判据 actionItemsOf);
-  // 完结表态 → 流里原地塌缩(streamFactsOf)。同一份输入,不会两处说法漂移。
-  const actions = useMemo(() => actionItemsOf(streamInput), [streamInput]);
-  const facts = useMemo(() => streamFactsOf(streamInput), [streamInput]);
+  const allFacts = useMemo(
+    () => bmStreamFactsOf(bmActions.data, filterId, bmActions.loading, bmActions.error),
+    [bmActions.data, bmActions.loading, bmActions.error, filterId],
+  );
+  // 事实按锚定时刻归并进流,而流是分页的 ⇒ 只留落在**已加载的那段**里的
+  // (判据 `factsInWindow`:更早的属于还没加载的历史,不许堆到流的顶上)。
+  const facts = useMemo(
+    () => factsInWindow(allFacts, { oldestAt: stream.oldest?.at ?? null, more: stream.more }),
+    [allFacts, stream.oldest, stream.more],
+  );
   const cardsUnavailable = cardsUnavailableOf({
-    projectId: intakeActive ? null : projectId,
-    detailError: detailState.error,
-    questionsError: questionsState.error,
+    // 这个判据里的 `null` 只表示「接待会话,没有表态」。这一页的表态范围是**整条流**
+    // (全部项目,或地址点名的那个项目)—— 范围恒在,所以恒给一个非 null 的坐标。
+    projectId: filterId ?? "all",
+    detailError: bmActions.error,
+    questionsError: bmActions.error,
   });
-  const planContext = useMemo(
-    () =>
-      intakeActive || projectId === null || project == null
-        ? null
-        : {
-            projectId,
-            goal: project.goal,
-            acceptanceCriteria: project.acceptanceCriteria,
-            works: { data: worksState.data, loading: worksState.loading, error: worksState.error },
-            onConfirmed: () => void useChatStore.getState().loadProjects(),
-          },
-    [intakeActive, projectId, project, worksState],
-  );
-
+  /** 计划确认卡要的上下文,按项目 id 取 —— 只有出了「确认开工」那一行的项目才需要。 */
+  const plans = useMemo(() => {
+    const out = new Map<string, PlanCardContext>();
+    const byId = new Map(bmActions.data.map((p) => [p.projectId, p]));
+    for (const row of actions) {
+      if (row.item.type !== "confirm" || out.has(row.projectId)) continue;
+      const summary = projects.find((p) => p.id === row.projectId);
+      const factsOfProject = byId.get(row.projectId);
+      // 项目列表还没到 ⇒ 这一行点开暂时没有表单(读不到 ≠ 没有);两份都到了自然会有。
+      if (summary === undefined || factsOfProject === undefined) continue;
+      out.set(row.projectId, {
+        projectId: row.projectId,
+        goal: summary.goal,
+        acceptanceCriteria: summary.acceptanceCriteria,
+        works: { data: factsOfProject.unconfirmedWorks, loading: bmActions.loading, error: bmActions.error },
+        // 确认之后:项目列表重拉(计数变了)+ 表态清单重拉(那一行该消失)—— 推一下
+        // `projectsRevision`,两个读者都挂在它上面。
+        onConfirmed: () =>
+          useChatStore.setState((s) => ({ projectsRevision: s.projectsRevision + 1 })),
+      });
+    }
+    return out;
+  }, [actions, bmActions.data, bmActions.loading, bmActions.error, projects]);
   return (
-    <section className="sansheng-card overflow-hidden flex flex-col" style={{ minHeight: 0 }}>
+    // ⚠️ **必须撑满页卡**(`height: "100%"`)—— V2 外壳把每一页都包在一层整页滚动的容器里
+    // (`App.tsx` 的 `page()`),对话页的根节点如果不定高,就会被消息内容撑到几千像素高:
+    // 输入区与行动区落到视口之外、页面卡又是 `overflow: hidden` ⇒ **说不了话、表不了态**
+    // (2026-12-05 真机走查抓到;master 上选一个有历史的项目同样如此)。撑满之后
+    // **只有消息列表自己滚动**。
+    <section className="sansheng-card overflow-hidden flex flex-col" style={{ minHeight: 0, height: "100%" }}>
       <div
         className="px-4 py-2 flex items-center justify-between flex-none"
         style={{ borderBottom: "1px solid var(--ink-3)" }}
       >
         <div className="flex items-center gap-2 min-w-0">
-          <span style={{ fontSize: 13, color: "var(--bone)" }}>
-            {intakeActive ? "接待" : project ? project.name : "未选项目"}
+          {/* 这条流的**范围**:全部对话,或地址点名的那个项目。 */}
+          <span
+            className="truncate"
+            style={{ fontSize: 13, color: "var(--bone)" }}
+            data-role="bm-scope"
+          >
+            {scopeTitle}
           </span>
           {/* R-B:项目页签退场后,这里是进「项目详情」的常驻入口 */}
-          {!intakeActive && projectId !== null && (
+          {scopeProjectId !== null && (
             <a
               href="#/project"
               title="项目详情:最要紧的事 / 平台记录 / 成本 / 文件系统"
@@ -345,44 +386,18 @@ export function ChatSurface() {
               详情
             </a>
           )}
-          {/*
-            当前在**哪条线**。⚠️ S-G(2026-11-17,减法):**主对话不再标线名** ——
-            主对话是常态,标出来是常驻噪音;只有**交付线/自建线**(thread)才标,
-            因为在 A 线和 B 线说的内容长得一样,那是真定位信息。页签删掉之后,
-            左栏高亮与这里的线名是同一件事的两处读面,必须来自同一个 store 字段。
-            标题可能是一份**交付物**的标题(后端读面兜底),所以不限于甲方起的名。
-          */}
-          {!intakeActive && currentLine !== null && (
-            <>
-              <span style={{ fontSize: 11, color: "var(--ink-3)" }}>›</span>
-              <span
-                className="truncate"
-                style={{ fontSize: 12, color: "var(--bone-dim)", maxWidth: 260 }}
-                title={currentLine}
-              >
-                {currentLine}
-              </span>
-            </>
-          )}
-          {intakeActive && (
-            <>
-              <Pill tone="jade" title="第一个项目之前的那段对话:对齐诉求,谈拢后立项">
-                谈新项目
-              </Pill>
-              {/* 「重新谈」= 左栏 + 新建 的头部冗余入口。
-                  ⚠️ 不是 /new 字面语义:接待消息已落库,这条按钮只重置前端视图
-                  并回到接待入口 —— 不删除已落库的消息。如要真清空接待线,
-                  那是后端新能力,需要单独决策。 */}
-              <button
-                type="button"
-                className="sansheng-button flex-none"
-                style={{ padding: "2px 8px", fontSize: 11 }}
-                onClick={() => void startIntake()}
-                title="回到接待入口 · 只重置视图,不删已落库的消息"
-              >
-                ↻ 重新谈
-              </button>
-            </>
+          {/* ⚠️ 只要地址点名了项目就有「看全部」—— 包括那个项目找不到 / 读不到的时候:
+              那两档的出路正是它,少了它就是一个进得去出不来的地址。 */}
+          {filterId !== null && (
+            <button
+              type="button"
+              className="sansheng-button flex-none"
+              style={{ padding: "2px 8px", fontSize: 11 }}
+              onClick={() => props.onScope(null)}
+              data-role="bm-scope-all"
+            >
+              看全部
+            </button>
           )}
           {/* ⚠️ S-G(2026-11-17,减法):项目状态 pill 与「供应商/模型」已从头部移除 ——
               前者与左栏状态点、项目页重复;后者顶栏健康区已有(同一份 WS ready)。 */}
@@ -390,7 +405,8 @@ export function ChatSurface() {
         <div className="flex items-center gap-2 flex-none ss-meta">
           {/* ⚠️ S-G:五态里只有 **推演中 / 出错** 上屏 —— 就绪/连接中/内部推进中
               是常态或由别处表达(连接态在 composer 的连接行;内部在跑 V2 的
-              「项目此刻」行会接)。常态不上屏,出事才出声。 */}
+              「项目此刻」行会接)。常态不上屏,出事才出声。
+              ⚠️ 这一盏灯说的是**说话对象那个项目**的甲方通道(见文件头那条纪律)。 */}
           {(surface === "streaming" || surface === "error") && (
             <SurfaceStatusIndicator status={surface} />
           )}
@@ -420,10 +436,6 @@ export function ChatSurface() {
         </div>
       </div>
 
-      {/* ── v5:「计划」卡随表态卡一起进了流(按锚定时刻归并,见 MessageList 的
-          cards prop);头部 band 挂载点退场。开关判据仍是服务端算好的计数
-          (unconfirmedCount > 0 ⇒ streamCardsOf 发卡),确认之前一个 token 不花。 */}
-
       {/* ── D2:「项目此刻」(v3,2026-11-17)── 零态整行不渲染(见 projectNowOf)。 */}
       {nowLine !== null && (
         <div
@@ -436,14 +448,20 @@ export function ChatSurface() {
           }}
           data-role="project-now"
         >
+          {/* 看全部对话时,这条流里有好几个项目 —— 这一行说的是哪个项目,得先点名。 */}
+          {filterId === null && (
+            <span className="ss-meta" data-role="project-now-scope">
+              {scopeProject?.name}
+            </span>
+          )}
           {nowLine.unreadable ? (
             <span className="ss-meta">
               运行态读不到
-              {projectId !== null && (
+              {scopeProjectId !== null && (
                 <>
                   {"　"}
                   <a
-                    href={toHash(projectLocation(projectId))}
+                    href={toHash(projectLocation(scopeProjectId))}
                     style={{ color: "var(--cyan)", textDecoration: "underline dotted" }}
                   >
                     看详情
@@ -471,14 +489,8 @@ export function ChatSurface() {
         </div>
       )}
 
-      {/* ⚠️ 原来这里有一整行 `<SessionPicker />`(对话线的横向页签)。它已移到
-          左栏做成**二级目录**(见 `HistoryRail.tsx` 的文件头):横向页签在 9 条线
-          时被压成「一个字一行」且右边几个按钮点不到,而左栏的纵向列表天然可滚动。
-          「我在哪条线」现在由上面页头那个 `› 线名` 承担 —— 页签删掉后,左栏高亮
-          与页头标题是同一件事的两处读面,必须来自同一个 store 字段。 */}
-
       {/* ⚠️ **上下文刚换过时的那一句解释**(2026-10-06 真机事故的修复)。
-          接待会话里立项 → 服务端把消息整体迁进新项目 → 界面切过去。
+          接待会话里立项 → 服务端把消息整体迁进新项目 → 说话的对象切过去。
           迁移是对的,但**切换必须有解释**:否则用户经历的是「我发了句话、
           等了很久、界面变了、我的话不知道去哪了」。
           它不是一条平台记录(库里不该为界面提示多写一行),所以是前端状态。 */}
@@ -516,18 +528,23 @@ export function ChatSurface() {
       {/*
         ⚠️ **「没发出去」必须看得见** —— 用户那句话还稳稳地停在屏幕上(除非它压根
         没上屏),而服务端一条也没收到。静默它 = 用户以为消息到了。
+        `send_unconfirmed`(2026-12-05):那句话乐观上屏了,但**送达回执一直没来**
+        (15 秒)—— 回执丢了之后未必再有重取,不说的话那一句会一直挂在流里,
+        看起来像已经发出去了。两种都在这一行说。
       */}
-      {transportError !== null && transportError.code === "socket_disconnected" && (
-        <RedNote
-          className="flex-none"
-          style={{
-            padding: "6px 16px", fontSize: 11, lineHeight: "1.6",
-            background: "var(--ink-1)", borderBottom: "1px solid var(--ink-3)",
-          }}
-        >
-          {transportError.message}
-        </RedNote>
-      )}
+      {transportError !== null &&
+        (transportError.code === "socket_disconnected" || transportError.code === "send_unconfirmed") && (
+          <RedNote
+            className="flex-none"
+            style={{
+              padding: "6px 16px", fontSize: 11, lineHeight: "1.6",
+              background: "var(--ink-1)", borderBottom: "1px solid var(--ink-3)",
+            }}
+            data-role="send-failed"
+          >
+            {transportError.message}
+          </RedNote>
+        )}
 
       {/*
         036(2026-11-22):「已排队」那一行 —— 甲方在收件人正跑回合时说了话,
@@ -565,11 +582,58 @@ export function ChatSurface() {
         </div>
       )}
 
-      <MessageList facts={facts} />
+      <MessageList facts={facts} filter={filterId} />
 
       {/* V2 行动区:四个「等你动作」状态点钉在输入区上方 —— 位置恒定,
-          不随对话滚动漂移(v5 流内卡的病);零待办整区消失。 */}
-      <ActionRail actions={actions} unavailable={cardsUnavailable} plan={planContext} />
+          不随对话滚动漂移(v5 流内卡的病);零待办整区消失。2026-12-05 起跨项目。 */}
+      <ActionRail
+        actions={actions}
+        unavailable={cardsUnavailable}
+        plans={plans}
+        showProject={filterId === null}
+      />
+
+      {/* 「发给谁」—— 看全部对话时可以选;地址点名了项目时锁定为它(见 chatTargetOf)。 */}
+      <div className="flex-none flex items-center gap-2 px-4 ss-meta" data-role="bm-target" data-target-kind={target.kind}>
+        <span>发给</span>
+        {filterId !== null ? (
+          <span className="ss-bm-target-name" style={{ color: "var(--bone)" }}>
+            {scopeProject?.name ?? scopeTitle}
+          </span>
+        ) : (
+          <>
+            <select
+              className="ss-bm-target-select"
+              aria-label="发给谁"
+              data-role="bm-target-select"
+              value={target.kind === "project" ? target.projectId : ""}
+              onChange={(e) => {
+                const next = e.target.value;
+                if (next === "") void startIntake();
+                else void selectProject(next);
+              }}
+            >
+              <option value="">不指定项目 · 谈新项目</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            {target.kind === "project" && (
+              <button
+                type="button"
+                className="sansheng-button"
+                style={{ padding: "1px 8px", fontSize: 11 }}
+                onClick={() => props.onScope(target.projectId)}
+                data-role="bm-target-focus"
+              >
+                只看这个项目
+              </button>
+            )}
+          </>
+        )}
+      </div>
 
       <ChatComposer
         value={input}
@@ -587,7 +651,7 @@ export function ChatSurface() {
             : socketStatus === "connecting"
               ? "连接中…"
               : !hasContext
-                ? "先在左栏选一个项目,或点「+ 新建」开始聊"
+                ? targetPlaceholderOf(target)
                 : !hasKey
                   ? "请先在「设置」配置 API Key"
                   : steerable
@@ -599,6 +663,26 @@ export function ChatSurface() {
       />
     </section>
   );
+}
+
+/**
+ * 「现在发不了」时输入框里写什么(纯函数,导出给测试)—— 四档各有各的原因,
+ * 不许合成一句「先选上下文」:那一档在新形态里已经不存在(缺省就能说)。
+ */
+export function targetPlaceholderOf(target: ChatTarget): string {
+  switch (target.kind) {
+    case "undecided":
+      return "项目列表还在加载…";
+    case "switching":
+      return "正在打开这个项目的对话…";
+    case "missing":
+      return "地址里的项目不在列表里 —— 点「看全部」";
+    case "unreadable":
+      return "项目列表读不到 —— 左栏里有原因";
+    case "intake":
+    case "project":
+      return "说点什么…";
+  }
 }
 
 /**

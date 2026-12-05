@@ -14,8 +14,11 @@
 import io
 import subprocess
 import sys
+from pathlib import Path
 
-ROOT = "/root/projects/sansheng"
+# 仓库根按脚本位置算(2026-12-05 改):原先写死 `/root/projects/sansheng` —— 那是另一台机器上的路径,
+# 在本机上一跑就 FileNotFoundError ⇒ 这份自检在这里从来没跑过。
+ROOT = str(Path(__file__).resolve().parent.parent)
 
 CASES = [
     (

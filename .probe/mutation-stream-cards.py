@@ -37,8 +37,9 @@ MUTATIONS = [
      "      consumed: row.consumedAt !== null,",
      "      consumed: true,"),
     # M6:行动区挂载点拆掉 —— 判据全在、界面没有读者(「代码里写了 ≠ 有读者」)
+    # (2026-12-05 批 1.2:行动区跨项目 —— 挂载点改成多行写法,行动项每行带项目名。)
     ("web/src/features/chat/ChatSurface.tsx",
-     "<ActionRail actions={actions} unavailable={cardsUnavailable} plan={planContext} />",
+     "      <ActionRail\n        actions={actions}\n        unavailable={cardsUnavailable}\n        plans={plans}\n        showProject={filterId === null}\n      />",
      ""),
     # M7:读不到静默 —— 行动区把读失败吞成「没有」
     ("web/src/features/chat/ActionRail.tsx",

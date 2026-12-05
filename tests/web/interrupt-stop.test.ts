@@ -187,7 +187,19 @@ describe("interruptAvailableOf · 「此刻能不能停」", () => {
   it("**收窄**:内部在跑但 scope=client 判否 —— ChatSurface 必须把 scope 传进去(源码级)", () => {
     // 判据两头同源:前端不给入口 + 发出的指令带 `channel: "client"`,
     // 服务端按同一份判据只停甲方通道。前端那一半在 ChatSurface 的调用点上。
-    expect(chatSurface).toContain('scope: "client"');
+    // ⚠️ 钉的是**调用本身**,不是「这几个字出现过」(2026-12-05 加严):调用点上方那段
+    // 注释里也写着 `{ scope: "client" }` —— 只查字串的话,把实参删掉它照样绿。
+    expect(chatSurface).toMatch(
+      /const interruptible = interruptAvailableOf\(activity, remoteRunning, socketStatus, \{\s*scope: "client",?\s*\}\);/,
+    );
+  });
+
+  it("**收窄**:传输层不许把 channel 丢掉(指令到了服务端却退化成停全部,源码级)", () => {
+    // 同一条判据的第三头:store 把 `"client"` 交给 socket,socket 必须原样放进指令 ——
+    // 少了这一头,前两头的收窄到了线上就作废(此前没有任何测试钉这一行)。
+    expect(read("web/src/lib/ws.ts")).toContain(
+      'return this.send({ type: "interrupt", projectId, ...(channel ? { channel } : {}) });',
+    );
   });
 });
 
@@ -363,7 +375,10 @@ describe("接线 · 中断入口", () => {
   });
 
   it("⚠️ 左栏不许把「他正忙着」说成「加载失败」(那是一句假话:列表没加载失败)", () => {
-    expect(historyRail).toContain('error.code.endsWith("_load_failed")');
+    // ⚠️ 判据要够锋利(2026-12-05 加严):错误块**挂出来的条件**必须就是「项目列表读失败」——
+    // 只查错误码出现没出现的话,把开关换成「有任何错误」它照样绿。
+    expect(historyRail).toContain('const loadFailed = error !== null && error.code.endsWith("_load_failed");');
+    expect(historyRail).toContain("{loadFailed && error !== null && (");
   });
 });
 

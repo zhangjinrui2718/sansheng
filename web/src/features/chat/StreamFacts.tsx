@@ -6,6 +6,8 @@
  * 上方);流里只留塌缩事实(已答复/已裁决/已确认开工)—— 与 `HiddenNotice`
  * 同一格语言:它不是消息、不再可操作,只是**留在原地的历史事实**。
  * 判据在 `entities/streamCards.ts` 的 `streamFactsOf`(锚定时刻见其文件头)。
+ * 跨项目的接线(逐个项目过一遍判据 + 带项目名 + 只留已加载的那段)在
+ * `entities/bmStream.ts`。
  *
  * ⚠️ `PlanCardContext` 仍从这里导出(行动区与 ChatSurface 共用这个形状)。
  */
@@ -23,11 +25,20 @@ export interface PlanCardContext {
 }
 
 export function StreamFactView({ fact }: { fact: StreamFact }) {
+  // 跨项目流里的事实带着项目名(`scope`,只在「看全部对话」时给):一条事实按锚定时刻
+  // 归并,可能落在**别的项目**的两句话之间 —— 不标出来就不知道它在说谁。
+  const scope =
+    fact.scope === undefined ? null : (
+      <span className="ss-fact-scope" data-role="stream-fact-scope">
+        {fact.scope}
+      </span>
+    );
   switch (fact.kind) {
     case "answered":
       return (
         <div className="flex justify-center" data-role="stream-answered">
           <div className="ss-note" style={{ fontSize: 11, textAlign: "center" }}>
+            {scope}
             {fact.consumed
               ? `已答复「${excerpt(fact.question, 20)}」 · 已落 decision 工件`
               : `已答复「${excerpt(fact.question, 20)}」 · 整理中`}
@@ -38,6 +49,7 @@ export function StreamFactView({ fact }: { fact: StreamFact }) {
       return (
         <div className="flex justify-center" data-role="stream-verdict">
           <div className="ss-note" style={{ fontSize: 11, textAlign: "center" }}>
+            {scope}
             {`${fact.verdict === "accept" ? "已接受" : "要改"}「${excerpt(fact.title, 20)}」${
               fact.note !== null && fact.note.length > 0 ? ` · ${excerpt(fact.note, 30)}` : ""
             } · ${fmtTime(fact.at)}`}
@@ -48,6 +60,7 @@ export function StreamFactView({ fact }: { fact: StreamFact }) {
       return (
         <div className="flex justify-center" data-role="stream-plan-confirmed">
           <div className="ss-note" style={{ fontSize: 11, textAlign: "center" }}>
+            {scope}
             {`已确认开工 · ${fact.count} 条`}
           </div>
         </div>

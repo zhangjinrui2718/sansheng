@@ -17,7 +17,9 @@ ROOT = Path(__file__).resolve().parent.parent
 TEXT_BUDGET = ROOT / "tests/web/text-budget.test.ts"
 ANNOTATION = ROOT / "tests/web/annotation-budget.test.ts"
 WORKS = ROOT / "web/src/routes/Works.tsx"
-MEMBERS = ROOT / "web/src/routes/Members.tsx"
+# M2 的落点(2026-12-05 改):原先在成员页的页签上,那排页签 2026-11-20 就删了 ⇒ 锚点
+# 早已找不到、这条变异一直没施加(实跑才看出来)。换到一个稳定存在的行:左栏项目行的属性列表。
+RAIL = ROOT / "web/src/components/shell/HistoryRail.tsx"
 
 
 def run_vitest(target: str) -> tuple[bool, str]:
@@ -77,9 +79,10 @@ MUTATIONS = [
     # M2 模板悬停塞一段 50 字 ⇒ annotation-budget ⑩ 红
     Mutation(
         "M2 模板悬停超长",
-        MEMBERS,
-        'role="tab"',
-        'role="tab"\n            title={"这一段变异自检用的悬停文本有整整五十个中文字符它必须被第十条判据当场抓住否则判据就是假的啦啦啦啦啦啦啦"}',
+        RAIL,
+        '          data-role="rail-project"\n',
+        '          data-role="rail-project"\n'
+        '          title={"这一段变异自检用的悬停文本有整整五十个中文字符它必须被第十条判据当场抓住否则判据就是假的啦啦啦啦啦啦啦"}\n',
         "tests/web/annotation-budget.test.ts",
         "⑩ 的 per-literal 预算没生效",
     ),

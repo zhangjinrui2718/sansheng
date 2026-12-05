@@ -132,8 +132,9 @@ export function nextThing(facts: DashboardFacts): NextThing {
       key: "next_waiting_client",
       label: `有 ${facts.pendingQuestions.count} 个问题等你答`,
       why: "还没等到你的回答 —— 球在你这边,平台动不了",
-      to: { route: "chat", params: {} },
-      action: "要你动作 —— 对话页右下角「待答」",
+      // 地址带项目 id:那条对话是跨项目的,不带范围就落不到这个项目的提问上。
+      to: { route: "chat", params: facts.projectId ? { project: facts.projectId } : {} },
+      action: "要你动作 —— 对话页输入区上方的行动区",
     };
   }
 
@@ -244,7 +245,7 @@ export function countCards(facts: CountCardFacts, projectId: string | null): Cou
       key: "questions",
       label: "待答",
       value: facts.pendingQuestions,
-      to: { route: "chat", params: {} },
+      to: { route: "chat", params: projectId ? { project: projectId } : {} },
       title: "等甲方回答的问题数",
     },
     {

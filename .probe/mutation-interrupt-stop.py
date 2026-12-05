@@ -27,8 +27,8 @@ TEST_FILES = [
     "tests/platform/interrupt.test.ts",
 ]
 DATA = "web/src/lib/data.ts"
-COMPOSER = "web/src/components/chat/ChatComposer.tsx"
-SURFACE = "web/src/components/chat/ChatSurface.tsx"
+COMPOSER = "web/src/features/chat/ChatComposer.tsx"
+SURFACE = "web/src/features/chat/ChatSurface.tsx"
 STORE = "web/src/stores/chat.ts"
 WS = "web/src/lib/ws.ts"
 SERVE = "src/platform/host/serve.ts"
@@ -66,13 +66,12 @@ CASES = [
     (
         "M5 `runtime !== \"host\"` 不再看(把「读不到」说成「一个人都没在跑」)",
         STORE,
+        # (2026-12-05 批 1.2 store:两个读面(接待 / 项目)收进 `liveTurnsOfContext`,
+        #  「读不到」在那儿统一交回 `null` —— 变异点跟着搬,判据还是那一条。)
         [(
-            "        const live = (await api.getProjectLive(projectId as string)).live;\n"
-            "        if (live.runtime !== \"host\") {\n"
-            "          set({ remoteRunning: null });\n"
-            "          return null;\n"
-            "        }\n",
-            "        const live = (await api.getProjectLive(projectId as string)).live;\n",
+            "  const live = (await api.getProjectLive(projectId)).live;\n"
+            "  if (live.runtime !== \"host\") return null;\n",
+            "  const live = (await api.getProjectLive(projectId)).live;\n",
         )],
     ),
     (
@@ -98,7 +97,7 @@ CASES = [
     ),
     (
         "M9 「他正忙着」那条拒收在对话页看不见(用户以为消息到了)",
-        "web/src/components/chat/MessageList.tsx",
+        "web/src/features/chat/MessageList.tsx",
         [(
             '          {error && (status === "error" || error.code === "busy") && (',
             '          {error && status === "error" && (',
@@ -124,18 +123,33 @@ CASES = [
         "M12 左栏把「他正忙着」说成「加载失败」(一句关于系统状态的假话)",
         "web/src/components/shell/HistoryRail.tsx",
         [(
-            '            {error.code.endsWith("_load_failed") ? `加载失败: ${error.message}` : error.message}',
-            "            加载失败: {error.message}",
+            "        {loadFailed && error !== null && (\n",
+            "        {error !== null && (\n",
         )],
     ),
     # ── 第二波:「按了没反应」的两半 ─────────────────────────────────
     (
         "M13 中断登记挪回 await 之后(「停止」落在建会话那段时间里 ⇒ 落到空气上)",
         "src/platform/host/serve.ts",
+        # (2026-12-05 重定锚:登记从「一个 abort」变成了一条记录(补话那一批),判据不变 ——
+        #  登记必须在第一次 await 之前,否则中断消息在回合还卡在建会话里时就落到了空气上。)
         [(
-            "    inflight.set(inflightKey, abortThisTurn);\n\n"
-            "    const got = await getOrCreateSession({ projectId, agentId, sessionId });",
-            "    const got = await getOrCreateSession({ projectId, agentId, sessionId });",
+            "    inflight.set(inflightKey, {\n"
+            "      abort: abortThisTurn,\n"
+            "      trigger,\n"
+            "      steer,\n"
+            "      steered: () => steerState?.steered ?? 0,\n"
+            "    });\n"
+            "\n"
+            "    const got = await getOrCreateSession({ projectId, agentId, sessionId });\n",
+            "    const got = await getOrCreateSession({ projectId, agentId, sessionId });\n"
+            "    inflight.set(inflightKey, {\n"
+            "      abort: abortThisTurn,\n"
+            "      trigger,\n"
+            "      steer,\n"
+            "      steered: () => steerState?.steered ?? 0,\n"
+            "    });\n"
+            "\n",
         ), (
             "    const session = got.session;\n    sessionRef = session;",
             "    const session = got.session;\n    sessionRef = session;\n"
@@ -246,11 +260,10 @@ CASES = [
     (
         "M23 重连之后不对账(本地那张轮表永远留着过期的那几轮)",
         STORE,
+        # (2026-12-05 批 1.2 store:对账改成跨上下文 —— 过期轮先攒进一个集合,`size > 0` 才收。)
         [(
-            "    const stale = staleTurnIds(local, runningAgentIds);\n"
-            "    if (stale.length === 0) return;",
-            "    const stale = staleTurnIds(local, runningAgentIds);\n"
-            "    if (stale.length >= 0) return;",
+            "    if (stale.size > 0) {\n      const kept = (",
+            "    if (stale.size < 0) {\n      const kept = (",
         )],
     ),
     # ── 第四波(2026-11-11):范围收窄 ─────────────────────────────
@@ -259,10 +272,11 @@ CASES = [
     (
         "M24 服务端忽略 channel(带 client 的中断把内部角色一起停 —— 回到超集)",
         SERVE,
+        # ⚠️ 旧写法(`channel === undefined || …`)是**空操作**:上面两行本来就先放行了
+        # `channel === undefined`,改完与原文等价 ⇒ 永远绿(2026-12-05 实跑发现,改真改坏)。
         [(
             "          return channelForAgent(db, agentId) === channel;",
-            "          return channel === undefined || channelForAgent(db, agentId) === channel;\n"
-            "          // MUT-INVALID",
+            "          return true;",
         )],
     ),
     (
