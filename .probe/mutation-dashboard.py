@@ -42,8 +42,8 @@ CASES = [
     (
         "M4 阻塞的地址丢掉项目 id(半个地址:只在「正好在看那个项目」时成立)",
         "web/src/lib/dashboard.ts",
-        '      to: blockerLocation(high[0]?.id ?? "", facts.projectId),',
-        '      to: blockerLocation(high[0]?.id ?? ""),',
+        '      to: blockerLocation(facts.projectId, high[0]?.id ?? ""),',
+        '      to: blockerLocation("", high[0]?.id ?? ""),',
         ["tests/web/project-dashboard.test.ts"],
     ),
     (
@@ -62,21 +62,21 @@ CASES = [
     ),
     (
         "M7 计数卡自己数一遍(与服务端算好的 counts 漂开)",
-        "web/src/routes/ProjectDetail.tsx",
+        "web/src/features/projects/ProjectOverview.tsx",
         "          works: detail?.counts.works ?? 0,",
         "          works: (detail?.works ?? []).length,",
         ["tests/web/project-dashboard.test.ts"],
     ),
     (
         "M8 项目页又把工作项列表画一遍(一个实体渲染两处 ⇒ 关联丢)",
-        "web/src/routes/ProjectDetail.tsx",
+        "web/src/features/projects/ProjectOverview.tsx",
         "      {detail && <DashboardCards cards={cards} next={next} />}",
         "      {detail && <DashboardCards cards={cards} next={next} />}\n      {detail && detail.works.map((w) => (\n        <div key={w.id}>{w.title}</div>\n      ))}",
         ["tests/web/project-dashboard.test.ts"],
     ),
     (
         "M9 页面自己判档位(判据从一处散成两处)",
-        "web/src/routes/ProjectDetail.tsx",
+        "web/src/features/projects/ProjectOverview.tsx",
         "  const next = useMemo(() => nextThing(dashboardFacts), [dashboardFacts]);",
         '  const next = useMemo(() => (dashboardFacts.blockers.data.length > 0\n    ? { key: "next_high_blocker", label: "有阻塞", why: "", action: "", to: null }\n    : nextThing(dashboardFacts)), [dashboardFacts]);',
         ["tests/web/project-dashboard.test.ts"],

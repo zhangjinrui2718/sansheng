@@ -14,6 +14,12 @@
  *    (它与工作项页各渲染一遍同一个实体,而两处各渲染一遍的地方,**关联必然丢**)。
  *
  * ⚠️ 判据里刻意**没有**「排版好不好看」:那不是判据,是审美。
+ *
+ * ── 2026-12-05(领域模型重构批 1)──────────────────────────────────
+ * 仪表盘从项目首页搬进**项目详情的「概览」分段**(`features/projects/ProjectOverview.tsx`;
+ * `routes/ProjectDetail.tsx` 拆成概览 / 记录两个文件)。项目从地址来、由外壳当 prop 给 ——
+ * 于是多出一条判据:**每张卡、每一档的地址都自带项目**(界面里没有「当前项目」,
+ * 不带项目的地址落到项目页就是「找不到这个项目」)。
  */
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
@@ -30,7 +36,7 @@ import type { BlockerView, ProjectLiveView, WorkView } from "../../shared/types/
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string): string => readFileSync(join(here, "..", "..", rel), "utf8");
 
-const projectDetail = read("web/src/routes/ProjectDetail.tsx");
+const projectOverview = read("web/src/features/projects/ProjectOverview.tsx");
 const dashboard = read("web/src/lib/dashboard.ts");
 // v5(2026-11-20):右栏收件箱退场,详情实例的唯一落点搬到了对话页本体。
 const chatSurface = read("web/src/features/chat/ChatSurface.tsx");
@@ -133,6 +139,8 @@ describe("「现在最要紧的一件事」:档位顺序", () => {
     expect(t.to).not.toBeNull();
     expect(toHash(t.to!)).toContain("project=p_1");
     expect(toHash(t.to!)).toContain("blocker=b_1");
+    // 落在项目详情的「记录」分段(阻塞住在那里)
+    expect(toHash(t.to!)).toContain("section=records");
   });
 
   it("②b 低危阻塞**不**触发这一档(严重度是判据的一部分)", () => {
@@ -157,13 +165,16 @@ describe("「现在最要紧的一件事」:档位顺序", () => {
       }),
     );
     expect(t.key).toBe("next_waiting_client");
+    // 对话页的范围地址自带项目(不带范围就落不到这个项目的提问上)
+    expect(t.to).toEqual({ route: "chat", params: { project: "p_1" } });
   });
 
-  it("④ 等甲方验收", () => {
+  it("④ 等甲方验收 ⇒ 落到项目详情的「交付物」分段,地址自带项目", () => {
     const t = nextThing(
       facts({ pendingAcceptance: { count: 1, loading: false, error: null } }),
     );
     expect(t.key).toBe("next_waiting_acceptance");
+    expect(t.to).toEqual({ route: "projects", params: { project: "p_1", section: "deliverables" } });
   });
 
   it("⑤ 停了的工作项(失败)⇒ 这一档说「平台会自己重划范围」", () => {
@@ -172,6 +183,9 @@ describe("「现在最要紧的一件事」:档位顺序", () => {
     );
     expect(t.key).toBe("next_stalled_work");
     expect(t.action).toContain("不需要你动作");
+    // 变异自检:项目换了,地址跟着换(地址取自 `facts.projectId`,不是写死的)
+    const other = nextThing(facts({ projectId: "p_9", works: { data: [work({ status: "failed" })], loading: false, error: null } }));
+    expect(toHash(other.to!)).toContain("project=p_9");
   });
 
   it("⑥ 正在跑 ⇒ 有这一档,但明说「不需要你动作」", () => {
@@ -230,11 +244,30 @@ describe("计数卡", () => {
       },
       "p_1",
     );
+    expect(cards.map((c) => c.key)).toEqual(["works", "openWorks", "artifacts", "blockers", "questions", "acceptance"]);
     for (const c of cards) {
       expect(c.to).not.toBeNull();
       const href = toHash(c.to!);
       expect(href.startsWith("#/")).toBe(true);
+      // ⚠️ 每张卡都自带项目 —— 界面里没有「当前项目」了,不带项目的地址是半个地址
+      expect(href, `${c.key} 这张卡不带项目`).toContain("project=p_1");
     }
+  });
+
+  it("⚠️ 地址里的项目取自入参(写死一个项目 = 所有项目的卡都指到同一个地方)", () => {
+    const cards = countCards(
+      {
+        works: 1,
+        openWorks: 1,
+        artifacts: 1,
+        pendingQuestions: 1,
+        openBlockers: 1,
+        pendingAcceptance: 1,
+      },
+      "p_9",
+    );
+    expect(cards).toHaveLength(6);
+    for (const c of cards) expect(toHash(c.to!), `${c.key} 没跟着入参换项目`).toContain("project=p_9");
   });
 
   it("⚠️ 阻塞那张卡带项目 id —— 阻塞只存在于某一个项目里", () => {
@@ -252,6 +285,17 @@ describe("计数卡", () => {
     const b = cards.find((c) => c.key === "blockers");
     expect(b).toBeDefined();
     expect(toHash(b!.to!)).toContain("project=p_1");
+    // 且各卡落在各自的分段里(工作项 / 工件 / 记录 / 交付物;「待答」去对话页)
+    const sectionOfCard = (key: string): string | undefined => {
+      const c = cards.find((x) => x.key === key);
+      return c?.to?.route === "projects" ? c.to.params["section"] : undefined;
+    };
+    expect(sectionOfCard("works")).toBe("works");
+    expect(sectionOfCard("openWorks")).toBe("works");
+    expect(sectionOfCard("artifacts")).toBe("artifacts");
+    expect(sectionOfCard("blockers")).toBe("records");
+    expect(sectionOfCard("acceptance")).toBe("deliverables");
+    expect(cards.find((c) => c.key === "questions")?.to).toEqual({ route: "chat", params: { project: "p_1" } });
   });
 });
 
@@ -272,7 +316,7 @@ describe("排版:卡片是真链接", () => {
       createElement(DashboardCards, { cards, next: nextThing(facts()) }),
     );
     expect(html).toContain("<a ");
-    expect(html).toContain('href="#/works"');
+    expect(html).toContain('href="#/projects?project=p_1&amp;section=works"');
     // ⚠️ 负样本:onClick 改 hash 会让「右键复制地址」消失,而页面看起来一模一样。
     expect(html).not.toContain("onclick");
   });
@@ -280,24 +324,24 @@ describe("排版:卡片是真链接", () => {
 
 // ── 接线(源码级)────────────────────────────────────────────────────
 
-describe("接线:项目页降级为仪表盘", () => {
-  it("⚠️ 项目页**不再**渲染工作项列表 —— 一个实体只渲染一处", () => {
+describe("接线:项目详情的概览分段 = 仪表盘", () => {
+  it("⚠️ 概览**不再**渲染工作项列表 —— 一个实体只渲染一处(列表在「工作项」分段)", () => {
     // 负样本。改版前这里是 `detail.works.map(...)`。
-    expect(stripComments(projectDetail)).not.toContain("detail.works.map(");
+    expect(stripComments(projectOverview)).not.toContain("detail.works.map(");
   });
 
-  it("项目页挂了仪表盘", () => {
-    expect(projectDetail).toContain("<DashboardCards");
+  it("概览挂了仪表盘", () => {
+    expect(projectOverview).toContain("<DashboardCards");
   });
 
   it("⚠️ 计数读服务端算好的 detail.counts —— 不许自己数一遍", () => {
     // 自己数一遍会与左栏徽标漂开,而「两个地方显示不同的数字」是最难查的一类病。
-    expect(stripComments(projectDetail)).toContain("detail?.counts.works");
-    expect(stripComments(projectDetail)).toContain("detail?.counts.pendingAcceptance");
+    expect(stripComments(projectOverview)).toContain("detail?.counts.works");
+    expect(stripComments(projectOverview)).toContain("detail?.counts.pendingAcceptance");
   });
 
   it("⚠️ 档位名只允许出现在 lib/dashboard.ts —— 页面不许自己判「哪件最要紧」", () => {
-    const page = stripComments(projectDetail);
+    const page = stripComments(projectOverview);
     // ⚠️ 档位名带 `next_` 前缀是有意的:**`orgState.ts` 的派生状态里已经有
     // `waiting_client` / `unreadable` 两个同名键**(那是「组织运行态」那一套)。
     // 两套**不同的**状态机用同一批词 ⇒ grep 一次出来两个意思 ⇒ 前缀把它们隔开。
@@ -324,6 +368,16 @@ describe("接线:项目页降级为仪表盘", () => {
       read("web/src/features/chat/StreamFacts.tsx"),
     ];
     expect(readers.filter((f) => f.includes("useBmActions(")).length).toBe(1);
+  });
+
+  it("⚠️ 概览分段的项目来自外壳(地址),不读 store 的「当前项目」", () => {
+    const page = stripComments(projectOverview);
+    expect(page).toContain("<DashboardCards cards={cards} next={next} />");
+    expect(page).not.toMatch(/useChatStore\(\(s\) => s\.projectId\)/);
+    expect(page).not.toMatch(/selectProject\(/);
+    // `facts.projectId` 必须真被用上(写死一个常量项目 = 所有项目的卡都指到同一个地方)
+    expect(page).toMatch(/projectId,\s+works:\s*\{/);
+    expect(page).toMatch(/countCards\([\s\S]*\},\s*projectId,\s*\)/);
   });
 });
 

@@ -88,9 +88,9 @@ export interface RelationContext {
   /**
    * 这些实体属于**哪个项目**。
    *
-   * ⚠️ **阻塞的地址要靠它** —— 阻塞是项目级实体,它的地址必须带项目 id,
-   * 否则那是一条「只在你正好看着那个项目时才成立」的半个地址(见
-   * `entityMeta.blockerLocation`)。
+   * ⚠️ **成员那一组关系的地址要靠它**(成员自己不带项目;工件 / 环节 / 阻塞的地址
+   * 用它们各自带的 `projectId`)—— 项目内的地址必须带项目 id,否则那是一条
+   * 「只在你正好看着那个项目时才成立」的半个地址(见 `entityMeta`)。
    */
   projectId?: string | null;
   works?: Loadable<readonly WorkView[]>;
@@ -181,6 +181,26 @@ const findArtifact = (data: Resolved, id: string): ArtifactView | undefined =>
   data.artifacts?.find((a) => a.id === id);
 
 /**
+ * 这一组关系属于**哪个项目** —— 主角自己带着的那一个(成员没有),拿不到退回上下文里的。
+ * 项目内的地址一律自带项目(`entityMeta`,2026-12-05 起):界面里没有「当前项目」,
+ * 不带项目的地址是只在你正好看着那个项目时才成立的半个地址。
+ */
+function projectOf(subject: RelationSubject, data: Resolved): string | null {
+  if (subject.kind === "artifact") return subject.artifact.projectId;
+  if (subject.kind === "work") return subject.work.projectId;
+  if (subject.kind === "blocker") return subject.blocker.projectId;
+  return data.projectId ?? null;
+}
+
+/** 项目内的地址;**拿不到项目 ⇒ 不编地址**(目标如实显示成没有地址)。 */
+function located(
+  projectId: string | null,
+  build: (projectId: string) => AppLocation,
+): AppLocation | null {
+  return projectId === null ? null : build(projectId);
+}
+
+/**
  * 一组关系的**固定顺序**。⚠️ 这是「同一份输入 ⇒ 同一组事实、同一顺序」的落点。
  */
 const GROUPS: Readonly<Record<RelationSubject["kind"], readonly GroupSpec[]>> = {
@@ -192,6 +212,7 @@ const GROUPS: Readonly<Record<RelationSubject["kind"], readonly GroupSpec[]>> = 
       compute: (subject, data) => {
         if (subject.kind !== "artifact") return [];
         const a = subject.artifact;
+        const pid = projectOf(subject, data);
         const items: RelationItem[] = [];
         // 出边:它自己声明的(父工件 / 依赖 / 回答)。
         for (const link of a.links) {
@@ -199,7 +220,7 @@ const GROUPS: Readonly<Record<RelationSubject["kind"], readonly GroupSpec[]>> = 
           items.push({
             rel: ARTIFACT_REL_WORDS[link.rel] ?? link.rel,
             label: titleOfArtifact(target) ?? link.targetId,
-            to: artifactLocation(link.targetId, target?.workId ?? null),
+            to: located(pid, (p) => artifactLocation(p, link.targetId, target?.workId ?? null)),
             title:
               target === undefined
                 ? "目标不在本次列表里,只显示 id"
@@ -215,7 +236,7 @@ const GROUPS: Readonly<Record<RelationSubject["kind"], readonly GroupSpec[]>> = 
             items.push({
               rel: REVERSE_REL_WORD,
               label: titleOfArtifact(other) ?? other.id,
-              to: artifactLocation(other.id, other.workId),
+              to: located(pid, (p) => artifactLocation(p, other.id, other.workId)),
               title: "它指向本工件(工件 id:" + other.id + ")",
             });
           }
@@ -233,12 +254,13 @@ const GROUPS: Readonly<Record<RelationSubject["kind"], readonly GroupSpec[]>> = 
         if (subject.kind !== "artifact") return [];
         const workId = subject.artifact.workId;
         if (workId === null) return [];
+        const pid = projectOf(subject, data);
         return (data.blockers ?? [])
           .filter((b) => b.blockedWorkIds.includes(workId))
           .map((b) => ({
             rel: "",
             label: b.title || b.id,
-            to: blockerLocation(b.id, data.projectId),
+            to: located(pid, (p) => blockerLocation(p, b.id)),
             title: "阻塞 id:" + b.id,
           }));
       },
@@ -251,12 +273,13 @@ const GROUPS: Readonly<Record<RelationSubject["kind"], readonly GroupSpec[]>> = 
       needs: ["works"],
       compute: (subject, data) => {
         if (subject.kind !== "work") return [];
+        const pid = projectOf(subject, data);
         return (data.works ?? [])
           .filter((w) => w.parentWorkId === subject.work.id)
           .map((w) => ({
             rel: "",
             label: titleOfWork(w) ?? w.id,
-            to: workLocation(w.id),
+            to: located(pid, (p) => workLocation(p, w.id)),
             title: "工作项 id:" + w.id,
           }));
       },
@@ -267,12 +290,13 @@ const GROUPS: Readonly<Record<RelationSubject["kind"], readonly GroupSpec[]>> = 
       needs: ["works"],
       compute: (subject, data) => {
         if (subject.kind !== "work") return [];
+        const pid = projectOf(subject, data);
         return subject.work.dependsOn.map((id) => {
           const dep = findWork(data, id);
           return {
             rel: "",
             label: titleOfWork(dep) ?? id,
-            to: workLocation(id),
+            to: located(pid, (p) => workLocation(p, id)),
             title: dep === undefined ? "本次列表里没有这条工作项" : "工作项 id:" + id,
           };
         });
@@ -284,12 +308,13 @@ const GROUPS: Readonly<Record<RelationSubject["kind"], readonly GroupSpec[]>> = 
       needs: ["blockers"],
       compute: (subject, data) => {
         if (subject.kind !== "work") return [];
+        const pid = projectOf(subject, data);
         return (data.blockers ?? [])
           .filter((b) => b.blockedWorkIds.includes(subject.work.id))
           .map((b) => ({
             rel: "",
             label: b.title || b.id,
-            to: blockerLocation(b.id, data.projectId),
+            to: located(pid, (p) => blockerLocation(p, b.id)),
             title: "阻塞 id:" + b.id,
           }));
       },
@@ -302,12 +327,13 @@ const GROUPS: Readonly<Record<RelationSubject["kind"], readonly GroupSpec[]>> = 
       needs: ["works"],
       compute: (subject, data) => {
         if (subject.kind !== "member") return [];
+        const pid = projectOf(subject, data);
         return (data.works ?? [])
           .filter((w) => w.assigneeAgentId === subject.memberId)
           .map((w) => ({
             rel: "",
             label: titleOfWork(w) ?? w.id,
-            to: workLocation(w.id),
+            to: located(pid, (p) => workLocation(p, w.id)),
             title: "工作项 id:" + w.id,
           }));
       },
@@ -320,12 +346,13 @@ const GROUPS: Readonly<Record<RelationSubject["kind"], readonly GroupSpec[]>> = 
       needs: ["works"],
       compute: (subject, data) => {
         if (subject.kind !== "blocker") return [];
+        const pid = projectOf(subject, data);
         return subject.blocker.blockedWorkIds.map((id) => {
           const w = findWork(data, id);
           return {
             rel: "",
             label: titleOfWork(w) ?? id,
-            to: workLocation(id),
+            to: located(pid, (p) => workLocation(p, id)),
             title: w === undefined ? "本次列表里没有这条工作项" : "工作项 id:" + id,
           };
         });

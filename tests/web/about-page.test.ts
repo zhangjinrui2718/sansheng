@@ -12,8 +12,8 @@
  *      只是用户永远读不到它。所以逐条比对,不是数个数。
  *   ② **没有空条目** —— `line / basis / source` 任一为空 ⇒ 屏幕上出现一行空白,
  *      而空白在 chrome 里与「这页坏了」长得一样。
- *   ③ **「关于」不是第七个页签** —— 导航恒 6 项(`AGENTS.md` 那条判据)。
- *      它由顶栏末尾的 `?` 打开;哪天有人图省事把它塞进 `TABS`,导航就变成 7 项了。
+ *   ③ **「关于」不是第四个页签** —— 导航恒 3 项(`AGENTS.md` 那条判据:业务经理 / 项目 / 记忆)。
+ *      它由顶栏末尾的 `?` 打开;哪天有人图省事把它塞进 `TABS`,导航就变成 4 项了。
  *
  * ⚠️ 源码扫描先剥注释:这几份文件里都有解释「为什么这么放」的注释,裸 grep 会
  * 命中注释里的反面教材(交付物 iframe 那条判据吃过这个亏:报 3 处,剥完是 0)。
@@ -120,7 +120,7 @@ describe("接线 · 「关于」是 `?`,不是第七个页签", () => {
     expect(tb).toContain('onRoute("about")');
   });
 
-  it("**左栏导航 `TABS` 恒 5 项(业务经理/项目/交付物/工件/记忆),且里面没有 about/settings/works/members**", () => {
+  it("**左栏导航 `TABS` 恒 3 项(业务经理/项目/记忆),且里面没有 about/settings/artifacts/deliverables/works/members**", () => {
     // 判据变更记录(2026-11-21,V2 重做):导航从 TopBar 挪进左栏 Sidebar;
     // 项目恢复一级;设置退为顶栏图标。
     // 2026-11-21 用户裁决「工件是一等公民」:导航改 4 项,工作项与成员
@@ -130,21 +130,26 @@ describe("接线 · 「关于」是 `?`,不是第七个页签", () => {
     // 「待你验收」徽标。settings / about / works / members 照旧不在里面。
     // 2026-12-05(业务经理那条流,批 1.2):「对话」改名「业务经理」—— 业务经理独立于
     // 项目,与他的对话是一条跨项目的流,导航上那个入口就是他。项数不变。
+    // 2026-12-05(领域模型重构批 1):导航 5 → 3 项 —— 用户原话「项目是有列表的,项目详情
+    // 展开才会看到各个工件 交付物啥的」⇒ 工件与交付物成为**项目详情里的分段**,不再占一级;
+    // 「待你验收」的落点 = 项目列表那一行上的徽标 + 业务经理页的行动区。
     const sb = source("app/Sidebar.tsx");
     const block = sb.slice(sb.indexOf("const TABS"), sb.indexOf("];", sb.indexOf("const TABS")));
     const routes = block.match(/\{ route: "/g) ?? [];
-    expect(routes.length).toBe(5);
+    expect(routes.length).toBe(3);
     expect(block).not.toContain('"about"');
     expect(block).not.toContain('"settings"');
     expect(block).not.toContain('"works"');
     expect(block).not.toContain('"members"');
+    expect(block).not.toContain('"artifacts"');
+    expect(block).not.toContain('"deliverables"');
     expect(block).toContain('route: "chat", label: "业务经理"');
-    expect(block).toContain('route: "artifacts", label: "工件"');
-    expect(block).toContain('route: "deliverables", label: "交付物"');
+    expect(block).toContain('route: "projects", label: "项目"');
+    expect(block).toContain('route: "memory", label: "记忆"');
     // 变异自检:把 about 塞进 TABS ⇒ 上面两条当场变红(这里模拟一次)
     const mutated = block.replace('{ route: "chat", label: "业务经理", icon: <IconChat /> },', '{ route: "chat", label: "业务经理", icon: <IconChat /> },\n  { route: "about", label: "关于" },');
     expect(mutated).toContain('"about"');
-    expect((mutated.match(/\{ route: "/g) ?? []).length).toBe(6);
+    expect((mutated.match(/\{ route: "/g) ?? []).length).toBe(4);
   });
 
   it("`about` 是一条真的路由(union 在 app/router.ts 里,由 App 接到分支)", () => {

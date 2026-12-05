@@ -19,15 +19,19 @@
   (`hub.runningTurns()`,重启即清零)/ 库里的工作项与 `collectTodos` 的待办 / 落库痕迹。
   `runtime: "unavailable"` 是**读不到**,不是「空闲」—— 前端不许把它渲染成后者。
   工件页的产出图靠 `ArtifactView.workId`(migration 014 的产出边)把工件挂回环节。
-- **导航现在是左栏 5 项**:**业务经理**(2026-12-05 起改名,原「对话」—— 那一页现在是业务经理
+- **导航现在是左栏 3 项**:**业务经理**(2026-12-05 起改名,原「对话」—— 那一页现在是业务经理
   **一条跨项目的对话**,项目是他管着的一份列表,见下面「业务经理跨项目对话 + 项目列表」一节)/
-  项目 / **交付物** / 工件 / 记忆(2026-11-29 加「交付物」:
-  用户原话「让我验收的东西,我都找不到在哪里……应该有一个专门的页面来展示项目交付物」——
-  验收原先散在一条条对话线里,左栏没有入口;新页 `web/src/routes/Deliverables.tsx`
-  + `web/src/features/deliverables/DeliverableBoard.tsx`,带「待你验收 N」的徽标,
-  判据在 `web/src/entities/deliverables.ts`。**左栏 4 项是 2026-11-21 到 2026-11-29 之间的形态**,
-  `tests/web/about-page.test.ts` 现在钉住「恒 5 项」)。
-  设置退为顶栏图标,关于在顶栏的 `?`;工作项 / 成员 / harness 的路由保留作深链过程视图,
+  **项目** / 记忆。**项目是「列表 → 点开看详情」**(2026-12-05,领域模型重构批 1,见下面
+  「项目 = 列表 + 详情」一节):`#/projects` 是列表;`#/projects?project=X&section=…` 是某个项目
+  详情里的一个分段(概览 / 工作项 / 工件 / 交付物 / 成员 / 记录)—— 它们都是**分段**,不再各占一级导航。
+  **左栏 5 项是 2026-11-29 到 2026-12-05 之间的形态**(2026-11-29 加「交付物」:用户原话
+  「让我验收的东西,我都找不到在哪里……应该有一个专门的页面来展示项目交付物」;它的落点现在是三处:
+  项目列表每一行与左栏项目行上的「待验收 N」徽标、详情页「交付物」页签上的计数,分段本身仍是
+  交付物的唯一清单 `web/src/features/deliverables/DeliverableBoard.tsx`,判据在
+  `web/src/entities/deliverables.ts`)。旧地址 `#/project` `#/works` `#/artifacts` `#/deliverables`
+  `#/members` 由 `web/src/app/router.ts` 的 `LEGACY_ROUTES` **重定向**到对应分段(带着项目与选中态),
+  `tests/web/app-route.test.ts` 钉住;`tests/web/about-page.test.ts` 现在钉住「恒 3 项」。
+  设置退为顶栏图标,关于在顶栏的 `?`;harness 的路由保留作深链过程视图,
   不占一级导航。⚠️ 下面这句「6 个 tab」是 2026-10 的旧形态,`TopBar.tsx` 里已经没有 `TABS`
   (2026-11-28 核对时改准)。此前的收编史:
   **「工件」并入「工作项」**(`web/src/routes/Works.tsx`,2026-10-06)与
@@ -102,12 +106,16 @@
   三段仍是两套东西:用户画像 / 记忆碎片(关于**用户**,模型写、会淡忘)+
   **知识语料**(关于**项目 / 组织**,平台索引、agent 只读 —— 见下「知识语料」一节);
   量的计数在页头 StatStrip **常显**。
+  ⚠️ **2026-12-05 起「工作项」是项目详情的一个分段**(`WorksSection`,地址
+  `#/projects?project=X&section=works&work=…`;项目从地址来,页面不读 store 的「当前项目」)——
+  下面几段的判据不变,「长在哪」与地址形状以「项目 = 列表 + 详情」一节为准。
   **工作项页 = 一个画布 + 视图切换**(S-D,2026-11-17;取代 2026-10-07 的叠放顺序裁决
   「依赖关系图→推进图→选中环节、前者不折叠」—— **切换是替换,不是叠放**,
   默认视图 = 推进;`?view=` 进地址,默认值不写进地址):
   推进图是时间轴泳道(`web/src/lib/timeline.ts`,纯函数:x = 时间,一条工作项一道、一种工件
   kind 一道;点绿色条 ⇒ 下面显示那条工作项挂着的工件),依赖图是分层 DAG
   (`web/src/lib/workGraph.ts`),工件关系图在「工件关系」视图。
+  (成员同样是项目详情的一个分段:`MembersSection`,`…&section=members&member=…`。)
   **成员页 = 全员并发板**(2026-11-20 v5,用户裁决「成员是可以并发的吧,重新设计
   展示方式」;**取代** 2026-10-06 的「一行页签 + 一次只渲染一个面板」—— 那是防杂乱
   设计,与「并发可见」相反;忙闩键 = `(项目, agent)`,用户回合 ∥ 内部推进真的同时跑):
@@ -161,8 +169,9 @@
   (`SKILL.md` + 可选脚本 / `mcp.json`),角色自己写、**不经放行**下一轮生效(用户裁决),人只有「停用」这一个刹车
   (成员页角色 harness 卡);经验库按角色隔离、跨项目,每轮开工前把最相关的三条旧经验摆在任务前面。
   同批关掉了 SDK 对项目目录的自动装载(`.pi/`、`AGENTS.md`):**会话里进什么只由平台决定**。
-- 基线:**3352 passed / 4 failed / 187 test files**(2026-12-05 实测;「按角色配模型」与「业务经理跨项目
-  对话」两批已快进并入 master。此前记的是 3206 / 4 / 181)。4 条红**一条没变**:3 条是 model-catalog(工作区里
+- 基线:**3386 passed / 4 failed / 188 test files**(2026-12-05 领域模型重构批 1 提交前实测,分支
+  `feat/conversation-model`;此前记的是 3352 / 4 / 187 —— 多出来的 34 条是 `tests/web/projects-page.test.ts`
+  与随迁的哨兵)。4 条红**一条没变**:3 条是 model-catalog(工作区里
   pi-ai 版本漂移,先于 2026-11-22 批次存在);1 条是 `d1-d4-parallel-projects` 的 ③b ——
   **全量负载下才红,单跑恒绿**(「职责」那批之前就有这条记录)。
 - **角色中文名只有一处**:`src/platform/runtime/org.ts` 的 `ORG`(播种 / `roleDisplayName()` /
@@ -975,7 +984,11 @@ H1–H4 / T1–T18 / R1);`mutation-multica-borrow.py` 14/14(见上节更正)。w
 3. ⚠️ **临时目录必须在字面的 `/tmp` 之下**:macOS 上 `os.tmpdir()` 是 `/var/folders/…`,
    而 `lark-cli` 的允许根判断是字面的(放在那儿一律被拒 `unsafe file path`)。
 
-### ③ 交付物页(左栏第 5 项)
+### ③ 交付物页(2026-11-29 是左栏第 5 项;2026-12-05 起是项目详情的「交付物」分段)
+
+⚠️ 2026-12-05(领域模型重构批 1)之后:入口是 `#/projects?project=X&section=deliverables`
+(`DeliverablesSection`),「待你验收 N」在项目列表每一行 / 左栏项目行 / 详情页签上三处可见;
+旧地址 `#/deliverables?project=X` 重定向到这个分段。下面两条读面与判据一个字没动。
 
 - 路由 `#/deliverables`(`?view=awaiting|all` 与 `?artifact=` 进地址,缺省**不写进地址**)。
 - 页面 `web/src/features/deliverables/DeliverableBoard.tsx`;判据层
@@ -1978,7 +1991,114 @@ M25 页面不传 scope / M26 传输层把 channel 丢了 —— 指令到了服�
 不存在 —— A 的提交当时根本没落盘,改动一直在工作区里;**提交哈希要当场 `git log` 核实**,
 不能从记忆里拿)。
 
+## 项目 = 列表 + 详情(2026-12-05 · 领域模型重构批 1)
+
+**用户原话**:「1. 业务经理需要有对话历史 2. 项目是有列表的,项目详情展开才会看到各个工件
+交付物啥的 2.现在产品的领域模型需要完全重构一下,你自己先思考清楚」。
+
+整个重构分六批(存储 → 运行时 → 业务经理页 → 工具 → 收尾),**每一批独立提交、做完都是能用的产品**;
+这一节只记**批 1**(纯前端)。后面几批的状态以各自的章节与 `git log` 为准。
+
+### 目标模型(六批做完之后的样子,批 1 只落地了它的界面那一角)
+
+```
+对话 ──(挂在哪个项目,可空)──▶ 项目
+甲方 ↔ 业务经理的往来            一个组织的工作间
+· 没挂项目的对话(谈新项目、随口聊)   目标 / 状态 / 成员
+· 项目对话:每个项目恰一条,         工作项(树 + 依赖)
+  组织主动向甲方交代的话都落这里      工件 → 交付物 → 飞书
+· 交付对话:每份交付物一条,         质检裁决 + 甲方验收
+  同时是「已交付」的凭据            记录 / 成本 / 文件
+```
+
+### 批 1 做了什么
+
+- **导航 3 项**:业务经理 / 项目 / 记忆(`tests/web/about-page.test.ts` 钉「恒 3 项」)。
+- **项目页 = 列表 → 点开看详情**:`#/projects` 是列表(`features/projects/ProjectListPage.tsx`);
+  `#/projects?project=X&section=overview|works|artifacts|deliverables|members|records` 是某个项目
+  详情里的一个分段(`features/projects/ProjectDetailPage.tsx` + 六个分段内容)。左栏在项目页
+  **就是那份列表**(`HistoryRail`,与主区列表共用分组判据 `entities/projectGroups.ts`)。
+- **旧地址重定向**:`app/router.ts` 的 `LEGACY_ROUTES` 把 `#/project` `#/works` `#/artifacts`
+  `#/deliverables` `#/members` 落到对应分段,带着项目与选中态;认不得的照旧回对话页。
+  **落地即归一**(`useAppLocation.sync` 用 `replaceState` 把地址栏改写成规范形状)。
+- **换项目不带选中态**(`switchProjectIn`):留住分段与 `view=`,`work=` / `artifact=` / `member=` /
+  `blocker=` 一律不带 —— 原先每个页面各有一份「项目变了就清选中项」的效果(`shouldClearSelection`),
+  现在项目与选中态都在地址里,那个效果连同判据一起删了。
+- **界面里没有「当前项目」**:项目页不读 store 的 `projectId`;坐标机制(`app/deepLink.ts`)在项目页
+  **停用**(`loc.route === "projects" ? null : …`)—— 那里的 `?project=` 是页面自己的状态,不是坐标,
+  当坐标处理会在「别处换了说话对象」时把它从地址里清掉。对话页的范围此刻还住在 store 里,等批 4。
+- **地址一律自带项目,取自实体自己**:`entityMeta` 的 `memberLocation` / `workLocation` /
+  `artifactLocation` / `blockerLocation` / `projectLocation` 参数顺序统一是「先项目,后实体」;
+  `relations.ts` 的 `projectOf` 读主体实体自己的 `projectId`(成员没有 ⇒ **不编地址**,`to: null`)。
+  `dashboard.ts` 的每一档 / 每张卡都带项目(`toProjectSection`)。**页面不许手拼带 `?` 的项目内地址**
+  (`tests/web/deep-link.test.ts` 扫全仓)。
+- **原项目页拆成「概览」「记录」两个分段**:`ProjectOverview.tsx`(仪表盘 + 目标 + 待你回答 + 成本汇总)
+  与 `ProjectRecords.tsx`(平台记录 / 内部协作 / 变更 / 阻塞 / 成本详单 / 文件系统);成本那一段抽成
+  `features/projects/Cost.tsx`。
+- **项目详情只取一次**(`ProjectsPage` 里 `useProjectDetail` 的唯一实例),页头与当前分段共用 ——
+  切分段不重拉;页头的名字 / 状态 / 徽标与分段里的事实同源。
+
+### 三条新判据(每条都有哨兵 + 真跑的变异)
+
+1. **三种屏不许混**(`features/projects/screen.ts`,纯函数 `projectScreenOf`):列表 / 找不到 / 详情。
+   **「找不到」只听项目自己那一次读明说的 `not_found`**(`useProjectDetail().notFound` ←
+   `lib/data.ts` 的 `notFoundOf`,只认 `ApiError.code`,不认文案)。第一版靠「列表到齐了而它不在里面」
+   来判 —— 那条路分不开「列表还没回来」与「真的没有」:首帧列表是空的,深链一打开会先闪一下
+   「找不到这个项目」;列表读失败时永远判不出来。**读不到 ≠ 没有**,在这里的落点就是这一条。
+2. **列表的四态**(`ProjectList` + `DataState`/`remoteListOf`):加载中 / 读失败 / 真的没有 / 有数据;
+   只有 code 以 `_load_failed` 结尾的错误才算「项目列表加载失败」(`listErrorOf`,与左栏同一条判据)。
+   页面拆成「取数(`ProjectListPage`)+ 渲染(`ProjectList`)」是因为静态渲染读不到 store 的当前值
+   (与成员页「板 / 面板走组合组件」同一条约定)。
+3. **徽标与条件绑在一起**:列表行上的「待答 N」「待验收 N」只在 > 0 时出现;详情页「交付物」页签上的
+   计数同样。数读服务端算好的 `counts`,前端不自己数。
+
+### 回归与变异
+
+- 回归:新 `tests/web/projects-page.test.ts`(17)+ 随迁的 16 份(`app-route` 26 / `about-page` /
+  `deep-link` 25 / `entity-meta` 19 / `relations` 25 / `relations-wiring` / `project-dashboard` 24 /
+  `deliverables-page` 24 / `data-state` / `annotation-budget` / `text-budget` 等)。
+  `tests/web` 合计 **71 个文件 / 1098 条**(基线 70 / 1064)。
+- **变异**:`.probe/mutation-projects-page.py` **40 条全部实测变红**(路由 8 / 外壳 3 / 坐标与地址 5 /
+  判据 6 / 项目页 15 / 徽标 1 / 深链接与实体脊 2)。
+- **旧脚本这一批实跑了 15 份**(数字 = 实测变红的条数 / 总条数;`tests/platform` 那几份跑的是全量
+  平台测试,所以它们运行期间**不许同时改源码或加迁移文件**):
+  - **这一批改了它们钉的路径与签名,随迁后全红**:`mutation-dashboard` 10/10(锚点搬到
+    `ProjectOverview.tsx`、`blockerLocation` 先项目)· `mutation-entity-spine` 8/8(M1 / M2 / M8)·
+    `mutation-relations` 10/10(M4 / M10 / M11)· `mutation-wave2d` 5/5(M5)· `mutation-bm-page`
+    63/63(P4;见证人名 S1 / S2 指向改名后的那条测试)· `mutation-feishu-deliverables` 38/38
+    (F5 / F25 / F31)。
+  - **不是这一批弄坏、是早就跑不起来的**(「变异点找不到」只在有人去跑的时候才看得见):
+    `mutation-wave1`(7/7 —— 路径 `lib/route.ts` → `app/router.ts`)· `mutation-wave2e`(6/6 ——
+    `lib/deepLink.ts` → `app/deepLink.ts`)· `mutation-wave5` M1(`RedNote` 早已不在工作项页)·
+    `mutation-relations` M8–M9(钉 `shouldClearSelection`,那条判据随「项目与选中态都在地址里」
+    退场,由 `mutation-projects-page.py` 的 R4 / W1 接班)· `mutation-feishu-deliverables` 的
+    F5(2026-12-01 lark-cli `--as` 改成「调用方显式指定了就不覆盖」之后)与 F25 / F31(042 交付物
+    分「交给甲方 / 内部记录」之后)—— 都是 V2 与其后那几批改了实现、没人回来跑脚本。
+  - **没动、照旧全红**:`mutation-wave2b` 4/4 · `mutation-inspector` 6/6 · `mutation-chat-no-persona`
+    5/5 · `mutation-text-budget` · `mutation-duties` 118/118 · `mutation-interrupt-stop` 26/26。
+  - **教训与「有声明没读者要定期复核」同一条:自检脚本也要有人跑 —— 改到哪片区域,就把那片的
+    脚本跑一遍。** 另:跑之前先确认没有别的脚本在跑同一批文件 —— 两份脚本交错改写同一个文件时,
+    「复原」会把另一份的改坏内容写回去。
+
+### 文字预算
+
+10,645 → **10,747(+102)**:新增的一屏是列表页与详情外壳(93 + 36 + 15 + 六个分段名 14 = 158,
+每行是名字 / 徽标 / 目标摘要 / 计数,没有解释段);四个分段因去掉各自的页标题与范围下拉共 −79,
+原项目页拆成概览 / 记录 +6。悬停(`hint=`)14 → 12。逐文件明细在 `tests/web/text-budget.test.ts`。
+
+### 还没做的(如实记)
+
+- 这一批**只动了界面**:对话仍挂在项目上(「业务经理需要有对话历史」在批 2–4),对话页的范围仍在
+  store 里(`selectProject` / `useProjectCoordinate` 还活着,等批 4 一起退场)。
+- `routes/Works.tsx` 与 `routes/Members.tsx` 仍是分段内容的家(导出 `WorksSection` / `MembersSection`);
+  搬进 `features/projects/` 是批 6 的纯机械活。
+- 页面文件搬迁、`session → conversation` 改名、`docs/DOMAIN-MODEL.md` / `DESIGN-FRONTEND-V2.md`
+  的整体改写都在批 6。
+
 ## 项目页降级为「仪表盘」(2026-10-26 · §3.4)
+
+⚠️ 2026-12-05 起这份仪表盘住在**项目详情的「概览」分段**(`features/projects/ProjectOverview.tsx`);
+`routes/ProjectDetail.tsx` 已拆成概览 / 记录两个文件。下面的判据一个字没变。
 
 **症状**:项目页**重复列**了工作项、提问、变更、阻塞 —— 与工作项页、成员页是**三份渲染、三份加载态、三份空态措辞**。
 更要命的是「**最要紧的那件事**」这件事**没人判** —— 四段清单平铺,读者要自己比。

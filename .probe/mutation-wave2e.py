@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 TEST_FILES = ["tests/web/deep-link.test.ts", "tests/web/relations-wiring.test.ts"]
-DEEP = "web/src/lib/deepLink.ts"
+DEEP = "web/src/app/deepLink.ts"
 META = "web/src/lib/entityMeta.ts"
 
 CASES = [
@@ -48,8 +48,8 @@ CASES = [
     (
         "M5 语料来源的地址不带项目坐标 ⇒ 半个地址",
         META,
-        "    return withProjectCoordinate(artifactLocation(chunk.artifactId), chunk.projectId);",
-        "    return artifactLocation(chunk.artifactId);",
+        "    return artifactLocation(chunk.projectId, chunk.artifactId);",
+        "    return artifactLocation(\"\", chunk.artifactId);",
     ),
     (
         "M6 语料来源渲染成纯文本 ⇒ 没有地址",
@@ -57,18 +57,10 @@ CASES = [
         "                          <a href={toHash(sourceTo)}>{chunkSourceLabel(c)}</a>",
         "                          {chunkSourceLabel(c)}",
     ),
-    (
-        "M7 「地址带来的换项目」也清 ⇒ 深链接落地后选中项被自己抹掉",
-        "web/src/lib/route.ts",
-        "  if (addressProjectId !== undefined && addressProjectId === nextProjectId) return false;",
-        "  if (false) return false;",
-    ),
-    (
-        "M8 工作项页不把坐标传进去 ⇒ 判据写在 lib 里却没人用",
-        "web/src/routes/Works.tsx",
-        "    if (!shouldClearSelection(prev, scope, addressProject)) return;",
-        "    if (!shouldClearSelection(prev, scope)) return;",
-    ),
+    # M7 / M8(「地址带来的换项目不许抹掉选中项」)于 2026-12-05(领域模型重构批 1)退场:
+    # 项目与选中态都住在地址里,「项目变了清选中项」那个效果连同它的判据一起删了。
+    # 接班的是 .probe/mutation-projects-page.py 的 R4(换项目不带选中态)与
+    # W1(工作项选中项首帧读地址)。
 ]
 
 

@@ -29,8 +29,17 @@ import { resolve } from "node:path";
 const source = (rel: string): string =>
   readFileSync(resolve(__dirname, "../../web/src", rel), "utf8");
 
-/** 出现实体卡片的三处(工件 / 工作项 / 阻塞的读面)。 */
-const PAGES = ["routes/Works.tsx", "routes/ProjectDetail.tsx", "routes/Members.tsx"] as const;
+/**
+ * 出现实体卡片的三处(工件 / 工作项 / 阻塞的读面)。
+ * 2026-12-05(领域模型重构批 1):`routes/ProjectDetail.tsx` 拆成
+ * `features/projects/ProjectOverview.tsx`(概览)与 `ProjectRecords.tsx`(记录 ——
+ * 阻塞那一段连同身份条搬到了这里)。
+ */
+const PAGES = [
+  "routes/Works.tsx",
+  "features/projects/ProjectRecords.tsx",
+  "routes/Members.tsx",
+] as const;
 
 describe("实体脊:身份字段只在一处被格式化", () => {
   it("authorName || / assigneeName || / raisedByName 只出现在 lib/entityMeta.ts", () => {

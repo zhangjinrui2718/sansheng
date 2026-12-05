@@ -250,17 +250,22 @@ describe("注解预算(Wave 2b):悬停只留一行话,屏上不许有 markdown �
    * 而预算最该拦的正是这种**慢慢长回来**。所以这里逐文件记账,`CodeService.tsx` 的 5
    * 是唯一的技术事实例外(它列的是坐标本身,不是解释)。
    */
+  // 2026-12-05(领域模型重构批 1):14 → 12。`routes/ProjectDetail.tsx` 的 3 条拆到
+  // 概览(1)/ 记录(1)两个分段;工作项 / 成员页各少 1(范围下拉随「当前项目」退场);
+  // 新的项目列表页 +1(「+ 谈新项目」—— 那是动作说明,只此一处)。
   const HINT_BUDGET: Record<string, number> = {
     "components/deliverable/CodeService.tsx": 5,
-    "routes/ProjectDetail.tsx": 3,
-    "routes/Members.tsx": 2,
-    "routes/Works.tsx": 2,
+    "features/projects/ProjectOverview.tsx": 1,
+    "features/projects/ProjectRecords.tsx": 1,
+    "features/projects/ProjectListPage.tsx": 1,
+    "routes/Members.tsx": 1,
+    "routes/Works.tsx": 1,
     "components/members/RoleHarness.tsx": 1,
     "routes/About.tsx": 1,
   };
-  const HINT_TOTAL_MAX = 14;
+  const HINT_TOTAL_MAX = 12;
 
-  it("⑥ `hint=` 总量 ≤ 14,且每文件不许超过现在的条数", () => {
+  it("⑥ `hint=` 总量 ≤ 12,且每文件不许超过现在的条数", () => {
     const per = new Map<string, number>();
     for (const f of FILES) {
       const n = [...f.src.matchAll(/\bhint=/g)].length;
@@ -352,6 +357,8 @@ describe("注解预算(Wave 2b):悬停只留一行话,屏上不许有 markdown �
     // 两条悬停,静态段各 38/25 字 ≤ 40)。
     // 2026-11-29(交付物放到飞书,041):112 → 115(+3:交付物页点开一份时的抽屉标题、
     // 正文标题、验收动作标题 —— 三个都是必填的组件属性 `title={…}`,不是悬停)。
+    // 2026-12-05(领域模型重构批 1):115 不变 —— 项目列表页 +3(被截断的名字 / 状态点 /
+    // 被截断的目标,都是「截断了才给全文」的必要悬停),范围下拉等 3 处随「当前项目」退场对冲。
     expect(total).toBeLessThanOrEqual(115);
     // 合成样本自检(判据自己要有「已知答案」)。样本源用 repeat 程序化构造 ——
     // 手数字数会数错(第一版就是这么红的)。

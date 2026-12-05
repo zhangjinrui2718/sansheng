@@ -373,11 +373,11 @@ export function ChatSurface(props: {
           >
             {scopeTitle}
           </span>
-          {/* R-B:项目页签退场后,这里是进「项目详情」的常驻入口 */}
+          {/* R-B:这里是进「项目详情」的常驻入口 —— 地址自带项目(项目从地址来,不读 store)。 */}
           {scopeProjectId !== null && (
             <a
-              href="#/project"
-              title="项目详情:最要紧的事 / 平台记录 / 成本 / 文件系统"
+              href={toHash(projectLocation(scopeProjectId))}
+              title="项目详情:最要紧的事 / 工作项 / 工件 / 交付物 / 成员 / 记录"
               style={{
                 fontSize: 11, color: "var(--cyan)",
                 textDecoration: "underline dotted", flex: "none",

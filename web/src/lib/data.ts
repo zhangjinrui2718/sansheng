@@ -61,7 +61,7 @@ import type {
 import * as api from "./api";
 import { errorMessage } from "./api";
 import { memberLocation, projectLocation } from "./entityMeta";
-import { toHash } from "../app/router";
+import { toHash, toProjectSection } from "../app/router";
 import { useChatStore, type ChatStatus, type Turn } from "../stores/chat";
 // ⚠️ **type-only**:只要「连接状态」这个类型,不要传输层本身
 // (`lib/ws.ts` 会在浏览器里 new WebSocket,而 `lib/data.ts` 被 node 里的测试直接引用)。
@@ -361,14 +361,18 @@ export const LIVE_POLL_MS = 2500;
 /**
  * `useProjectDetail` 的返回值**加上 `projectId`**。
  *
- * ⚠️ **为什么右栏要把它整个传下去,而不是各自调一次 hook**:两个 hook 实例
+ * ⚠️ **为什么要把它整个传下去,而不是各块各自调一次 hook**:两个 hook 实例
  * 会各自 fetch、各自维护 `loading` ⇒ **同一份数据在两块面板里可能一处写
- * 「加载中」、另一处写「没有等你验收的东西」**。这不是理论上的不整齐 ——
+ * 「加载中」、另一份写「没有等你验收的东西」**。这不是理论上的不整齐 ——
  * 它会把「还没查过」渲染成「查过了是空的」,那正是这个项目反复吃亏的那类
- * 静默失败。详情实例的唯一落点现在是**对话页本体**(`ChatSurface`,v5 起表态卡
- * 进流,右栏收件箱退场)。
+ * 静默失败。
  *
- * `projectId` 也在里面:「还没选项目」这一档是表态卡**共同**的前置条件,
+ * 详情实例的唯一落点(2026-12-05,领域模型重构批 1)= **项目详情外壳**
+ * (`features/projects/ProjectsPage`):它取一次,传给页头与当前分段 ——
+ * 切分段不重拉,页头与分段读的也永远是同一份。(此前对话页本体是唯一落点;
+ * 那条流跨项目之后它改读 `useBmActions`。)
+ *
+ * `projectId` 也在里面:「还没选项目」这一档是**共同**的前置条件,
  * 判在持有数据的那一处,不在每一块里各写一遍。
  */
 export type ProjectDetailState = {
@@ -377,7 +381,23 @@ export type ProjectDetailState = {
   blockers: BlockerView[];
   loading: boolean;
   error: string | null;
+  /**
+   * 服务端**明说这个项目不存在**(`not_found`,2026-12-05)—— 与别的读失败分开:
+   * 「不存在」是一个事实,「读不到」不是。项目页据它说「找不到这个项目」;
+   * 别的失败(断连、500)只说「读不到」,不说「没有」。
+   */
+  notFound: boolean;
 };
+
+/**
+ * 一次失败是不是**服务端明说这个东西不存在**(`not_found`)。纯函数。
+ *
+ * ⚠️ 只认机器可读的 `ApiError.code`,**不认文案** —— 文案会改;而把一次读不到
+ * 说成「没有这个项目」是一句自信的假话。
+ */
+export function notFoundOf(e: unknown): boolean {
+  return e instanceof api.ApiError && e.code === "not_found";
+}
 
 /**
  * 项目详情 + 阻塞(「哪件事被卡住了」)。`projectId` 为空时不发请求。
@@ -394,15 +414,18 @@ export function useProjectDetail(
   const [blockers, setBlockers] = useState<BlockerView[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
 
   const load = useCallback(async () => {
     if (!projectId) {
       setDetail(null);
       setBlockers([]);
+      setNotFound(false);
       setLoading(false);
       return;
     }
     setLoading(true);
+    setNotFound(false);
     try {
       const [d, b] = await Promise.all([
         api.getProject(projectId),
@@ -412,6 +435,9 @@ export function useProjectDetail(
       setBlockers(Array.isArray(b.blockers) ? b.blockers : []);
       setError(null);
     } catch (e) {
+      // 只有**项目那一次读**说 `not_found` 才算「不存在」;阻塞列表读失败、网络断、
+      // 别的 code 都只是读不到(把读不到说成「没有这个项目」是一句自信的假话)。
+      setNotFound(notFoundOf(e));
       setError(errorMessage(e));
     } finally {
       setLoading(false);
@@ -428,7 +454,7 @@ export function useProjectDetail(
     return () => clearInterval(id);
   }, [load, pollMs]);
 
-  return { projectId, detail, blockers, loading, error };
+  return { projectId, detail, blockers, loading, error, notFound };
 }
 
 /**
@@ -1385,7 +1411,7 @@ export function projectNowOf(input: {
     segments.push({
       kind: "running",
       label: `${name} 在跑「${work ?? "手头的事"}」(${projectNowElapsed(a.turn?.elapsedMs ?? 0)})`,
-      href: toHash(memberLocation(a.agentId)),
+      href: toHash(memberLocation(input.projectId, a.agentId)),
       title: work !== null ? `${name} 正在推进:${work}` : `${name} 有一个回合正在跑`,
     });
   }
@@ -1404,15 +1430,15 @@ export function projectNowOf(input: {
       kind: "waiting",
       label: `在等你 ${waitingYou}`,
       href: toHash(projectLocation(input.projectId)),
-      title: "有交付物等你验收 / 有问题等你回答 —— 项目页与右栏都有入口",
+      title: "有交付物等你验收 / 有问题等你回答 —— 项目页有入口",
     });
   }
   if (input.openBlockers > 0) {
     segments.push({
       kind: "blocked",
       label: `阻塞 ${input.openBlockers}`,
-      href: toHash(projectLocation(input.projectId)),
-      title: "有未解决的阻塞 —— 项目页看是哪件活被卡住",
+      href: toHash(toProjectSection(input.projectId, "records")),
+      title: "有未解决的阻塞 —— 项目页的「记录」里看是哪件活被卡住",
     });
   }
 

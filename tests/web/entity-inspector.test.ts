@@ -107,7 +107,8 @@ describe("EntityInspector:三段各归各位", () => {
     const html = render();
     expect(html).toContain("关系");
     // 「产出于」那条关系指向工作项 ⇒ 抽屉里有一条能点的地址
-    expect(html).toContain('href="#/works?work=w_1"');
+    // 2026-12-05:地址自带项目(工作项是项目详情里的分段)
+    expect(html).toContain('href="#/projects?project=p_1&amp;section=works&amp;work=w_1"');
   });
 
   it("内容槽按调用点给的东西渲染", () => {

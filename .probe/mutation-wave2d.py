@@ -50,8 +50,8 @@ CASES = [
     (
         "M5 真读一次 `artifact.body` ⇒ 「正文走现读」那条必须变红(仪器没被掏空)",
         "web/src/routes/Works.tsx",
-        "export function WorksPage(",
-        "const __mut = (artifact: ArtifactView) => artifact.body;\nexport function WorksPage(",
+        "export function WorksSection(",
+        "const __mut = (artifact: ArtifactView) => artifact.body;\nexport function WorksSection(",
     ),
 ]
 

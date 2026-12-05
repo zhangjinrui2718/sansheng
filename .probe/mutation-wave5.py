@@ -19,27 +19,19 @@ import sys
 
 TEST_FILES = ["tests/web/data-state.test.ts", "tests/web/c10-dead-code.test.ts"]
 PRIMITIVES = "web/src/components/ui/primitives.tsx"
-WORKS = "web/src/routes/Works.tsx"
+FEISHU = "web/src/components/settings/FeishuSection.tsx"
 MEMORY = "web/src/routes/Memory.tsx"
 CONVERSATIONS = "web/src/components/members/AgentConversations.tsx"
 TEST_FILE = "tests/web/data-state.test.ts"
 
 CASES = [
     (
-        "M1 手写一处红壳(把 RedNote 换回 div + 朱色)⇒ 红壳又有了第二处定义",
-        WORKS,
+        "M1 手写一处红壳(把 RedInline 换回 div + 朱色)⇒ 红壳又有了第二处定义",
+        FEISHU,
         [
             (
-                '      <RedNote data-content-runtime="unavailable">',
-                '      <div className="ss-note" style={{ color: "var(--cinnabar)" }} data-content-runtime="unavailable">',
-            ),
-            (
-                "        读不到这份正文 —— {data.problem ?? \"原因未说明\"}。\n"
-                "        (这不是「这条工件没有正文」,是这一次读不到。落点:{data.path})\n"
-                "      </RedNote>",
-                "        读不到这份正文 —— {data.problem ?? \"原因未说明\"}。\n"
-                "        (这不是「这条工件没有正文」,是这一次读不到。落点:{data.path})\n"
-                "      </div>",
+                '      {problem !== null && <RedInline className="mt-2">{problem}</RedInline>}',
+                '      {problem !== null && <div className="p-2 text-xs" style={{ color: "var(--cinnabar)" }}>{problem}</div>}',
             ),
         ],
     ),

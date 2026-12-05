@@ -106,6 +106,8 @@
  * `WorksPage` 自己只做三件事:取数(`useWorks` / `useArtifacts` /
  * `useProjectLive`)、持有两个交互态(选中的环节、展开了详情的那条工件)、
  * 项目切换时重置它们。
+ * (2026-12-05:`WorksPage` 改名 `WorksSection` —— 它是项目详情里的一个分段,
+ * 范围由外壳给;「换项目时重置交互态」改由地址构造承担,见 `app/router.ts`。)
  *
  * `now`(「此刻」)由页面在渲染时取本地时钟:2.5s 的 live 轮询本身会带来重渲染,
  * 不需要再加一个定时器。它是**入场参数**而不是判断依据 —— 同一份数据 + 同一个
@@ -114,14 +116,13 @@
  * 「详情」保持原行为:**按 id 单独拉一次** `GET /api/artifacts/:id`,不拿列表里
  * 那条凑 —— 契约给了 `/:id` 这条端点,它的存在意义就是「列表里的字段可能不是全量」。
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { ArtifactKind, ArtifactView, WorkView } from "@shared/types/platform";
 import {
   Clamp,
   Disclosure,
   EmptyState,
   KV,
-  PageHeader,
   Pill,
   RedNote,
   Section,
@@ -129,8 +130,7 @@ import {
   toneColor,
 } from "@/components/ui/primitives";
 import { useArtifactContent, useArtifacts, useBlockers, useProjectLive, useWorks } from "@/lib/data";
-import { useAppLocation, paramOf, shouldClearSelection, type ProjectChangeState } from "@/app/router";
-import { useChatStore } from "@/stores/chat";
+import { useAppLocation, paramOf } from "@/app/router";
 import { errorMessage, getArtifact } from "@/lib/api";
 import {
   AG_NODE_H,
@@ -1685,7 +1685,7 @@ export function ArtifactsBody({
  * 默认视图 = **推进**;依赖图与工件关系图一次只出现一张。
  * ⇒ 2026-10-07 的顺序判据随之退场(见 `tests/web/artifact-timeline.test.ts` 头部)。
  *
- * ⚠️ `view` / `onViewChange` 仍是**纯 props**:`WorksPage` 把它接在地址参数
+ * ⚠️ `view` / `onViewChange` 仍是**纯 props**:`WorksSection` 把它接在地址参数
  * `?view=` 上(默认值不写进地址 —— 深链接保持干净);测试可以直接渲染任意视图。
  */
 export type WorksView = "timeline" | "deps" | "relations";
@@ -1839,33 +1839,29 @@ export function ArtifactsScreen({
   );
 }
 
-// ── 页面:取数 + 两个交互态 ──────────────────────────────────────
+// ── 项目详情的「工作项」分段:取数 + 两个交互态 ──────────────────
 
-export function WorksPage() {
-  const projects = useChatStore((s) => s.projects);
-  const selectProject = useChatStore((s) => s.selectProject);
-  const startIntake = useChatStore((s) => s.startIntake);
-  /**
-   * 范围 = **当前项目**(store 的 `projectId`),不再有页面私有的 `scope`。
-   *
-   * ⚠️ 改版前这一页有一个**私有的** `scope` 下拉。于是同一个应用里出现了
-   * **两个**「当前项目」:左栏 / 对话 / 项目 / 成员页用 store 的那个,
-   * 工作项页用它自己那个。两处一旦不同,**从这里发出的链接就落在别的项目里**
-   * (「点这条前置 → 跳过去却不是那条前置」),而读者看不出为什么 ——
-   * 链接没坏,是**上下文**换了。
-   * ⇒ 现在只有一个当前项目:这个下拉就是「切到那个项目」,与左栏是同一个动作
-   * (`selectProject`)。
-   */
-  const scope = useChatStore((s) => s.projectId);
-  /**
-   * 两个交互态都**住在地址里**(`#/works?work=w_1&artifact=a_2`):
-   * 「把这条工作项/这份工件发给别人」与「F5 之后还在原地」靠的就是这一手。
-   *
-   * ⚠️ `picked` 原来是三态(`undefined` = 没选 / `null` = 明确不选 / id),
-   * 而**地址只有两态**:参数在就是 id,不在就是「没选」。这是有意收窄的 ——
-   * 界面里没有「取消选中」这个动作(`onPick` 只传 id),所以 `null` 这一档
-   * 从来没有入口;留着它只会让「它到底该不该进地址」变成一个没有答案的问题。
-   */
+/**
+ * 项目详情的「工作项」分段(2026-12-05 起不再是独立的一页)。
+ *
+ * 范围 = 外壳给的项目(地址 `#/projects?project=X&section=works`)。此前这里有一个
+ * **私有的**项目下拉 —— 于是同一个应用里出现了**两个**「当前项目」,两处一旦不同,
+ * **从这里发出的链接就落在别的项目里**(「点这条前置 → 跳过去却不是那条前置」),
+ * 而读者看不出为什么 —— 链接没坏,是项目换了。⇒ 现在只有一个来源:地址。
+ *
+ * 两个交互态仍**住在地址里**(`…&work=w_1&artifact=a_2`):
+ * 「把这条工作项/这份工件发给别人」与「F5 之后还在原地」靠的就是这一手。
+ *
+ * ⚠️ `picked` 原来是三态(`undefined` = 没选 / `null` = 明确不选 / id),
+ * 而**地址只有两态**:参数在就是 id,不在就是「没选」。这是有意收窄的 ——
+ * 界面里没有「取消选中」这个动作(`onPick` 只传 id),所以 `null` 这一档
+ * 从来没有入口;留着它只会让「它到底该不该进地址」变成一个没有答案的问题。
+ *
+ * ⚠️ **换项目时不清选中态** —— 换项目的地址由外壳构造(`router.switchProjectIn`),
+ * 那一刻选中态就已经不带上了;深链接落地(`…&project=p_2&work=w_1`)更不能清:
+ * `work=` 本来就是给 p_2 写的。
+ */
+export function WorksSection({ projectId }: { projectId: string }) {
   const { loc, setParam } = useAppLocation();
   const picked: string | null | undefined = paramOf(loc, "work") ?? undefined;
   const setPicked = useCallback(
@@ -1873,8 +1869,8 @@ export function WorksPage() {
     [setParam],
   );
   /**
-   * 当前视图(S-D):地址里的 `?view=`,默认值(推进)**不写进地址** ——
-   * 绝大多数时候的地址保持 `#/works?work=…` 的干净形状。
+   * 当前视图(S-D):地址里的 `?view=`,默认值(依赖)**不写进地址** ——
+   * 绝大多数时候的地址保持 `…&work=…` 的干净形状。
    */
   const view = isWorksView(paramOf(loc, "view"));
   const setView = useCallback(
@@ -1892,38 +1888,14 @@ export function WorksPage() {
     [loc, setParam],
   );
 
-  /**
-   * 换项目时清掉两个交互态(它们指向旧项目的 id)。
-   *
-   * ⚠️ **首帧不清** —— 改版前这里在挂载时就跑一遍 `setPicked(undefined)`,
-   * 于是 `#/works?work=w_1` **一打开就被抹掉**:深链接(发给别人 / F5 回来)
-   * 落地时选中项已经没了,而症状是「页面就是没选中」—— 看着像用户自己点错了。
-   * ⇒ 判断本身在 `app/router.ts` 的 `shouldClearSelection`(可单测)。
-   */
-  const selState = useRef<ProjectChangeState>({ mounted: false, projectId: scope });
-  /**
-   * 地址里的**项目坐标**(`?project=`)—— 这次换项目是不是**地址带来的**。
-   * 深链接(`#/works?work=w_1&project=p_2`)落地时,坐标把应用带到 p_2,
-   * 而 `?work=w_1` 本来就是给 p_2 写的 ⇒ 那种换项目**不清**选中项。
-   * 判据在 `app/router.ts` 的 `shouldClearSelection`(第三格)。
-   */
-  const addressProject = paramOf(loc, "project");
-  useEffect(() => {
-    const prev = selState.current;
-    selState.current = { mounted: true, projectId: scope };
-    if (!shouldClearSelection(prev, scope, addressProject)) return;
-    setPicked(undefined);
-    setOpenId(null);
-  }, [scope, addressProject, setPicked, setOpenId]);
-
-  const worksLoad = useWorks(scope);
-  const artifactsLoad = useArtifacts({ projectId: scope });
-  const liveLoad = useProjectLive(scope);
+  const worksLoad = useWorks(projectId);
+  const artifactsLoad = useArtifacts({ projectId });
+  const liveLoad = useProjectLive(projectId);
   /**
    * 阻塞列表 —— **只为「一圈邻居」而取**。
    * ⚠️ 不搭 `useProjectDetail` 的车:那个 hook 会连项目详情一起拉。
    */
-  const blockersLoad = useBlockers(scope);
+  const blockersLoad = useBlockers(projectId);
 
   const works = worksLoad.data;
   const artifacts = artifactsLoad.data;
@@ -1944,7 +1916,7 @@ export function WorksPage() {
    */
   const relations: RelationContext = useMemo(
     () => ({
-      projectId: scope,
+      projectId,
       works: { data: works, loading: worksLoad.loading, error: worksLoad.error },
       artifacts: { data: artifacts, loading: artifactsLoad.loading, error: artifactsLoad.error },
       blockers: { data: blockersLoad.data, loading: blockersLoad.loading, error: blockersLoad.error },
@@ -1967,78 +1939,39 @@ export function WorksPage() {
     [artifacts, works],
   );
 
-  const scopeName =
-    scope === null ? "未选项目" : projects.find((p) => p.id === scope)?.name ?? scope;
   /** 「还没查过」与「查过了,是空」必须分开(见 lib/data.ts 文件头)。 */
   const nothingYet = works.length === 0 && artifacts.length === 0;
 
   return (
-    <div className="ss-page">
-      <PageHeader
-        title="工作项"
-        hint={`范围:${scopeName}`}
-        aside={
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <select
-              value={scope ?? ""}
-              onChange={(e) => {
-                const next = e.target.value;
-                // ⚠️ 选「(空)」= 回到**接待会话**(不选项目)——
-                // `selectProject` 只接受一个真项目 id,所以这一档不走它。
-                if (next === "") {
-                  void startIntake();
-                  return;
-                }
-                void selectProject(next);
-              }}
-              style={{
-                background: "var(--ink-1)",
-                border: "1px solid var(--ink-3)",
-                borderRadius: 4,
-                padding: "2px 4px",
-                color: "var(--bone-dim)",
-                fontSize: 11,
-              }}
-              title="选择项目"
-            >
-              <option value="">选择项目…</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <StatStrip
-              items={[
-                { label: "环节", value: works.length, title: "本项目的工作项数(GET /works)" },
-                { label: "工件", value: artifacts.length, title: "本项目的工件数(GET /artifacts)" },
-                {
-                  label: "无环节",
-                  value: unattachedCount,
-                  title:
-                    "workId 为 null 的工件数 —— 它们不由某条工作项产出,但已经画在图上" +
-                    "(按 kind 落在自己那一行)。页面下方那一块只是同一批工件的清单(可逐条看详情)。",
-                },
-              ]}
-            />
-          </div>
-        }
-      />
+    <div className="ss-page" data-role="works-section">
+      {/* 三个数靠右一行(项目名在详情页头,这里不再立页标题、也不再有自己的项目下拉)。 */}
+      <div className="flex items-center justify-end gap-1.5 flex-wrap" style={{ marginBottom: 12 }}>
+        <StatStrip
+          items={[
+            { label: "环节", value: works.length, title: "本项目的工作项数(GET /works)" },
+            { label: "工件", value: artifacts.length, title: "本项目的工件数(GET /artifacts)" },
+            {
+              label: "无环节",
+              value: unattachedCount,
+              title:
+                "workId 为 null 的工件数 —— 它们不由某条工作项产出,但已经画在图上" +
+                "(按 kind 落在自己那一行)。页面下方那一块只是同一批工件的清单(可逐条看详情)。",
+            },
+          ]}
+        />
+      </div>
 
-      {scope === null ? (
-        <EmptyState>未选项目</EmptyState>
-      ) : (
-        <DataState
-          what="工作项与工件"
-          state={remoteListOf(works, worksLoad.loading || artifactsLoad.loading, error)}
-          variant="card"
-          loadingLabel="加载中…"
-        >
-          {() => (
-            nothingYet ? (
-              <EmptyState>暂无环节与工件</EmptyState>
-            ) : (
-              <ArtifactsScreen
+      <DataState
+        what="工作项与工件"
+        state={remoteListOf(works, worksLoad.loading || artifactsLoad.loading, error)}
+        variant="card"
+        loadingLabel="加载中…"
+      >
+        {() =>
+          nothingYet ? (
+            <EmptyState>暂无环节与工件</EmptyState>
+          ) : (
+            <ArtifactsScreen
           works={works}
           artifacts={artifacts}
           relations={relations}
@@ -2054,9 +1987,8 @@ export function WorksPage() {
           onViewChange={setView}
         />
             )
-          )}
-        </DataState>
-      )}
+          }
+      </DataState>
     </div>
   );
 }

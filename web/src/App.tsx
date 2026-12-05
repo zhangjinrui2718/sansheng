@@ -3,9 +3,12 @@
  *
  * ── V2 改了什么 ────────────────────────────────────────────────
  * 布局换成 AppShell(app/AppShell.tsx):frame + 左栏(恒在、可折叠)+ 圆角页卡。
- * 左栏 = 导航(app/Sidebar.tsx,项目恢复一级)+ 项目列表(HistoryRail 原样嵌入,
- * 判据不动)。此前左栏只挂在 chat 路由、其余页全宽 —— 「项目页藏在对话页
- * 头部链接里」的动线断裂由此修掉。
+ * 左栏 = 导航(app/Sidebar.tsx)+ 按页面而定的那份列表。
+ *
+ * ── 2026-12-05(领域模型重构批 1)────────────────────────────────
+ * 导航收成 3 项:**业务经理 / 项目 / 记忆**。项目是**列表 → 点开看详情**
+ * (`features/projects/`):工作项 / 工件 / 交付物 / 成员 / 记录是详情里的分段,
+ * 不再各占一个一级路由(旧地址在 `app/router.ts` 里重定向)。
  *
  * ── 保留的纪律(一个字没动)────────────────────────────────────
  * 1. 路由表在 `app/router.ts`(**地址是唯一真相**);此处 re-export 一次,
@@ -14,7 +17,8 @@
  *    按 `projectsRevision` 重拉,各页面只读 store。
  * 3. 零项目 ⇒ 自动进接待会话(`decideInitialContext`,必须等列表拉回再决定)。
  *    (2026-12-05 起有项目时缺省也是它:那条流跨项目,不先选项目也看得到全部对话。)
- * 4. 地址 `?project=` 坐标全应用只挂一处(`useProjectCoordinate`)。
+ * 4. 地址 `?project=` 坐标全应用只挂一处(`useProjectCoordinate`)——
+ *    **且只在对话页生效**:项目页的 `?project=` 是那一页自己的状态,不是坐标。
  * 5. 所有请求经 `lib/api.ts`。
  */
 import { useEffect, useState } from "react";
@@ -24,12 +28,8 @@ import { AppShell } from "./app/AppShell";
 import { Sidebar } from "./app/Sidebar";
 import { TopBar } from "./components/shell/TopBar";
 import { ChatSurface } from "./features/chat/ChatSurface";
-import { ArtifactFlowPage } from "./features/artifacts/ArtifactFlow";
-import { DeliverablesPage } from "./routes/Deliverables";
+import { ProjectsPage } from "./features/projects/ProjectsPage";
 import { SettingsPanel } from "./components/settings/SettingsPanel";
-import { ProjectDetailPage } from "./routes/ProjectDetail";
-import { WorksPage } from "./routes/Works";
-import { MembersPage } from "./routes/Members";
 import { MemoryPage } from "./routes/Memory";
 import { AboutPage } from "./routes/About";
 import { HarnessManagePage } from "./routes/HarnessManage";
@@ -37,7 +37,7 @@ import { useSettingsStore, activeProviderOf } from "./stores/settings";
 import { useChatStore } from "./stores/chat";
 import { initAppSocket } from "./lib/appSocket";
 import { getConfig, getHealth } from "./lib/api";
-import { paramOf, toRoute, useAppLocation } from "./app/router";
+import { paramOf, switchProjectIn, toRoute, useAppLocation } from "./app/router";
 import { useProjectCoordinate } from "./app/deepLink";
 import type { Route } from "./app/router";
 
@@ -152,7 +152,16 @@ export function App() {
           status={status}
         />
       }
-      sidebar={<Sidebar route={route} onRoute={go} onOpenChat={openChat} />}
+      sidebar={
+        <Sidebar
+          route={route}
+          onRoute={go}
+          projectInAddress={paramOf(loc, "project")}
+          onOpenChat={openChat}
+          // 项目页左栏点项目 = 右侧换成它的详情(留住分段,选中态不带 —— 判据在 router)。
+          onPickProject={(id) => navigate(switchProjectIn(loc, id))}
+        />
+      }
     >
       {needsSetup && route !== "settings" ? (
         <SetupHint onGo={() => go("settings")} />
@@ -163,16 +172,8 @@ export function App() {
             onScope={(projectId) => setParam("project", projectId)}
           />,
         )
-      ) : route === "project" ? (
-        page(<ProjectDetailPage />)
-      ) : route === "artifacts" ? (
-        page(<ArtifactFlowPage />)
-      ) : route === "deliverables" ? (
-        page(<DeliverablesPage />)
-      ) : route === "works" ? (
-        page(<WorksPage />)
-      ) : route === "members" ? (
-        page(<MembersPage />)
+      ) : route === "projects" ? (
+        page(<ProjectsPage loc={loc} navigate={navigate} onNewProject={() => openChat(null)} />)
       ) : route === "about" ? (
         page(<AboutPage />)
       ) : route === "harness" ? (

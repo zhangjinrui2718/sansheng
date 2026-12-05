@@ -37,7 +37,9 @@ describe("工件序列:「在跑」标记与详情抽屉", () => {
   });
 
   it("② 运行态取数真的接了(useProjectLive),出错按「读不到」降级", () => {
-    expect(flow).toContain("useProjectLive(effectiveProjectId)");
+    // 2026-12-05(领域模型重构批 1):项目从地址来(`ArtifactFlowSection({ projectId })`),
+    // 不再读 store 的「当前项目」⇒ 调用点换了名字,纪律不变。
+    expect(flow).toContain("useProjectLive(projectId)");
     // 与 Works.tsx 同一行纪律:live 出错 ⇒ null ⇒ workRunningState 给 unknown,
     // 不拿旧快照点亮呼吸点。
     expect(flow).toContain("liveLoad.error === null ? liveLoad.data : null");

@@ -25,8 +25,8 @@
  * 3. **没有待办就说没有** —— 但**不许**编一件出来充数
  *    (「一切顺利」不是待办,「没有需要你动作的事」才是事实)。
  */
-import type { AppLocation } from "../app/router";
-import { blockerLocation, projectLocation, workLocation } from "./entityMeta";
+import { toProjectSection, type AppLocation } from "../app/router";
+import { blockerLocation, workLocation } from "./entityMeta";
 import type { BlockerView, ProjectLiveView, WorkView } from "@shared/types/platform";
 
 /**
@@ -37,8 +37,8 @@ import type { BlockerView, ProjectLiveView, WorkView } from "@shared/types/platf
  * 而把一次读失败说成「没有待办」是**自信的假话**。
  */
 export interface DashboardFacts {
-  /** 这些事实属于**哪个项目** —— 阻塞的地址要靠它(见 `entityMeta.blockerLocation`)。 */
-  projectId?: string | null;
+  /** 这些事实属于**哪个项目** —— 每一档的地址都要靠它(项目内的地址一律自带项目)。 */
+  projectId: string;
   /** 本项目的工作项(用于数「在跑 / 停了 / 坏了」)。 */
   works: { data: readonly WorkView[]; loading: boolean; error: string | null };
   /** 本项目的阻塞(用于数「高危未解决」)。 */
@@ -121,7 +121,7 @@ export function nextThing(facts: DashboardFacts): NextThing {
       label: `有 ${high.length} 条高危阻塞没解决`,
       why: `状态 open/acknowledged · 严重度 high/critical(${high[0]?.title ?? ""})`,
       // ⚠️ 地址带项目 id —— 阻塞只存在于某一个项目里(见 `entityMeta.blockerLocation`)。
-      to: blockerLocation(high[0]?.id ?? "", facts.projectId),
+      to: blockerLocation(facts.projectId, high[0]?.id ?? ""),
       action: "要你动作 —— 它影响时间表",
     };
   }
@@ -133,7 +133,7 @@ export function nextThing(facts: DashboardFacts): NextThing {
       label: `有 ${facts.pendingQuestions.count} 个问题等你答`,
       why: "还没等到你的回答 —— 球在你这边,平台动不了",
       // 地址带项目 id:那条对话是跨项目的,不带范围就落不到这个项目的提问上。
-      to: { route: "chat", params: facts.projectId ? { project: facts.projectId } : {} },
+      to: { route: "chat", params: { project: facts.projectId } },
       action: "要你动作 —— 对话页输入区上方的行动区",
     };
   }
@@ -144,9 +144,10 @@ export function nextThing(facts: DashboardFacts): NextThing {
       key: "next_waiting_acceptance",
       label: `有 ${facts.pendingAcceptance.count} 份交付物等你验收`,
       why: "已交付、还没有你的裁决",
-      // 041(2026-11-29):验收住在「交付物」页 —— 一处看全、带飞书地址。
-      to: { route: "deliverables", params: {} },
-      action: "要你动作 —— 「交付物」页里验收",
+      // 041(2026-11-29):验收住在「交付物」那一处 —— 一处看全、带飞书地址
+      // (2026-12-05 起是项目详情里的「交付物」分段)。
+      to: toProjectSection(facts.projectId, "deliverables"),
+      action: "要你动作 —— 项目详情的「交付物」里验收",
     };
   }
 
@@ -157,7 +158,7 @@ export function nextThing(facts: DashboardFacts): NextThing {
       key: "next_stalled_work",
       label: `有 ${stalled.length} 条工作项停了`,
       why: `状态 failed/blocked(${stalled[0]?.title ?? ""})—— 平台会自己重划范围`,
-      to: workLocation(stalled[0]?.id ?? ""),
+      to: workLocation(facts.projectId, stalled[0]?.id ?? ""),
       action: "暂时不需要你动作 —— 平台会重新划范围",
     };
   }
@@ -169,7 +170,7 @@ export function nextThing(facts: DashboardFacts): NextThing {
       key: "next_running",
       label: `有 ${running} 个回合正在跑`,
       why: "运行态快照里的在跑回合",
-      to: { route: "works", params: {} },
+      to: toProjectSection(facts.projectId, "works"),
       action: "不需要你动作",
     };
   }
@@ -211,48 +212,48 @@ export interface CountCardFacts {
   pendingReviews?: number | null;
 }
 
-export function countCards(facts: CountCardFacts, projectId: string | null): CountCard[] {
+export function countCards(facts: CountCardFacts, projectId: string): CountCard[] {
   return [
     {
       key: "works",
       label: "工作项",
       value: facts.works,
-      to: { route: "works", params: {} },
-      title: "本项目的工作项总数(详情里的 works)—— 点了去工作项页看图与推进",
+      to: toProjectSection(projectId, "works"),
+      title: "本项目的工作项总数(详情里的 works)—— 点了去项目详情的「工作项」看图与推进",
     },
     {
       key: "openWorks",
       label: "没做完",
       value: facts.openWorks,
-      to: { route: "works", params: {} },
+      to: toProjectSection(projectId, "works"),
       title: "非终态的工作项数(open / in_progress / blocked)",
     },
     {
       key: "artifacts",
       label: "工件",
       value: facts.artifacts,
-      to: { route: "works", params: {} },
-      title: "本项目的工件数 —— 工件现在住在工作项页",
+      to: toProjectSection(projectId, "artifacts"),
+      title: "本项目的工件数 —— 按时间排在项目详情的「工件」里",
     },
     {
       key: "blockers",
       label: "阻塞",
       value: facts.openBlockers,
-      to: projectLocation(projectId),
+      to: toProjectSection(projectId, "records"),
       title: "还没解决的阻塞数 —— 阻塞只存在于这一个项目里,所以地址带着项目 id",
     },
     {
       key: "questions",
       label: "待答",
       value: facts.pendingQuestions,
-      to: { route: "chat", params: projectId ? { project: projectId } : {} },
+      to: { route: "chat", params: { project: projectId } },
       title: "等甲方回答的问题数",
     },
     {
       key: "acceptance",
       label: "待验收",
       value: facts.pendingAcceptance,
-      to: { route: "deliverables", params: {} },
+      to: toProjectSection(projectId, "deliverables"),
       title: "已交付、还没有裁决的交付物数",
     },
   ];

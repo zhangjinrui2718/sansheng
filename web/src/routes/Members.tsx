@@ -135,7 +135,6 @@ import type {
 import {
   Disclosure,
   EmptyState,
-  PageHeader,
   Pill,
   RedMeta,
   Section,
@@ -534,7 +533,7 @@ export function MemberPane({
             artifacts.map((a) => (
               <div key={a.id} className="flex flex-col gap-0.5" style={{ fontSize: 12 }}>
                 <EntityLink
-                  to={artifactLocation(a.id, a.workId)}
+                  to={artifactLocation(a.projectId, a.id, a.workId)}
                   title={`${a.title} · ${a.id}`}
                   className="truncate"
                 >
@@ -669,13 +668,16 @@ function kindSummary(group: MemberConversationView, kinds: readonly SessionMessa
     .join(" · ");
 }
 
-export function MembersPage() {
-  const projectId = useChatStore((s) => s.projectId);
-  const projects = useChatStore((s) => s.projects);
+/**
+ * 项目详情的「成员」分段(2026-12-05 起不再是独立的一页)。
+ * 范围 = 外壳给的项目(地址 `#/projects?project=X&section=members`)—— 成员总是
+ * 属于某一个项目;项目名在详情页头,这里不再重复。
+ */
+export function MembersSection({ projectId }: { projectId: string }) {
   const members = useProjectMembers(projectId);
   const conversations = useMemberConversations(projectId);
   /**
-   * 页面这一份 harness **只画页签角标**(`roleIssueCount`)。
+   * 这一份 harness **只画角标**(`roleIssueCount`)。
    *
    * ⚠️ `revision`:成员面板里的 `RoleHarnessSection` 保存成功后会把这一格 +1 ——
    * 它读的是模块级缓存,不推这一格的话,刚补上的缺单元仍会顶着「N 处需要注意」
@@ -705,16 +707,15 @@ export function MembersPage() {
   /** 本地时钟(1s)—— 让快照里的年龄在两次 2.5s 轮询之间也继续走。 */
   const now = useNow(1000);
   /**
-   * 当前选中的成员(`agentId`)。**住在地址里**(`#/members?member=a_9`),不是页面 state:
+   * 当前选中的成员(`agentId`)。**住在地址里**(`…&member=a_9`),不是页面 state:
    * 这样「把某个成员的对话发给别人」「F5 之后还在同一个人身上」才成立,而
-   * 交付物 / 工作项 / 邻居面板也才有东西可指(那是 Wave 1 实体脊的前置条件)。
+   * 工件 / 工作项 / 邻居面板也才有东西可指(那是实体脊的前置条件)。
    * `null` = 地址里没写 ⇒ 取第一个成员(老行为)。
    */
   const { loc, setParam } = useAppLocation();
   const activeId = paramOf(loc, "member");
   const setActiveId = useCallback((id: string | null) => setParam("member", id), [setParam]);
 
-  const projectName = projects.find((p) => p.id === projectId)?.name;
   /** 这份快照的运行期来源;`null` = 还没拿到过快照。 */
   const runtime = live.data?.runtime ?? null;
 
@@ -817,24 +818,12 @@ export function MembersPage() {
       </span>
     );
 
-  if (projectId === null) {
-    return (
-      <div className="ss-page">
-        <PageHeader
-          title="成员"
-        />
-        <EmptyState>未选项目</EmptyState>
-      </div>
-    );
-  }
-
   return (
-    <div className="ss-page">
-      <PageHeader
-        title="成员"
-        hint={projectName}
-        aside={liveAside}
-      />
+    <div className="ss-page" data-role="members-section">
+      {/* 此刻的三个数靠右一行(项目名在详情页头,这里不再立页标题)。 */}
+      <div className="flex items-center justify-end gap-2 flex-wrap" style={{ marginBottom: 12 }}>
+        {liveAside}
+      </div>
 
       <DataState
         what="成员"

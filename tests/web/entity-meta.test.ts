@@ -20,6 +20,12 @@
  * 测试如果只断言「有个 to」就照样绿。所以这里断言的是**地址本身**
  * (route + params 的逐字相等),而地址由 `app/router.ts` 的 `toHash` 序列化 ——
  * 「拼错」会在这里当场变红。
+ *
+ * ── 2026-12-05(领域模型重构批 1):地址自带项目 ──────────────────────
+ * 工作项 / 成员不再是一级路由,它们是**项目详情里的分段**
+ * (`#/projects?project=X&section=works&work=…`)。界面里没有「当前项目」了 ⇒
+ * 每个地址必须自己说得出是哪个项目的 —— 项目取自**实体自己的 `projectId`**
+ * (不是调用方记得传的那个),这条单独钉在最后一个 describe 里。
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -30,7 +36,7 @@ import {
   workLocation,
   workMeta,
 } from "../../web/src/lib/entityMeta";
-import { toHash } from "../../web/src/app/router";
+import { toHash, toProjectSection } from "../../web/src/app/router";
 import type { ArtifactView, BlockerView, WorkView } from "../../shared/types/platform";
 
 const artifact = (over: Partial<ArtifactView> = {}): ArtifactView => ({
@@ -116,13 +122,20 @@ describe("实体身份:一份判据,同一组事实", () => {
 describe("实体身份:邻居有地址", () => {
   it("作者的地址指向成员页并带着 agentId", () => {
     const author = cell(artifactMeta(artifact()), "作者");
-    expect(author?.links?.[0]?.to).toEqual({ route: "members", params: { member: "a_9" } });
-    expect(toHash(author!.links![0].to)).toBe("#/members?member=a_9");
+    expect(author?.links?.[0]?.to).toEqual({
+      route: "projects",
+      params: { project: "p_1", section: "members", member: "a_9" },
+    });
+    // (`toHash` 的键按字典序 —— 同一份状态只有一个地址字符串)
+    expect(toHash(author!.links![0].to)).toBe("#/projects?member=a_9&project=p_1&section=members");
   });
 
   it("产出于的地址指向工作项页并带着 workId", () => {
     const produced = cell(artifactMeta(artifact()), "产出于");
-    expect(produced?.links?.[0]?.to).toEqual({ route: "works", params: { work: "w_1" } });
+    expect(produced?.links?.[0]?.to).toEqual({
+      route: "projects",
+      params: { project: "p_1", section: "works", work: "w_1" },
+    });
   });
 
   it("有标题时显示标题,没标题时退成 id —— **不留空**", () => {
@@ -143,12 +156,12 @@ describe("实体身份:邻居有地址", () => {
 
   it("工作项的负责人与父项各有地址;顶层环节明说", () => {
     expect(cell(workMeta(work()), "负责人")?.links?.[0]?.to).toEqual({
-      route: "members",
-      params: { member: "a_9" },
+      route: "projects",
+      params: { project: "p_1", section: "members", member: "a_9" },
     });
     expect(cell(workMeta(work({ parentWorkId: "w_0" })), "父项")?.links?.[0]?.to).toEqual({
-      route: "works",
-      params: { work: "w_0" },
+      route: "projects",
+      params: { project: "p_1", section: "works", work: "w_0" },
     });
     expect(cell(workMeta(work()), "父项")?.value).toBe("顶层环节");
   });
@@ -168,8 +181,8 @@ describe("实体身份:邻居有地址", () => {
     const stuck = cell(meta, "卡住");
     expect(stuck?.value).toBe("2 个工作项");
     expect(stuck?.links?.map((l) => l.to)).toEqual([
-      { route: "works", params: { work: "w_1" } },
-      { route: "works", params: { work: "w_2" } },
+      { route: "projects", params: { project: "p_1", section: "works", work: "w_1" } },
+      { route: "projects", params: { project: "p_1", section: "works", work: "w_2" } },
     ]);
   });
 
@@ -188,23 +201,67 @@ describe("实体身份:邻居有地址", () => {
 
 describe("实体身份:工件的地址带上产出它的那条环节", () => {
   it("给了 workId ⇒ 一步同时选上环节与工件", () => {
-    expect(artifactLocation("art_1", "w_1")).toEqual({
-      route: "works",
-      params: { work: "w_1", artifact: "art_1" },
+    expect(artifactLocation("p_1", "art_1", "w_1")).toEqual({
+      route: "projects",
+      params: { project: "p_1", section: "works", work: "w_1", artifact: "art_1" },
     });
   });
 
-  it("没给 workId ⇒ 只选工件", () => {
-    expect(artifactLocation("art_1", null)).toEqual({
-      route: "works",
-      params: { artifact: "art_1" },
+  it("没给 workId ⇒ 只选工件(仍在工作项分段:抽屉从那里开)", () => {
+    expect(artifactLocation("p_1", "art_1", null)).toEqual({
+      route: "projects",
+      params: { project: "p_1", section: "works", artifact: "art_1" },
     });
+  });
+
+  it("工件分段的地址同样自带项目(地址从任何页面生成都落到同一个项目)", () => {
+    expect(toHash(toProjectSection("p_1", "artifacts"))).toBe("#/projects?project=p_1&section=artifacts");
+  });
+});
+
+describe("⚠️ 实体身份:地址里的项目取自实体自己,不靠调用方记得传", () => {
+  // 界面里没有「当前项目」了(2026-12-05):一个地址若不带项目,落到项目页就是
+  // 「找不到这个项目」。夹具换一个项目 id ⇒ 每一格邻居的地址都跟着换。
+  const meta = artifactMeta(artifact({ projectId: "p_7" }));
+
+  it("工件的「作者」「产出于」跟着工件自己的项目走", () => {
+    expect(cell(meta, "作者")?.links?.[0]?.to).toEqual({
+      route: "projects",
+      params: { project: "p_7", section: "members", member: "a_9" },
+    });
+    expect(cell(meta, "产出于")?.links?.[0]?.to).toEqual({
+      route: "projects",
+      params: { project: "p_7", section: "works", work: "w_1" },
+    });
+  });
+
+  it("工作项的「负责人」「父项」与阻塞的「卡住」同理", () => {
+    const w = workMeta(work({ projectId: "p_7", parentWorkId: "w_0" }));
+    expect(cell(w, "负责人")?.links?.[0]?.to?.params?.["project"]).toBe("p_7");
+    expect(cell(w, "父项")?.links?.[0]?.to?.params?.["project"]).toBe("p_7");
+    const stuck = blockerMeta(blocker({ projectId: "p_7", blockedWorkIds: ["w_1"] }));
+    expect(cell(stuck, "卡住")?.links?.[0]?.to?.params?.["project"]).toBe("p_7");
+  });
+
+  it("变异自检:地址里的 `project` 被拿掉 ⇒ 序列化出来的地址不带项目(这条断言必须能红)", () => {
+    const withProject = memberLocation("p_7", "a_9");
+    expect(toHash(withProject)).toContain("project=p_7");
+    const { project: _dropped, ...rest } = withProject.params;
+    expect(toHash({ route: withProject.route, params: rest })).not.toContain("project=");
   });
 });
 
 describe("实体身份:同一个地址只有一种写法", () => {
   it("memberLocation / workLocation 逐字固定(它们是「邻居」的坐标)", () => {
-    expect(memberLocation("a_9")).toEqual({ route: "members", params: { member: "a_9" } });
-    expect(workLocation("w_1")).toEqual({ route: "works", params: { work: "w_1" } });
+    expect(memberLocation("p_1", "a_9")).toEqual({
+      route: "projects",
+      params: { project: "p_1", section: "members", member: "a_9" },
+    });
+    expect(workLocation("p_1", "w_1")).toEqual({
+      route: "projects",
+      params: { project: "p_1", section: "works", work: "w_1" },
+    });
+    // 同一个邻居在任何页面说出来的地址是同一个字符串(对话页 / 项目页 / 身份条)
+    expect(toHash(memberLocation("p_1", "a_9"))).toBe("#/projects?member=a_9&project=p_1&section=members");
   });
 });

@@ -13,14 +13,19 @@
  *   2. 关系词**只在** `lib/relations.ts` 出现一次(别处自己写一遍 = 两个事实来源);
  *   3. 地址参数**真的有人读** —— `?blocker=` / `?project=` 曾经是**指向空气的地址**:
  *      参数写进地址,但没有任何页面读它 ⇒ 点得动、跳得过去、落点没有那条东西;
- *   4. **深链接不许被自己抹掉** —— `#/works?work=w_1` 一打开就被清空,
- *      而症状是「页面就是没选中」,看着像用户自己点错了。
+ *   4. **深链接不许被自己抹掉** —— `#/projects?project=p_1&section=works&work=w_1`
+ *      一打开就被清空,而症状是「页面就是没选中」,看着像用户自己点错了。
+ *
+ * ── 2026-12-05(领域模型重构批 1)──────────────────────────────────
+ * 工作项 / 成员 / 阻塞是**项目详情里的分段**(`features/projects/` + `routes/Works|Members`);
+ * 页面不再有「当前项目」(项目从地址来)⇒ 「只有一个当前项目」那一组判据改成
+ * 「页面不许自己持有项目」;「深链接不被抹掉」的落点从「项目变了清选中项」的效果
+ * 换成「选中项首帧就读地址、没有效果去清它」。
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { shouldClearSelection } from "../../web/src/app/router";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string): string =>
@@ -28,7 +33,12 @@ const read = (rel: string): string =>
 
 const works = read("web/src/routes/Works.tsx");
 const members = read("web/src/routes/Members.tsx");
-const projectDetail = read("web/src/routes/ProjectDetail.tsx");
+/** 项目详情的「记录」分段 —— 阻塞那一段(连同关系栏)住在 `features/projects/ProjectRecords.tsx`。 */
+const projectRecords = read("web/src/features/projects/ProjectRecords.tsx");
+const projectsPage = read("web/src/features/projects/ProjectsPage.tsx");
+const projectDetailPage = read("web/src/features/projects/ProjectDetailPage.tsx");
+const projectsDir = ["ProjectsPage.tsx", "ProjectDetailPage.tsx", "ProjectListPage.tsx", "ProjectOverview.tsx", "ProjectRecords.tsx"]
+  .map((f) => read(`web/src/features/projects/${f}`));
 const relations = read("web/src/lib/relations.ts");
 const rail = read("web/src/components/relations/RelationsRail.tsx");
 const deepLink = read("web/src/app/deepLink.ts");
@@ -39,17 +49,17 @@ const stripComments = (src: string): string =>
   src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
 describe("接线:三个页面都挂了关系栏", () => {
-  it("工作项页 / 成员页 / 项目页都用了 <RelationsRail", () => {
+  it("工作项分段 / 成员分段 / 记录分段都用了 <RelationsRail", () => {
     expect(works).toContain("<RelationsRail");
     expect(members).toContain("<RelationsRail");
-    expect(projectDetail).toContain("<RelationsRail");
+    expect(projectRecords).toContain("<RelationsRail");
   });
 
   it("⚠️ 关系词只能在 lib/relations.ts 里写一次 —— 别处自己写一遍就是第二个事实来源", () => {
     // 「卡住它的阻塞」这一串是关系栏的**组名**,只允许出现在判据里。
     const inWorks = stripComments(works).includes("卡住它的阻塞");
     const inMembers = stripComments(members).includes("卡住它的阻塞");
-    const inProject = stripComments(projectDetail).includes("卡住它的阻塞");
+    const inProject = stripComments(projectRecords).includes("卡住它的阻塞");
     expect([inWorks, inMembers, inProject].filter(Boolean)).toHaveLength(0);
     expect(relations).toContain("卡住它的阻塞");
   });
@@ -62,23 +72,29 @@ describe("接线:三个页面都挂了关系栏", () => {
 });
 
 describe("接线:地址参数真的有人读", () => {
-  it("`?blocker=` 被项目页读 —— 曾经是**指向空气的地址**", () => {
-    expect(projectDetail).toContain('paramOf(loc, "blocker")');
-    // 而产出这个地址的地方必须带项目 id(阻塞只存在于某一个项目里)。
-    expect(relations).toContain("blockerLocation(b.id, data.projectId)");
+  it("`?blocker=` 被项目详情的「记录」分段读 —— 曾经是**指向空气的地址**", () => {
+    // 读在详情外壳里(`ProjectDetailPage`),再交给「记录」分段定位 + 高亮。
+    expect(projectDetailPage).toContain('paramOf(loc, "blocker")');
+    expect(stripComments(projectRecords)).toContain("pickedBlocker");
+    // 而产出这个地址的地方必须带项目 id(阻塞只存在于某一个项目里)——
+    // 取自**阻塞自己的** `projectId`(界面里没有「当前项目」,2026-12-05)。
+    expect(relations).toContain("blockerLocation(p, b.id)");
+    expect(relations).toContain('if (subject.kind === "blocker") return subject.blocker.projectId;');
   });
 
-  it("`?project=` 被**应用外壳**读 —— 深链接要能落到别的项目上", () => {
-    // ⚠️ **判据没变、落点变了**（2026-10-26,Wave 2e）：改版前这一条判据落在
-    // `routes/ProjectDetail.tsx`（那一页自己读 `?project=` 并切项目）。
-    // 那个落点有一个**真 bug**：它每次渲染都看地址里的项目 ⇒ **用户从左栏切了项目**
-    // （地址没变）⇒ 那个效果又把他拽回去 ⇒ 「切项目」这个动作被撤销，
-    // 症状是「点左栏没反应」。
-    // ⇒ 落点搬到 `app/deepLink.ts`（**只有一处**），由 `App.tsx` 挂一次。
+  it("`?project=` 被两处读,各管各的 —— 对话页的范围(坐标)/ 项目页自己的状态", () => {
+    // ⚠️ 对话页:落点在 `app/deepLink.ts`（**只有一处**），由 `App.tsx` 挂一次。
+    //    改版前这一条判据落在页面里（那一页自己读 `?project=` 并切项目）⇒
+    //    **用户从左栏切了项目**（地址没变）⇒ 那个效果又把他拽回去 ⇒ 「点左栏没反应」。
     expect(deepLink).toContain('paramOf(loc, "project")');
     expect(app).toContain("useProjectCoordinate()");
-    // ⚠️ 而且**不许**再有第二个判据：页面自己切项目 = 两处判断互相撤销。
-    expect(stripComments(projectDetail)).not.toContain("selectProject(wantedProject)");
+    // 项目页:那一页**自己**读地址里的项目(不读 store),并且坐标机制在它上面停用。
+    expect(projectsPage).toContain('paramOf(loc, "project")');
+    expect(deepLink).toContain('loc.route === "projects" ? null');
+    // ⚠️ 而项目页**不许**切「当前项目」—— 两处判断互相撤销。
+    for (const src of projectsDir) {
+      expect(stripComments(src)).not.toMatch(/selectProject\(/);
+    }
   });
 
   it("⚠️ 产出 `?blocker=` 的地方必须带项目 id,否则那是一条半个地址", () => {
@@ -88,42 +104,53 @@ describe("接线:地址参数真的有人读", () => {
 });
 
 describe("接线:深链接不许被自己抹掉", () => {
-  it("判据:首帧不清(否则 `#/works?work=w_1` 一打开就没了)", () => {
-    expect(shouldClearSelection({ mounted: false, projectId: "p_1" }, "p_1")).toBe(false);
-    expect(shouldClearSelection({ mounted: false, projectId: null }, "p_1")).toBe(false);
-  });
-
-  it("判据:项目没变 ⇒ 不清;真换了 ⇒ 清", () => {
-    expect(shouldClearSelection({ mounted: true, projectId: "p_1" }, "p_1")).toBe(false);
-    expect(shouldClearSelection({ mounted: true, projectId: "p_1" }, "p_2")).toBe(true);
-    expect(shouldClearSelection({ mounted: true, projectId: "p_1" }, null)).toBe(true);
-  });
-
-  it("页面用的是这一处判据(不是自己写一遍)", () => {
-    expect(works).toContain("shouldClearSelection");
-  });
-
-  it("⚠️ 清参数的两行必须在判据之后(不是无条件执行)", () => {
+  // 此前每个页面有一份「项目变了就清选中项」的效果(项目是 store 里的全局状态、选中项各页
+  // 自己记)。现在两者都在地址里:项目是外壳给的 prop,选中项首帧就读地址 —— 没有 effect
+  // 在清它,也就没有「首帧清空」这条路可走。
+  it("工作项分段的选中项首帧就读地址(不是先空着、等某个效果再补)", () => {
     const body = stripComments(works);
-    // ⚠️ **不写收尾的右括号** —— 2026-10-26(Wave 2e)给这个判据加了第三格
-    // (地址里的项目坐标),写成 `shouldClearSelection(prev, scope)` 就会因为
-    // 少一个逗号而找不到 ⇒ 判据自己被一次无关的签名变化弄红了。
-    // 判据是「**守卫在清理之前**」,不是「第三个参数长什么样」。
-    const guardAt = body.indexOf("shouldClearSelection(prev, scope");
-    const clearAt = body.indexOf("setPicked(undefined)");
-    expect(guardAt).toBeGreaterThan(-1);
-    expect(clearAt).toBeGreaterThan(guardAt);
+    expect(body).toContain('const picked: string | null | undefined = paramOf(loc, "work") ?? undefined;');
+    expect(body).toContain("const openId = paramOf(loc, \"artifact\");".replace(/\\"/g, '"'));
+    // 变异自检:若改成 effect 里读地址,这两行就不在了(这一格必须能红)
+    const mutated = body.replace('paramOf(loc, "work") ?? undefined', 'undefined');
+    expect(mutated).not.toContain('paramOf(loc, "work") ?? undefined');
+  });
+
+  it("成员分段的选中项同理", () => {
+    expect(stripComments(members)).toContain('const activeId = paramOf(loc, "member");');
+  });
+
+  it("⚠️ 没有任何效果在清选中项(改地址的只有用户的点击回调)", () => {
+    for (const [rel, src] of [["routes/Works.tsx", works], ["routes/Members.tsx", members]] as const) {
+      const body = stripComments(src);
+      expect(body, `${rel} 里不该再有清选中项的判据`).not.toContain("shouldClearSelection");
+      // effect 里不许出现清参数:逐个 effect 块里找 `setParam("work"|"artifact"|"member", null)`
+      for (const effect of body.match(/useEffect\(\(\) => \{[\s\S]*?\n\s*\}, \[[^\]]*\]\);/g) ?? []) {
+        expect(effect, `${rel} 的某个 effect 在清选中项`).not.toMatch(
+          /setParam\("(work|artifact|member)", null\)/,
+        );
+      }
+    }
   });
 });
 
-describe("接线:只有一个「当前项目」", () => {
-  it("⚠️ 工作项页不再有页面私有的 scope —— 两个「当前项目」会让链接落在别的项目里", () => {
+describe("接线:页面不持有项目(没有「当前项目」)", () => {
+  it("⚠️ 工作项分段的项目是外壳给的 prop —— 两个「当前项目」会让链接落在别的项目里", () => {
     const body = stripComments(works);
     expect(body).not.toMatch(/const \[scope, setScope\] = useState/);
-    expect(body).toContain('const scope = useChatStore((s) => s.projectId)');
+    expect(body).toContain("export function WorksSection({ projectId }: { projectId: string })");
+    expect(body).not.toMatch(/useChatStore\(\(s\) => s\.projectId\)/);
+    expect(body).not.toContain("selectProject(next)");
   });
 
-  it("范围下拉切的是**全局**当前项目(与左栏同一个动作)", () => {
-    expect(stripComments(works)).toContain("selectProject(next)");
+  it("成员分段同理;分段内部改地址只改**选中态**(项目归外壳)", () => {
+    const body = stripComments(members);
+    expect(body).toContain("export function MembersSection({ projectId }: { projectId: string })");
+    expect(body).not.toMatch(/useChatStore\(\(s\) => s\.projectId\)/);
+    for (const [rel, src] of [["Works", works], ["Members", members]] as const) {
+      for (const call of stripComments(src).match(/setParam\("[a-z]+"/g) ?? []) {
+        expect(call, `${rel} 在改项目`).not.toMatch(/setParam\("project"/);
+      }
+    }
   });
 });

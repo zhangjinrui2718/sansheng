@@ -1,5 +1,11 @@
 /**
- * 「交付物」页(2026-11-29,041)—— 判据层与页面
+ * 「交付物」(2026-11-29,041)—— 判据层与页面
+ *
+ * ── 2026-12-05(领域模型重构批 1):从一级页面变成**项目详情的「交付物」分段** ──
+ * 用户原话「项目是有列表的,项目详情展开才会看到各个工件 交付物啥的」。
+ * ①「一处看全 / 找得到」的落点随之变为三处:项目列表每一行上的「待验收」徽标、
+ * 左栏项目行上的同一个徽标、详情页分段页签上的计数;分段本身照旧是交付物的唯一清单。
+ * 旧地址 `#/deliverables?project=X` 由 `app/router.ts` 重定向到这个分段。
  *
  * ── 它盯的是三件事 ──────────────────────────────────────────────
  *
@@ -15,6 +21,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { parseHash } from "@/app/router";
 import type { ArtifactView, DeliverableRowView, ProjectDeliverablesView } from "@shared/types/platform";
 import {
   acceptanceOpen, defaultDeliverablesFilter, deliverableStateOf, deliverablesFilterLabel,
@@ -188,24 +195,50 @@ describe("② 飞书那一栏:「还没放」与「放不上去」不是一件�
 // ── ③ 页面接线 ──────────────────────────────────────────────────
 
 describe("③ 页面:导航、路由、飞书链接", () => {
-  it("左栏第 5 项是「交付物」,带「待你验收」徽标(数来自服务端)", () => {
+  it("「交付物」不再是导航项;「待你验收」的数仍来自服务端(业务经理徽标把各项目的加起来)", () => {
     const s = source("app/Sidebar.tsx");
-    expect(s).toContain('route: "deliverables", label: "交付物"');
+    expect(s).not.toContain('"deliverables"');
     expect(s).toContain("pendingAcceptance");
     expect(s).toContain("ss-nav-badge");
   });
 
-  it("路由表里有它,App 接了分支(声明与分支分居两个文件,各自都要在)", () => {
-    expect(source("app/router.ts")).toMatch(/\| "deliverables"/);
-    expect(source("App.tsx")).toContain('route === "deliverables"');
-    expect(source("App.tsx")).toContain("<DeliverablesPage />");
+  it("项目列表每一行上有「待验收」徽标(数来自服务端;找得到,是这一页的本分)", () => {
+    const s = source("features/projects/ProjectListPage.tsx");
+    // ⚠️ 徽标的条件与它的标记绑在一起 —— 只查 "pendingAcceptance" 会命中别处,
+    // 徽标被摘掉也照样绿。
+    expect(s).toMatch(/p\.counts\.pendingAcceptance > 0 && \(\s*<Pill tone="amber">待验收 \{p\.counts\.pendingAcceptance\}<\/Pill>/);
+  });
+
+  it("⚠️ 详情页的分段页签上有「交付物 · N」(只有待验收非零时),页签是真链接", () => {
+    const s = source("features/projects/ProjectDetailPage.tsx");
+    expect(s).toMatch(/\{s === "deliverables" && awaiting > 0 && \(\s*<span data-role="section-badge"> \{awaiting\}<\/span>/);
+    expect(s).toContain('href={toHash(toProjectSection(projectId, s))}');
+    expect(s).toContain("{section === \"deliverables\" && <DeliverablesSection projectId={projectId} />}".replace(/\\"/g, '"'));
+  });
+
+  it("旧地址 `#/deliverables` 重定向到这个分段;分段在闭集里、详情外壳接了它", () => {
+    const router = source("app/router.ts");
+    expect(router).toContain('deliverables: { section: "deliverables"');
+    // 它在**分段**的闭集里,不在**路由**的闭集里(两个闭集各管各的)
+    const at = router.indexOf("export type Route");
+    const routeUnion = router.slice(at, router.indexOf(";", at));
+    expect(routeUnion).toContain('"projects"');
+    expect(routeUnion).not.toContain('"deliverables"');
+    expect(parseHash("#/deliverables?project=p1&view=all")).toEqual({
+      route: "projects",
+      params: { project: "p1", section: "deliverables", view: "all" },
+    });
+    expect(parseHash("#/deliverables")).toEqual({ route: "projects", params: { section: "deliverables" } });
   });
 
   it("地址里带 view 与 artifact(可分享)", () => {
-    const s = source("routes/Deliverables.tsx");
+    const s = source("features/deliverables/DeliverableBoard.tsx");
     expect(s).toContain('paramOf(loc, "view")');
     expect(s).toContain('paramOf(loc, "artifact")');
-    expect(s).toContain("shouldClearSelection");
+    // 项目是外壳给的 prop(地址里的 `project=`),分段自己不切项目、也就没有「项目变了清选中项」
+    expect(s).toContain("export function DeliverablesSection({ projectId }: { projectId: string })");
+    expect(s).not.toContain("shouldClearSelection");
+    expect(s).not.toMatch(/selectProject\(/);
   });
 
   it("飞书文档是外链(新标签 + noreferrer),**不是** iframe", () => {
@@ -224,9 +257,10 @@ describe("③ 页面:导航、路由、飞书链接", () => {
     expect(s).not.toMatch(/<iframe/);
   });
 
-  it("项目页的「待验收」指向这一页(不再绕回对话页)", () => {
+  it("概览的「待验收」指向这个分段(地址自带项目;不再绕回对话页)", () => {
     const s = source("lib/dashboard.ts");
-    expect(s).toContain('route: "deliverables"');
+    expect(s).toContain('toProjectSection(facts.projectId, "deliverables")');
+    expect(s).not.toContain('route: "deliverables"');
   });
 
   it("左栏项目行上有「待验收」徽标(此前只影响分组、不出徽标)", () => {

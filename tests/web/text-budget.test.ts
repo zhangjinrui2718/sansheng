@@ -77,7 +77,9 @@ const BASELINE: Record<string, number> = {
   // 四种「现在发不了」的占位 —— 项目列表还在加载 / 正在打开这个项目 / 地址里的项目
   // 不在列表里 / 项目列表读不到;「↻ 重新谈」那一枚按钮退场。没有悬停、没有解释段;
   // 回归 tests/web/bm-page.test.ts)。
-  "features/chat/ChatSurface.tsx": 380,
+  // 2026-12-05(领域模型重构批 1):380 → 382(+2,「详情」入口的悬停改成列六个分段的名字 ——
+  // 项目详情不再是一整页,那一个链接通向哪里要说清;回归 tests/web/stream-cards.test.ts)。
+  "features/chat/ChatSurface.tsx": 382,
   "features/chat/Markdown.tsx": 0,
   // 2026-11-17(D3):「计划」卡 —— 新 UI(目标/判据摘要 + 拆解清单 + 确认开工)。
   // 2026-11-20(v5):117 → 57 —— band 形态退场,卡身随表态卡进流(判据在
@@ -106,11 +108,32 @@ const BASELINE: Record<string, number> = {
     // 呼吸点/灰点本体不带字,文字全部在 title,与工作项页 DAG 同一套措辞)。
     // 2026-11-29(交付物放到飞书,041):194 → 178(裁决态的五句话搬进 entities/deliverables.ts
     // —— 交付物页与这里是同一份判据,同一个状态不许有两种说法)。
-  "features/artifacts/ArtifactFlow.tsx": 178,
+  // 2026-12-05(领域模型重构批 1):178 → 157(−21)—— 成为项目详情的「工件」分段:
+  // 页标题与项目名退场(它们在详情页头),「只看交付物」的切换留着。
+  "features/artifacts/ArtifactFlow.tsx": 157,
   // 2026-11-29(交付物放到飞书,041):「交付物」页 —— 一个项目的全部交付物在一处(用户原话
   // 「让我验收的东西,我都找不到在哪里」)。页头两个数、视图切换两个标签、每张卡的
   // 状态/飞书地址/查看正文/验收/裁决历史、三种空态与「飞书此刻连不上」一行。没有悬停。
-  "features/deliverables/DeliverableBoard.tsx": 208,
+  // 2026-12-05(领域模型重构批 1):208 → 188(−20)—— 成为项目详情的「交付物」分段:
+  // 页标题退场(在详情页头),左边只留「交付物」+ 一个 `?`(词汇表条目换了读者)。
+  "features/deliverables/DeliverableBoard.tsx": 188,
+  // ── 2026-12-05(领域模型重构批 1):项目 = 列表 → 点开看详情(`features/projects/`)。──
+  // 用户新增的一屏:**列表页**(93:每行 = 名字 + 徽标 + 目标摘要 + 计数,「+ 谈新项目」,
+  // 空 / 加载 / 读不到三种状态)+ **详情外壳**(36:回列表、分段页签、「对话」入口)+
+  // 「找不到这个项目」那一屏(15)+ 六个分段的名字(14)。没有解释段,每句都是一个
+  // 要看的东西或一个动作。
+  "features/projects/ProjectListPage.tsx": 93,
+  "features/projects/ProjectDetailPage.tsx": 36,
+  "features/projects/ProjectsPage.tsx": 15,
+  "features/projects/sections.ts": 14,
+  // 这一页显示哪一屏 / 哪个错误算列表加载失败 —— 纯判据,屏上没有字。
+  "features/projects/screen.ts": 0,
+  // 原 routes/ProjectDetail.tsx(666)拆成两半:概览(73)+ 记录(475),成本那一段(124)
+  // 抽成共用件 —— 两块各取一次。672 对 666:+6 是「成本详单」那一节的标题与空态
+  // (原先是折叠在汇总里的,现在它住在「记录」分段,要自己立标题)。
+  "features/projects/ProjectOverview.tsx": 73,
+  "features/projects/ProjectRecords.tsx": 475,
+  "features/projects/Cost.tsx": 124,
   "features/chat/StreamFacts.tsx": 24,
   "features/chat/ThinkingBlock.tsx": 25,
   "features/chat/ToolCallCard.tsx": 0,
@@ -195,7 +218,11 @@ const BASELINE: Record<string, number> = {
   // 2026-12-05(业务经理那条流,批 1.2):215 → 77(−138)—— 左栏收成**一份项目列表**:
   // 接待入口那一行、对话线二级、另开一条线的起名框全部退场(项目不再挂在对话下面);
   // 「+ 新建」改成「+ 谈新项目」。分组名、徽标、状态悬停一字没动。
-  "components/shell/HistoryRail.tsx": 77,
+  // 2026-12-05(领域模型重构批 1):77 → 64 —— 分组判据与组名搬进 entities/projectGroups.ts
+  // (左栏与项目列表页共用同一份);本栏不再读 store 的「当前项目」,行里只剩转发。
+  "components/shell/HistoryRail.tsx": 64,
+  // 左栏与项目列表页共用的分组判据(组名:在等你 / 在跑 / 停着 / 进行中 / 已收口)。
+  "entities/projectGroups.ts": 13,
   // 2026-11-17(F1):37 → 56(+19,Σ 的口径悬停 —— 「本次连接以来;权威值在项目页成本段」,
   // 防止把会话内合计读成全历史)。
   // 2026-11-21(V2):导航挪进左栏,TopBar 只剩状态条 —— 55 → 54(设置/关于
@@ -210,7 +237,8 @@ const BASELINE: Record<string, number> = {
   // 「专门的页面」看交付物并验收)—— 11 → 14(+3,标签「交付物」;徽标里只有数字)。
   // 2026-12-05(批 1.2):14 → 16(+2:导航「对话」改名「业务经理」—— 业务经理独立于
   // 项目,那个入口就是他;徽标里只有数字)。
-  "app/Sidebar.tsx": 16,
+  // 2026-12-05(领域模型重构批 1):16 → 11(−5)—— 导航 5 → 3 项:交付物 / 工件住进项目详情。
+  "app/Sidebar.tsx": 11,
   "components/ui/DataState.tsx": 14,
   "components/ui/Help.tsx": 12,
   "components/ui/MetadataStrip.tsx": 0,
@@ -222,7 +250,10 @@ const BASELINE: Record<string, number> = {
   // 验收住在「交付物」页,不再是「对话页右栏」)。
   // 2026-12-05(批 1.2):355 → 359(+4:「待答」那一档的动作话 —— 右下角的「待答」
   // 早已退场,现在答问的地方是对话页输入区上方的行动区;地址同时带上项目坐标)。
-  "lib/dashboard.ts": 359,
+  // 2026-12-05(领域模型重构批 1):359 → 370(+11:计数卡的六条悬停改成说「点了去项目详情的
+  // 哪一段」+「待验收」那一档的动作话「项目详情的「交付物」里验收」;六张卡的地址改由
+  // `toProjectSection` 生成、自带项目)。
+  "lib/dashboard.ts": 370,
   // 2026-11-17(D2):82 → 169(+87,「项目此刻」的片段文案生成器 projectNowOf ——
   // 「X 在跑「环节」(N 分钟)/ 在等你 N / 阻塞 N / 还有 N 个角色在跑 / 运行态读不到」;
   // 判据与屏上措辞同层(与 orgState/liveHeadline 同一条先例),词表拆出去会变成两处)。
@@ -258,7 +289,9 @@ const BASELINE: Record<string, number> = {
   "main.tsx": 0,
   // 2026-11-20(v5 Wave D):927 → 578 —— 页签组件退役,活动判据搬到
   // components/members/activity.ts(板与面板共用;下面三条新账)。
-  "routes/Members.tsx": 611,
+  // 2026-12-05(领域模型重构批 1):611 → 599(−12)—— 成为项目详情的「成员」分段:
+  // 页标题、项目名与返回链接退场(在详情页头)。
+  "routes/Members.tsx": 599,
   // 活动判据(欠什么/为什么在跑/年龄)—— MemberCard 与 MemberPane 共用。
   // 2026-11-27(职责,039):190 → 204(+14,新待办名「职责到点:开工列功课 / 收工写自省」
   // —— 成员页是内部视图,待办名必须逐条有中文读法,否则显示英文)。
@@ -271,19 +304,19 @@ const BASELINE: Record<string, number> = {
   // 2026-11-17(S-F):358 → 364(+6,分段控件的三个标签「画像/碎片/语料」——
   // 三段收成分段控件后,标签是新 UI 的必需字;总量靠 S-A/S-C 的删减净下降)。
   "routes/Memory.tsx": 364,
-  // 2026-12-05(批 1.2):678 → 666 —— 「← 工作台(对话与等你表态的收件箱)」改成
-  // 「← 对话」并带上项目坐标(「收件箱」是个早已删除的东西,这句话一直在说它)。
-  "routes/ProjectDetail.tsx": 666,
+  // routes/ProjectDetail.tsx(666)于 2026-12-05(领域模型重构批 1)拆成
+  // features/projects/ProjectOverview.tsx + ProjectRecords.tsx(见那一节)。
   // 2026-11-17(S-D):1527 → 1535(+8,视图切换的三个标签「推进/依赖/工件关系」——
   // 三图收成一画布后,切换标签是新 UI 的必需字;叠放的段落标题随之消失)。
   // 2026-11-17(R-C/R-D):1535 → 1262(默认依赖 DAG;TimelineLegend/WorkDagLegend
   // 静态图例退场,运行态说明名称式;DAG 节点增「待质检」标记)
   // 2026-11-20(v5 Wave B):1262 → 1209 —— 文本正文搬到 ArtifactTextBody
   // (markdown 化,流内展开共用)。
-  "routes/Works.tsx": 1235,
-  // 2026-11-29(交付物放到飞书,041):「交付物」页的路由壳 —— 只读地址、不排版(屏上的字
-  // 都在 features/deliverables/DeliverableBoard.tsx)。
-  "routes/Deliverables.tsx": 0,
+  // 2026-12-05(领域模型重构批 1):1235 → 1214(−21)—— 成为项目详情的「工作项」分段:
+  // 页标题与范围下拉(「项目」+ 选项文案)退场,项目从地址来。
+  "routes/Works.tsx": 1214,
+  // routes/Deliverables.tsx(0)于 2026-12-05(领域模型重构批 1)删除:交付物成为项目详情的
+  // 一个分段,分段入口(DeliverablesSection)在 features/deliverables/DeliverableBoard.tsx。
   // 2026-12-05(业务经理那条流,批 1.2):111 → 134(+23,只有一句 —— 回执超时那句
   // 「没收到送达回执,这句话可能没发出去 —— 确认后可以再发。」:乐观上屏的那一句
   // 等不到回显时必须如实说,否则它一直挂在流里冒充「已经发出去了」;
@@ -295,7 +328,7 @@ const BASELINE: Record<string, number> = {
 const TOTAL_BASELINE = Object.values(BASELINE).reduce((a, b) => a + b, 0);
 
 describe("可见文字预算:屏上的中文只许减不许增", () => {
-  it("① 每个文件 ≤ 基线,总量 ≤ 10645", () => {
+  it("① 每个文件 ≤ 基线,总量 ≤ 10747", () => {
     const over: string[] = [];
     let total = 0;
     for (const abs of walk(WEB_SRC)) {
@@ -351,7 +384,14 @@ describe("可见文字预算:屏上的中文只许减不许增", () => {
     // 2026-12-05(业务经理那条流,批 1.2 · 界面):10,709 → 10,645(−64)—— 左栏收成
     // 一份项目列表(−138)抵掉对话页跨项目的新文字(ChatSurface +25、MessageList +39、
     // 判据层 8、导航 +2、dashboard +4),项目页的入口链接也短了 12。逐文件明细见 BASELINE。
-    expect(total).toBeLessThanOrEqual(10645);
+    // 2026-12-05(领域模型重构批 1):10,645 → 10,747(+102)—— 用户原话「项目是有列表的,
+    // 项目详情展开才会看到各个工件 交付物啥的」。**新增的一屏**是列表页与详情外壳
+    // (93 + 36 + 15 + 六个分段名 14 = 158:每行是名字 / 徽标 / 目标摘要 / 计数,没有解释段);
+    // 四个分段因去掉各自的页标题与范围下拉共 −79(工作项 −21、工件 −21、交付物 −20、
+    // 成员 −12、导航 −5),原项目页拆成概览 / 记录 +6(成本详单自立标题)。
+    // 回归 tests/web/app-route.test.ts(地址)、project-dashboard(仪表盘)、
+    // deliverables-page(徽标的三处落点)。
+    expect(total).toBeLessThanOrEqual(10747);
   });
 
   it("② 基线表覆盖所有文件(不许有文件悄悄逃出仪器)", () => {

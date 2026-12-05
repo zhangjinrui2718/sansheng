@@ -74,7 +74,9 @@ W_RESET = "MessageList:换范围时滚动归零不依赖容器"
 W_ANCHOR = "MessageList:往回翻出来的一页插在视口上方"
 W_APP = "App:范围读地址"
 W_SIDEBAR = "Sidebar:导航「对话」改名"
-W_SIDEBAR_ROUTE = "只有在对话页,点项目才是"
+# 2026-12-05(领域模型重构批 1):那条测试改名了 —— 项目页左栏点项目现在是「右侧换成它的详情」,
+# 钉它的是下面这条(旧的「只有在对话页,点项目才是」已随旧形态退役)。
+W_SIDEBAR_ROUTE = "Sidebar:同一份项目列表"
 W_RAIL = "HistoryRail:只有一级"
 W_RAIL_ERR = "HistoryRail:左栏只报项目列表自己的加载失败"
 W_BMACTIONS = "useBmActions 随 projectsRevision 重拉"
@@ -344,8 +346,8 @@ MUTATIONS = [
      "只看一个项目时行动区也标项目名 ⇒ 那条红"),
     # ── HistoryRail / Sidebar / App ──
     ("R1", R,
-     "                    if (props.onOpenChat !== undefined) props.onOpenChat(p.id);\n",
-     "                    void 0;\n",
+     "                onSelect={() => props.onPick(p.id)}\n",
+     "                onSelect={() => void 0}\n",
      [W_RAIL],
      "对话页上点项目不改地址(只换说话对象,流不跟着变)⇒ 那条红"),
     ("R2", R,
@@ -359,13 +361,13 @@ MUTATIONS = [
      [W_RAIL_ERR],
      "「加载失败」的判据不再看错误码 ⇒ 那条红"),
     ("S1", S,
-     '          onOpenChat={props.route === "chat" ? (id) => props.onOpenChat(id) : undefined}\n',
-     '          onOpenChat={(id) => props.onOpenChat(id)}\n',
+     "<HistoryRail activeProjectId={props.projectInAddress} onPick={props.onPickProject} />",
+     "<HistoryRail activeProjectId={props.projectInAddress} onPick={props.onOpenChat} />",
      [W_SIDEBAR_ROUTE],
-     "别的页上点项目也被拽去对话页(项目页 / 工件页切不了项目)⇒ 那条红"),
+     "项目页左栏点项目被拽去对话页(换不了右侧的详情)⇒ 那条红"),
     ("S2", S,
-     "          onNew={() => props.onOpenChat(null)}\n",
-     "          onNew={() => undefined}\n",
+     "                onNew={() => props.onOpenChat(null)}\n",
+     "                onNew={() => undefined}\n",
      [W_SIDEBAR_ROUTE],
      "「谈新项目」按下去没反应 ⇒ 那条红"),
     ("S3", S,
@@ -399,8 +401,8 @@ MUTATIONS = [
      [W_APP],
      "「看全部 / 只看这个项目」不改地址(按下去没反应)⇒ 那条红"),
     ("P4", P,
-     '      sidebar={<Sidebar route={route} onRoute={go} onOpenChat={openChat} />}\n',
-     '      sidebar={<Sidebar route={route} onRoute={go} onOpenChat={() => undefined} />}\n',
+     "          onOpenChat={openChat}\n",
+     "          onOpenChat={() => undefined}\n",
      [W_APP],
      "左栏的意图不接到 App(点项目 / 谈新项目都没反应)⇒ 那条红"),
     # ── store ──

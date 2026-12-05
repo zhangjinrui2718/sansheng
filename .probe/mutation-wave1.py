@@ -20,21 +20,21 @@ ROOT = str(Path(__file__).resolve().parent.parent)
 CASES = [
     (
         "M1 未知路由保留陌生参数(不该保留)",
-        "web/src/lib/route.ts",
-        "  if (!isRoute(route)) return HOME;",
-        "  if (!isRoute(route)) return { route: \"chat\", params };",
+        "web/src/app/router.ts",
+        "    if (legacy === undefined) return HOME;",
+        "    if (legacy === undefined) return { route: \"chat\", params: parseQuery(rawQuery) };",
         ["tests/web/app-route.test.ts"],
     ),
     (
         "M2 地址不排序(同一份状态两个地址)",
-        "web/src/lib/route.ts",
+        "web/src/app/router.ts",
         "    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))\n",
         "",
         ["tests/web/app-route.test.ts"],
     ),
     (
         "M3 裸 decodeURIComponent(手打 %% 抛错)",
-        "web/src/lib/route.ts",
+        "web/src/app/router.ts",
         "    return decodeURIComponent(s);\n  } catch {",
         "    return s;\n  } catch {",
         ["tests/web/app-route.test.ts"],
@@ -62,7 +62,7 @@ CASES = [
     ),
     (
         "M6 toRoute 保留旧参数(跨页噪音)",
-        "web/src/lib/route.ts",
+        "web/src/app/router.ts",
         "export function toRoute(route: Route, params: Record<string, string> = {}): AppLocation {",
         "export function toRoute(route: Route, params: Record<string, string> = { stale: \"1\" }): AppLocation {",
         ["tests/web/app-route.test.ts"],

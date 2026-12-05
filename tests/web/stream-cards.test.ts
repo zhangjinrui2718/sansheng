@@ -473,7 +473,11 @@ describe("落点哨兵 · V2 判据变更", () => {
     expect(list).toContain("StreamFactView");
   });
 
-  it("对话页头部仍有「详情」入口(项目页签退场后的常驻路径,判据随迁)", () => {
-    expect(source("features/chat/ChatSurface.tsx")).toContain('href="#/project"');
+  it("对话页头部仍有「详情」入口(项目页签退场后的常驻路径;2026-12-05 起地址自带项目)", () => {
+    const surface = source("features/chat/ChatSurface.tsx");
+    // 地址由 `projectLocation` 生成 —— 上一轮的教训正是「对话页的链接不带项目」,
+    // 手拼 `#/projects?project=` 会绕过那一处判据(id 不经编码、分段名靠记)。
+    expect(surface).toContain("href={toHash(projectLocation(scopeProjectId))}");
+    expect(surface).not.toMatch(/href=\{?["'`]#\/projects\?project=/);
   });
 });

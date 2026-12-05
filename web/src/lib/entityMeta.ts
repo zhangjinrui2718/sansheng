@@ -84,81 +84,68 @@ export type MetaLink =
   | { readonly label: string; readonly href: string };
 
 // ── 邻居的地址 ────────────────────────────────────────────────────
+//
+// ⚠️ **一律自带项目**(2026-12-05,领域模型重构批 1):界面里没有「当前项目」,
+// 项目内的地址都长成 `#/projects?project=X&section=…`。不带项目的地址只在
+// 「你正好在看那个项目」时才成立,而链接的用处恰恰是**从别处跳过来**。
+// ⇒ 参数顺序统一是「先项目,后实体」;调用方手里的实体视图都带 `projectId`。
 
-/** 某个成员的地址(成员页选中他)。 */
-export const memberLocation = (agentId: string): AppLocation => ({
-  route: "members",
-  params: { member: agentId },
+/** 某个项目里某个成员的地址(项目详情的「成员」分段里选中他)。 */
+export const memberLocation = (projectId: string, agentId: string): AppLocation => ({
+  route: "projects",
+  params: { project: projectId, section: "members", member: agentId },
 });
 
-/** 某条工作项的地址(工作项页选中它)。 */
-export const workLocation = (workId: string): AppLocation => ({
-  route: "works",
-  params: { work: workId },
+/** 某条工作项的地址(「工作项」分段里选中它)。 */
+export const workLocation = (projectId: string, workId: string): AppLocation => ({
+  route: "projects",
+  params: { project: projectId, section: "works", work: workId },
 });
 
 /**
  * 某份工件的地址。`workId` 给了就一起选上那个环节 ——
  * 于是「从一份工件走到产出它的环节」是一步,不是两步。
  */
-export const artifactLocation = (artifactId: string, workId?: string | null): AppLocation => ({
-  route: "works",
-  params: workId ? { work: workId, artifact: artifactId } : { artifact: artifactId },
+export const artifactLocation = (
+  projectId: string,
+  artifactId: string,
+  workId?: string | null,
+): AppLocation => ({
+  route: "projects",
+  params: {
+    project: projectId,
+    section: "works",
+    ...(workId ? { work: workId } : {}),
+    artifact: artifactId,
+  },
 });
 
 /**
- * 某条阻塞的地址(项目页定位到它)。
+ * 某条阻塞的地址(项目详情的「记录」分段里定位到它)。
  *
- * ⚠️ **它指向的是项目页而不是工作项页** —— 阻塞是**项目级**的实体
- * (它卡住若干条环节,但不属于任何一条),所以它没有自己的「工作项页地址」。
- * 项目页是它唯一有地址的地方。
- *
- * ⚠️ **`projectId` 给了就一起带上** —— 阻塞只存在于**某一个**项目里,
- * 而「当前项目」是应用里的一处**全局选择**(store 的 `projectId`)。
- * 不带项目 id 的地址是**半个地址**:它只在「你正好在看那个项目」时成立,
- * 而链接的用处恰恰是**从别处跳过来**。⇒ 带项目 id 的地址才落得到点上。
+ * ⚠️ **它指向的是记录分段而不是工作项分段** —— 阻塞是**项目级**的实体
+ * (它卡住若干条环节,但不属于任何一条),所以它没有自己的「工作项分段里的地址」。
  */
-export const blockerLocation = (blockerId: string, projectId?: string | null): AppLocation => ({
-  route: "project",
-  params: projectId ? { project: projectId, blocker: blockerId } : { blocker: blockerId },
+export const blockerLocation = (projectId: string, blockerId: string): AppLocation => ({
+  route: "projects",
+  params: { project: projectId, section: "records", blocker: blockerId },
 });
 
-/**
- * 项目自己的地址。
- *
- * ⚠️ **带项目 id** —— 「当前项目」是应用里的一处**全局选择**(store 的 `projectId`),
- * 不带 id 的地址是**半个地址**:它只在「你正好在看那个项目」时成立,
- * 而链接的用处恰恰是**从别处跳过来**。
- */
-export const projectLocation = (projectId: string | null | undefined): AppLocation => ({
-  route: "project",
-  params: projectId ? { project: projectId } : {},
+/** 项目自己的地址(它的详情,缺省落在概览分段)。 */
+export const projectLocation = (projectId: string): AppLocation => ({
+  route: "projects",
+  params: { project: projectId },
 });
-
-/**
- * 给一条地址**补上项目坐标**。
- *
- * ⚠️ **只在地址指向别的项目时需要** —— 同项目内的地址(当前项目里的工件、
- * 环节、成员)补了坐标只是噪音(而坐标是**坐标**,不是状态:它回答
- * 「这条地址说的是哪个项目」,不回答「你现在在看哪个项目」)。
- *
- * ⇒ 这也是「跨项目地址带坐标」的唯一实现处:页面**不许**自己拼 `project=`。
- */
-export const withProjectCoordinate = (
-  loc: AppLocation,
-  projectId: string | null | undefined,
-): AppLocation =>
-  projectId ? { route: loc.route, params: { ...loc.params, project: projectId } } : loc;
 
 /**
  * 一块**语料**的来源地址(记忆页「知识语料」段)。
  *
- * ⚠️ **语料是全局可读的**(跨项目),所以它的来源地址**几乎总是跨项目的**
- * ⇒ 不带坐标就是**半个地址**:点得动、跳得过去、就是找不到。
+ * ⚠️ **语料是全局可读的**(跨项目的),所以它的来源地址**几乎总是跨项目的**
+ * ⇒ 不带项目就是**半个地址**:点得动、跳得过去、就是找不到。
  *
- * ⚠️ **消息来源没有自己的地址** —— 库里那条消息属于某条对话线,
- * 而地址这一层**还没有「定位到某条消息」的参数**(对话页只有项目与线两个层级)。
- * ⇒ 消息来源落到**那个项目的对话页**(落得到点上,只是落不到那一句)。
+ * ⚠️ **消息来源没有自己的地址** —— 库里那条消息属于某条对话,
+ * 而地址这一层**还没有「定位到某条消息」的参数**。
+ * ⇒ 消息来源落到**那个项目的对话**(落得到点上,只是落不到那一句)。
  * 这个缺口如实记着,不假装「点进去就能看到那句话」。
  */
 export function chunkSourceLocation(chunk: KnowledgeChunkView): AppLocation | null {
@@ -167,9 +154,9 @@ export function chunkSourceLocation(chunk: KnowledgeChunkView): AppLocation | nu
   if (chunk.projectId === null) return null;
   if (chunk.sourceKind === "artifact") {
     if (chunk.artifactId === null) return null;
-    return withProjectCoordinate(artifactLocation(chunk.artifactId), chunk.projectId);
+    return artifactLocation(chunk.projectId, chunk.artifactId);
   }
-  return withProjectCoordinate({ route: "chat", params: {} }, chunk.projectId);
+  return { route: "chat", params: { project: chunk.projectId } };
 }
 
 /**
@@ -234,7 +221,7 @@ export function artifactMeta(a: ArtifactView, opts: ArtifactMetaOptions = {}): M
   if (withAuthor) {
     items.push({
       label: "作者",
-      links: [{ label: authorLabelOf(a), to: memberLocation(a.authorAgentId) }],
+      links: [{ label: authorLabelOf(a), to: memberLocation(a.projectId, a.authorAgentId) }],
       title: "作者 id:" + a.authorAgentId,
     });
   }
@@ -247,7 +234,7 @@ export function artifactMeta(a: ArtifactView, opts: ArtifactMetaOptions = {}): M
         }
       : {
           label: "产出于",
-          links: [{ label: opts.workTitle ?? a.workId, to: workLocation(a.workId) }],
+          links: [{ label: opts.workTitle ?? a.workId, to: workLocation(a.projectId, a.workId) }],
           title: "产出它的工作项 id:" + a.workId,
         },
   );
@@ -287,7 +274,7 @@ export function workMeta(
       : []),
     {
       label: "负责人",
-      links: [{ label: w.assigneeName || w.assigneeAgentId, to: memberLocation(w.assigneeAgentId) }],
+      links: [{ label: w.assigneeName || w.assigneeAgentId, to: memberLocation(w.projectId, w.assigneeAgentId) }],
       title: "负责人 id:" + w.assigneeAgentId,
     },
     w.parentWorkId === null
@@ -297,7 +284,7 @@ export function workMeta(
           links: [
             {
               label: workTitles?.get(w.parentWorkId) ?? w.parentWorkId,
-              to: workLocation(w.parentWorkId),
+              to: workLocation(w.projectId, w.parentWorkId),
             },
           ],
           title: "父工作项 id:" + w.parentWorkId,
@@ -339,7 +326,7 @@ export function blockerMeta(b: BlockerView, workTitles?: ReadonlyMap<string, str
           ? undefined
           : b.blockedWorkIds.map((id) => ({
               label: workTitles?.get(id) ?? id,
-              to: workLocation(id),
+              to: workLocation(b.projectId, id),
             })),
       title:
         b.blockedWorkIds.length === 0

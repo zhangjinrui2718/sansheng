@@ -15,6 +15,11 @@
  *
  * ⇒ 跨项目指过去的地址必须**带上项目**:`#/works?project=p_2&artifact=art_7`。
  *
+ * ⚠️ **2026-12-05 起这套机制只管对话页**(`#/chat?project=X` = 那条流的范围)。
+ * 项目内的地址已经是 `#/projects?project=X&section=…` —— 那里的 `?project=` 是
+ * **页面自己的状态**,不是坐标:项目页不读 store 的「当前项目」,也不许被这里清掉。
+ * (领域模型重构的后面几批会把对话也改成从地址来,那时这一整条退场。)
+ *
  * ── `?project=` 是什么(三条纪律) ─────────────────────────────────
  *
  * 1. **坐标,不是状态** —— 它回答「这条地址说的是哪个项目」,
@@ -146,7 +151,10 @@ export function useProjectCoordinate(): void {
   const projectId = useChatStore((s) => s.projectId);
   const projects = useChatStore((s) => s.projects);
   const selectProject = useChatStore((s) => s.selectProject);
-  const wanted = paramOf(loc, "project");
+  // ⚠️ **项目页上的 `?project=` 不是坐标,是那一页自己的状态**(2026-12-05,领域模型重构批 1):
+  // 项目从地址来、不读 store。若在这里把也它当坐标,「甲方在别处换了说话对象」会让第 ① 条
+  // 走法把 `?project=` 从地址里清掉 —— 项目页当场丢掉正在看的项目。
+  const wanted = loc.route === "projects" ? null : paramOf(loc, "project");
   const state = useRef<CoordinateState>(INITIAL_COORDINATE_STATE);
 
   useEffect(() => {

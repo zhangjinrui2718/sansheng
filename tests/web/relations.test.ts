@@ -16,6 +16,12 @@
  * 5. **地址逐字相等** —— 拼错的 href 与拼对的在屏幕上**长得一样**。
  *
  * ⚠️ 判据里刻意**没有**「样式好不好看」:那不是判据,是审美。
+ *
+ * ── 2026-12-05(领域模型重构批 1):地址里的项目取自实体自己 ──────────
+ * 界面里没有「当前项目」了 ⇒ 工作项 / 阻塞 / 工件都是项目详情里的分段,每条地址
+ * 必须自带项目:取自**主体实体自己的 `projectId`**(不是调用方记得传的那个);
+ * 成员自己不带项目 ⇒ 拿不到就**不编地址**(`to: null`,目标如实显示成没有地址),
+ * 而不是给一条「只在你正好看着那个项目时才成立」的半个地址。
  */
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
@@ -205,26 +211,58 @@ describe("relationsOf:顺序固定", () => {
 // ── 判据:地址逐字相等 ────────────────────────────────────────────
 
 describe("relationsOf:地址是地址本身", () => {
-  it("阻塞的地址带项目 id —— 阻塞只存在于某一个项目里", () => {
-    const groups = relationsOf({ kind: "work", work: work() }, ctx({ projectId: "p_2" }));
+  it("阻塞的地址带项目 id、落在「记录」分段 —— 阻塞只存在于某一个项目里", () => {
+    const groups = relationsOf({ kind: "work", work: work({ projectId: "p_2" }) }, ctx());
     const item = groups.find((g) => g.key === "blockers")?.items[0];
-    expect(item?.to).toEqual({ route: "project", params: { project: "p_2", blocker: "b_1" } });
+    expect(item?.to).toEqual({
+      route: "projects",
+      params: { project: "p_2", section: "records", blocker: "b_1" },
+    });
   });
 
-  it("没有项目 id 时不带 project 参数(而不是带一个空串)", () => {
+  it("⚠️ 项目取自实体自己,不被上下文里的项目盖掉(界面上没有「当前项目」)", () => {
+    // 上下文说 p_9、实体说 p_2 ⇒ 听实体的(调用方在哪个页面不算数)
     const groups = relationsOf(
-      { kind: "work", work: work() },
+      { kind: "work", work: work({ projectId: "p_2" }) },
+      ctx({ projectId: "p_9" }),
+    );
+    expect(groups.find((g) => g.key === "blockers")?.items[0]?.to?.params["project"]).toBe("p_2");
+  });
+
+  it("拿不到项目(成员不带项目、上下文也没给)⇒ 不编地址(而不是带一个空串 / 不带项目的半个地址)", () => {
+    const groups = relationsOf(
+      { kind: "member", memberId: "a_9" },
       ctx({ projectId: null }),
     );
-    const item = groups.find((g) => g.key === "blockers")?.items[0];
-    expect(item?.to).toEqual({ route: "project", params: { blocker: "b_1" } });
+    const item = groups.find((g) => g.key === "works")?.items[0];
+    expect(item?.to).toBeNull();
+    // 目标照常显示(读得到名字),只是没有地址
+    expect(item?.label).toBe("写调研");
+    // 变异自检:给了项目就有地址 —— 上一条的 null 不是「永远 null」
+    const withProject = relationsOf({ kind: "member", memberId: "a_9" }, ctx({ projectId: "p_3" }));
+    expect(withProject.find((g) => g.key === "works")?.items[0]?.to).toEqual({
+      route: "projects",
+      params: { project: "p_3", section: "works", work: "w_1" },
+    });
   });
 
-  it("前置的地址指向那条工作项", () => {
+  it("工件的「它所属环节的阻塞」落在记录分段,项目取自**工件自己**的 projectId", () => {
+    const groups = relationsOf({ kind: "artifact", artifact: artifact({ projectId: "p_7" }) }, ctx());
+    const item = groups.find((g) => g.key === "work_blockers")?.items[0];
+    expect(item?.to).toEqual({
+      route: "projects",
+      params: { project: "p_7", section: "records", blocker: "b_1" },
+    });
+  });
+
+  it("前置的地址指向那条工作项(工作项分段)", () => {
     const w = work({ dependsOn: ["w_0"] });
     const groups = relationsOf({ kind: "work", work: w }, ctx());
     const item = groups.find((g) => g.key === "depends_on")?.items[0];
-    expect(item?.to).toEqual({ route: "works", params: { work: "w_0" } });
+    expect(item?.to).toEqual({
+      route: "projects",
+      params: { project: "p_1", section: "works", work: "w_0" },
+    });
   });
 });
 
@@ -257,7 +295,7 @@ const render = (subject: RelationSubject, context: RelationContext): string =>
 describe("RelationsRail:排版", () => {
   it("链接是真 <a href>,href 就是地址本身", () => {
     const html = render({ kind: "work", work: work({ dependsOn: ["w_0"] }) }, ctx());
-    expect(html).toContain('href="#/works?work=w_0"');
+    expect(html).toContain('href="#/projects?project=p_1&amp;section=works&amp;work=w_0"');
   });
 
   it("⚠️ 不用 onClick 改 hash —— 那样右键复制 / 中键 / 后退三件全没了", () => {
@@ -266,8 +304,8 @@ describe("RelationsRail:排版", () => {
   });
 
   it("阻塞的地址带上项目 —— 逐字相等", () => {
-    const html = render({ kind: "work", work: work() }, ctx({ projectId: "p_2" }));
-    expect(html).toContain('href="#/project?blocker=b_1&amp;project=p_2"');
+    const html = render({ kind: "work", work: work({ projectId: "p_2" }) }, ctx());
+    expect(html).toContain('href="#/projects?blocker=b_1&amp;project=p_2&amp;section=records"');
   });
 
   it("「读不到」与「没有」在屏幕上必须不同", () => {
@@ -304,7 +342,7 @@ describe("RelationsRail:排版", () => {
     );
     // 「卡住它的阻塞」读不到 ⇒ 摘要里不出现(细节在详情里)。
     expect(html).not.toContain("读不到");
-    expect(html).toContain('href="#/works?work=w_0"');
+    expect(html).toContain('href="#/projects?project=p_1&amp;section=works&amp;work=w_0"');
   });
 
   it("整组都不适用 ⇒ 什么都不渲染(不留一条空带子)", () => {

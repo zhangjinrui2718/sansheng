@@ -613,10 +613,17 @@ describe("接线 · 外壳", () => {
     expect(sb).toContain("(n, p) => n + (p.counts.pendingQuestions ?? 0) + (p.counts.pendingAcceptance ?? 0),");
   });
 
-  it("⚠️ Sidebar:只有在对话页,点项目才是「只看这个项目的对话」;别的页点项目只换当前项目", () => {
+  it("⚠️ Sidebar:同一份项目列表,在业务经理页是「只看这个项目的对话」,在项目页是「右侧换成它的详情」", () => {
     const sb = source("app/Sidebar.tsx");
-    expect(sb).toContain('onOpenChat={props.route === "chat" ? (id) => props.onOpenChat(id) : undefined}');
-    expect(sb).toContain("onNew={() => props.onOpenChat(null)}");
+    // 业务经理页:点项目 ⇒ 去他的对话、只看这个项目;「+ 谈新项目」= 不指定项目
+    expect(sb).toMatch(/<HistoryRail\s+activeProjectId=\{intakeActive \? null : chatProjectId\}\s+onPick=\{props\.onOpenChat\}\s+onNew=\{\(\) => props\.onOpenChat\(null\)\}\s*\/>/);
+    // 2026-12-05(领域模型重构批 1):项目页左栏 = 列表 + 详情里的那一半 —— 点项目换右侧详情,
+    // 高亮读**地址**里的项目(那一页没有「当前项目」);不给「谈新项目」(那是业务经理页的入口)。
+    expect(sb).toContain("<HistoryRail activeProjectId={props.projectInAddress} onPick={props.onPickProject} />");
+    // 变异自检:项目页若改回读 store 的「当前项目」,这一格必须抓到(地址与 store 会来回抢)
+    expect(sb).not.toContain("onPick={props.onOpenChat} />");
+    // 记忆页不挂这份列表(那一页与项目无关)
+    expect(sb).toContain('props.route === "chat" || props.route === "projects" ? (');
   });
 
   it("HistoryRail:只有一级 —— 会话线二级 / 接待入口 / 另开一条线都不许回来", () => {
@@ -624,7 +631,10 @@ describe("接线 · 外壳", () => {
     for (const dead of ["sessionsByProject", "newThread", "sessionIndexError", "接待 · 谈新项目", "NewThreadForm", "rail-chevron"]) {
       expect(rail, dead).not.toContain(dead);
     }
-    expect(rail).toContain("if (props.onOpenChat !== undefined) props.onOpenChat(p.id);");
+    // 2026-12-05:点行只转发意图(`onPick`) —— 在哪一页、点了去哪由 Sidebar 决定;
+    // 右栏自己不碰地址、不读 store 的「当前项目」。
+    expect(rail).toContain("onSelect={() => props.onPick(p.id)}");
+    expect(rail).not.toMatch(/useChatStore\(\(s\) => s\.projectId\)/);
     expect(rail).toContain('data-role="rail-new"');
     // 徽标那两条判据仍在(它们各有自己的测试钉着,这里只确认没被重写带走)
     expect(rail).toContain('data-role="acceptance-badge"');

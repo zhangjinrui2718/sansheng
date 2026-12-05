@@ -1,94 +1,45 @@
 /**
- * 项目左栏 —— **一份项目列表**(2026-12-05 起只有一级)。
+ * 项目左栏 —— **一份项目列表**(紧凑形态)。
  *
- * ── 为什么不再有「对话线」这一层 ────────────────────────────────
- * 业务经理独立于项目:与他的对话是**一条**跨项目的流(接待 + 全部项目),项目是
- * 他管着的一份列表。此前这里是「项目(一级)+ 对话线(二级)+ 顶上一行接待入口」——
- * 那是把**对话**当作项目的附属品来组织导航;而用户要的是反过来的关系
+ * ── 它在哪些页面出现(2026-12-05,领域模型重构批 1)────────────────
+ * 业务经理独立于项目:与他的对话和项目是两样东西,项目是**一份列表**
  * (「业务经理管着非常多的项目,项目作为一个列表,而不是和业务经理的对话有关系」)。
- * ⇒ 二级目录与接待入口退场:
- *   · 点一个项目 = 在对话页里**只看这个项目的对话**(地址 `#/chat?project=X`);
- *     不在对话页时照旧只换「当前项目」(项目页 / 交付物 / 工件 / 成员跟着切);
- *   · 「谈新项目」= 去对话页、不指定项目(`onNew`);接待会话是那条流的一段,不再是入口。
- * 另开的线 / 交付线没有了自己的入口,但**仍在流里可读**(带线名的小标题)。
+ * 这份紧凑列表在两处当导航用:
+ *   · **对话页**:点一个项目 = 在对话里**只看这个项目的对话**(地址 `#/chat?project=X`);
+ *     「谈新项目」= 去对话页、不指定项目(`onNew`);
+ *   · **项目页**:左栏就是这份列表,点一个项目 = 右侧换成它的详情
+ *     (`#/projects?project=X&section=…`)。
+ * 别的页面(记忆)左栏只有导航。
+ *
+ * ⚠️ **它不持有「当前项目」** —— 高亮哪一个由调用方给(`activeProjectId`:对话页是
+ * 说话对象那个项目,项目页是地址里的项目),点行只转发意图;改地址的事归调用方。
  *
  * ── 三条纪律(不变)─────────────────────────────────────────────
  * · **「待你回答 N 个问题」按项目分组**:`counts.pendingQuestions` 那个字段就是
- *   为本栏徽标准备的(契约注释原话),按项目分组呈现,不是把全仓问题混成一条流水账。
- * · 分组判据在 `groupProjects`(D1);点行只换项目。
+ * 为本栏徽标准备的(契约注释原话),按项目分组呈现,不是把全仓问题混成一条流水账。
+ * · 分组判据在 `entities/projectGroups.ts`(`groupProjects`,与项目页主区那份列表共用)。
  * · 数据源:`projects`(`GET /api/projects`),随 `projectsRevision` 重拉。
  */
 import { useMemo } from "react";
 import { useChatStore } from "@/stores/chat";
 import { Pill, toneColor } from "@/components/ui/primitives";
 import { projectStatusLabel, projectStatusTone } from "@/lib/vocab";
+import { groupProjects } from "@/entities/projectGroups";
 import type { ProjectSummary } from "@shared/types/platform";
 
-/**
- * ── D1(2026-11-17 v3):项目列表按状态分组 ─────────────────────────
- *
- * 「在等你」永远在最上(有事在等你的项目不该混在九个进行中里);
- * 组序固定:在等你 → 在跑 → 停着 → 进行中 → 已收口;组内按创建时间**最近优先**。
- * 判据全部来自 `ProjectSummary` 已有字段(counts + status + runningTurns),不新增请求:
- *   · 在等你 = `pendingQuestions > 0 || pendingAcceptance > 0`(含派生「待收货」);
- *   · 在跑 = `runningTurns > 0`(宿主忙闩聚合;live 未装配时字段不出现,
- *     该组自然不渲染 —— **读不到 ≠ 没人跑**,不降级成「停着/进行中」);
- *   · 停着 = `counts.failedWorks > 0`(db 可算,恒有);
- *   · 已收口 = 终态(done / abandoned);
- *   · 其余(active / draft / paused)→ 进行中。
- * ⚠️ **空组不渲染**(默认安静)—— 「已收口 0」不是信息。
- */
-type RailGroup = {
-  key: "waiting" | "running" | "stalled" | "active" | "closed";
-  label: string;
-  items: ProjectSummary[];
-};
-
-function groupProjects(projects: readonly ProjectSummary[]): RailGroup[] {
-  const waiting: ProjectSummary[] = [];
-  const running: ProjectSummary[] = [];
-  const stalled: ProjectSummary[] = [];
-  const active: ProjectSummary[] = [];
-  const closed: ProjectSummary[] = [];
-  for (const p of projects) {
-    const isWaiting = p.counts.pendingQuestions > 0 || p.counts.pendingAcceptance > 0;
-    const terminal = p.status === "done" || p.status === "abandoned";
-    if (terminal) closed.push(p);
-    else if (isWaiting) waiting.push(p);
-    else if ((p.runningTurns ?? 0) > 0) running.push(p);
-    else if ((p.counts.failedWorks ?? 0) > 0) stalled.push(p);
-    else active.push(p);
-  }
-  const byRecent = (a: ProjectSummary, b: ProjectSummary) => b.createdAt - a.createdAt;
-  return (
-    [
-      { key: "waiting", label: "在等你", items: waiting.sort(byRecent) },
-      { key: "running", label: "在跑", items: running.sort(byRecent) },
-      { key: "stalled", label: "停着", items: stalled.sort(byRecent) },
-      { key: "active", label: "进行中", items: active.sort(byRecent) },
-      { key: "closed", label: "已收口", items: closed.sort(byRecent) },
-    ] as RailGroup[]
-  ).filter((g) => g.items.length > 0);
-}
-
 export function HistoryRail(props: {
-  /**
-   * **在对话页**上点一个项目 ⇒ 改调这个(改地址 `#/chat?project=X`;说话对象由
-   * `useProjectCoordinate` 跟着切 —— 那是全应用唯一一处按地址切项目的判据)。
-   * 不给 = 不在对话页:点项目只换「当前项目」。
-   */
-  onOpenChat?: (projectId: string) => void;
+  /** 此刻高亮的项目(对话页 = 说话对象那个项目;项目页 = 地址里的项目)。 */
+  activeProjectId: string | null;
+  /** 点一个项目。对话页 = 只看这个项目的对话;项目页 = 换成它的详情。 */
+  onPick: (projectId: string) => void;
   /** 「谈新项目」:去对话页、不指定项目。不给 = 按钮不出现。 */
   onNew?: () => void;
 }) {
   const projects = useChatStore((s) => s.projects);
-  const projectId = useChatStore((s) => s.projectId);
-  const intakeActive = useChatStore((s) => s.intakeActive);
   const loading = useChatStore((s) => s.projectsLoading);
   const error = useChatStore((s) => s.error);
-  const selectProject = useChatStore((s) => s.selectProject);
 
-  /** D1:状态分组(判据见 `groupProjects`)。 */
+  /** D1:状态分组(判据见 `entities/projectGroups.ts`)。 */
   const groups = useMemo(() => groupProjects(projects), [projects]);
   /** 只有**项目列表自己**读失败才叫「加载失败」(见下面那一块的注释)。 */
   const loadFailed = error !== null && error.code.endsWith("_load_failed");
@@ -148,22 +99,15 @@ export function HistoryRail(props: {
               {group.label}
               <span>{group.items.length}</span>
             </div>
-            {group.items.map((p) => {
-              // 高亮的是**说话的对象那个项目**(与输入区「发给谁」是同一件事的两处读面)。
-              const isActive = p.id === projectId && !intakeActive;
-              return (
-                <ProjectNode
-                  key={p.id}
-                  project={p}
-                  isActive={isActive}
-                  pending={p.counts.pendingQuestions}
-                  onSelect={() => {
-                    if (props.onOpenChat !== undefined) props.onOpenChat(p.id);
-                    else void selectProject(p.id);
-                  }}
-                />
-              );
-            })}
+            {group.items.map((p) => (
+              <ProjectNode
+                key={p.id}
+                project={p}
+                isActive={p.id === props.activeProjectId}
+                pending={p.counts.pendingQuestions}
+                onSelect={() => props.onPick(p.id)}
+              />
+            ))}
           </div>
         ))}
       </div>

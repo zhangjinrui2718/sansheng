@@ -229,7 +229,11 @@ describe("ratchet:四态的判据只有一处", () => {
     const files = [
       "routes/Memory.tsx",
       "routes/Works.tsx",
-      "routes/ProjectDetail.tsx",
+      // 2026-12-05(领域模型重构批 1):`routes/ProjectDetail.tsx` 拆成项目详情的
+      // 「概览」「记录」两个分段;列表页也是读面,一并登记。
+      "features/projects/ProjectOverview.tsx",
+      "features/projects/ProjectRecords.tsx",
+      "features/projects/ProjectListPage.tsx",
       "routes/Members.tsx",
       "components/members/AgentConversations.tsx",
       "components/members/RoleHarness.tsx",

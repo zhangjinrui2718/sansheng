@@ -45,8 +45,8 @@ CASES = [
     (
         "M4 阻塞的地址丢掉项目 id(半个地址:跳过去落不到点上)",
         "web/src/lib/relations.ts",
-        "        to: blockerLocation(b.id, data.projectId),",
-        "        to: blockerLocation(b.id),",
+        "            to: located(pid, (p) => blockerLocation(p, b.id)),",
+        "            to: located(pid, (p) => blockerLocation(\"\", b.id)),",
         ["tests/web/relations.test.ts", "tests/web/relations-wiring.test.ts"],
     ),
     (
@@ -76,35 +76,24 @@ CASES = [
         '      title: "作者",',
         ["tests/web/relations.test.ts"],
     ),
-    (
-        "M8 深链接一打开就被抹掉(首帧不清的判据被去掉)",
-        "web/src/lib/route.ts",
-        "  if (!state.mounted) return false;",
-        "  if (false) return false;",
-        ["tests/web/relations-wiring.test.ts"],
-    ),
-    (
-        "M9 换项目时不清旧选择(旧 id 指向别的项目的东西)",
-        "web/src/lib/route.ts",
-        "  return state.projectId !== nextProjectId;",
-        "  return false;",
-        ["tests/web/relations-wiring.test.ts"],
-    ),
+    # M8 / M9(「项目变了清选中项」的判据 shouldClearSelection)于 2026-12-05(领域模型重构批 1)
+    # 退场:项目与选中态都住在地址里,换项目的地址由 switchProjectIn 生成、根本不带选中态。
+    # 接班的是 .probe/mutation-projects-page.py 的 R4 与 W1。
     (
         "M10 工作项页又有了页面私有的 scope(两个「当前项目」)",
         "web/src/routes/Works.tsx",
-        '  const scope = useChatStore((s) => s.projectId);',
-        '  const scope = useState<string | null>(useChatStore((s) => s.projectId))[0];',
+        "export function WorksSection({ projectId }: { projectId: string }) {\n  const { loc, setParam } = useAppLocation();",
+        "export function WorksSection({ projectId: _unused }: { projectId: string }) {\n  const scope = useChatStore((s) => s.projectId);\n  const { loc, setParam } = useAppLocation();",
         ["tests/web/relations-wiring.test.ts"],
     ),
     (
         "M11 关系栏从项目页消失(判据在那儿,但没有读者)",
-        "web/src/routes/ProjectDetail.tsx",
-        """                    <RelationsRail
-                      subject={{ kind: "work", work: w }}
-                      context={relations}
-                      compact
-                    />""",
+        "web/src/features/projects/ProjectRecords.tsx",
+        """                      <RelationsRail
+                        subject={{ kind: "blocker", blocker: b }}
+                        context={relations}
+                        compact
+                      />""",
         "",
         ["tests/web/relations-wiring.test.ts"],
     ),

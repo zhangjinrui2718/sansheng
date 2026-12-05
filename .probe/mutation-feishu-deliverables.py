@@ -87,8 +87,12 @@ MUTATIONS = [
     ),
     (
         "F5", LARK,
-        J("        args: [...run.args, \"--as\", \"user\"],"),
-        J("        args: [...run.args],"),
+        J("      const args = run.args.includes(\"--as\")",
+          "        ? [...run.args]",
+          "        : [...run.args, \"--as\", \"user\"];"),
+        J("      const args = run.args.includes(\"--as\")",
+          "        ? [...run.args]",
+          "        : [...run.args];"),
         "命令不再显式带身份(文档可能建到 bot 名下,甲方在手机上看不到)",
     ),
     (
@@ -238,7 +242,7 @@ MUTATIONS = [
     # ── 读面 ────────────────────────────────────────────────────────
     (
         "F25", VIEWS,
-        J("    unpublished: items.filter((i) => isCurrent(i) && i.docRequired && i.docs.length === 0).length,"),
+        J("    unpublished: items.filter((i) => isCurrent(i) && isClient(i) && i.docRequired && i.docs.length === 0).length,"),
         J("    unpublished: 0,"),
         "「还没放到飞书」的计数恒为 0(页面上看不出有活没发)",
     ),
@@ -310,9 +314,13 @@ MUTATIONS = [
         "F31", ENTITY,
         J('  if (filter === "all") return items;',
           "  return items.filter(",
-          "    (i) => deliverableStateOf(i.artifact) === \"awaiting\" && i.artifact.acceptance?.projectClosed === false,",
+          "    (i) =>",
+          "      !isInternal(i) &&",
+          "      deliverableStateOf(i.artifact) === \"awaiting\" &&",
+          "      i.artifact.acceptance?.projectClosed === false,",
           "  );"),
-        J('  return items;'),
+        J('  if (filter === "all") return items;',
+          "  return items;"),
         "「待你验收」那一侧不再筛选",
     ),
     (

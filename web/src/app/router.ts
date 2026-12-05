@@ -17,16 +17,21 @@
  *
  * ── 语法 ──────────────────────────────────────────────────────────
  *
- *   `#/works?work=w_123`     工作项页,选中了某条工作项
- *   `#/members?member=a_9`   成员页,选中了某个成员
- *   `#/project`              项目页(默认)
- *   `#/chat`                 业务经理的对话(全部项目);`?project=X` = 只看项目 X
+ *   `#/chat`                                 业务经理的对话;`?project=X` = 只看项目 X
+ *   `#/projects`                             项目**列表**
+ *   `#/projects?project=X&section=works       项目 X 的详情里的某个分段
+ *   `#/projects?project=X&section=works&work=w_123   分段里的选中态(工作项 / 成员 / 工件)
+ *   `#/memory`                               记忆
  *
- * ⚠️ **「当前项目」仍然不住在路由参数里**:它是一个跨页面的选择(项目 / 工作项 /
- * 成员 / 记忆都看它),把它钉在某一条路由的查询串里,会让「切到工作项页换了个项目」
- * 这件事丢失。`#/chat?project=X` 里的 `project` 是**那条流的范围**(看哪个项目的对话),
- * 与别处一样是一枚「项目坐标」—— 落到 store 上只由 `useProjectCoordinate` 一处做。
- * (2026-12-05 之前 `chat` 不带任何参数:那时对话页 = 当前项目那一段。)
+ * ⚠️ **界面里没有「当前项目」**(2026-12-05,领域模型重构批 1)。用户原话:
+ * 「项目是有列表的,项目详情展开才会看到各个工件 交付物啥的」—— 此前
+ * project / works / artifacts / deliverables / members 五个一级路由的范围来自
+ * store 里的一个全局选择,于是「一条地址只在你正好看着那个项目时才指对」。
+ * 现在项目内的地址**一律自带项目**(`?project=`),页面不读 store 里的选择。
+ * (`#/chat?project=` 仍由 `useProjectCoordinate` 落到 store —— 对话页的改造在后面几批。)
+ *
+ * ⚠️ **旧地址重定向**:`#/works?work=w_1&project=p_2` ⇒ `#/projects?project=p_2&section=works&work=w_1`
+ * (`LEGACY_ROUTES`)—— 消息里、文档里的深链不断;落地时地址栏改写成规范形状。
  *
  * ⚠️ **未知路由 ⇒ `chat`**,不是白屏。地址栏是外来的(用户手打、旧收藏、别人发的),
  * 而白屏在屏幕上与「应用坏了」一模一样;`chat` 至少是可用的,且不会谎称到达了某个页面。
@@ -35,38 +40,82 @@ import { useCallback, useEffect, useState } from "react";
 
 export type Route =
   | "chat"
-  | "project"
-  | "artifacts"
-  /* 「交付物」(2026-11-29,041):一个项目的全部交付物在一处,带飞书地址与验收。
-     用户原话「让我验收的东西,我都找不到在哪里……应该有一个专门的页面来展示项目
-     交付物」。左栏第 5 项;`?view=`(待你验收 / 全部)与 `?artifact=` 进地址。 */
-  | "deliverables"
-  | "works"
-  | "members"
+  /* 「项目」(2026-12-05,领域模型重构批 1):项目是**一份列表**,点开一个才看到它的详情 ——
+     概览 / 工作项 / 工件 / 交付物 / 成员 / 记录六个分段住在同一个路由的 `?section=` 里。 */
+  | "projects"
   | "memory"
   | "settings"
-  /* 「关于」不是第七个页签(导航恒 6 项,见 `TopBar` 的 `TABS`)—— 它由顶栏末尾
-     那个 `?` 打开:一块说明书不该和六个工作区抢位置。 */
+  /* 「关于」不是页签(导航恒 3 项,见 `Sidebar` 的 `TABS`)—— 它由顶栏末尾
+     那个 `?` 打开:一块说明书不该和三个工作区抢位置。 */
   | "about"
   /* 「Harness 管理」同样**没有页签**(2026-11-14 回场,不是翻 2026-10-06 那笔账:
      那一笔删的是「顶层平级的一站 + 一行角色页签」,用户裁决仍然成立)。它是一个
-     跨角色的管理一屏(`routes/HarnessManage.tsx`),入口在成员页的 harness 卡上
-     (`RoleHarnessDisclosure` 的 aside 链接),深链接 `#/harness?role=…` 可分享。 */
+     跨角色的管理一屏(`routes/HarnessManage.tsx`),入口在成员面板的 harness 卡上,
+     深链接 `#/harness?role=…` 可分享。 */
   | "harness";
 
 /** 闭合集合 —— 解析与序列化共用,写错一个值 tsc 会报。 */
 export const ROUTES: readonly Route[] = [
   "chat",
-  "project",
-  "artifacts",
-  "deliverables",
-  "works",
-  "members",
+  "projects",
   "memory",
   "settings",
   "about",
   "harness",
 ];
+
+/** 项目详情里的六个分段,顺序即页签顺序。 */
+export type ProjectSection =
+  | "overview"
+  | "works"
+  | "artifacts"
+  | "deliverables"
+  | "members"
+  | "records";
+
+export const PROJECT_SECTIONS: readonly ProjectSection[] = [
+  "overview",
+  "works",
+  "artifacts",
+  "deliverables",
+  "members",
+  "records",
+];
+
+/** 缺省分段 = 概览。**缺省值不写进地址**(`#/projects?project=X` 就是概览)。 */
+export const PROJECT_SECTION_DEFAULT: ProjectSection = "overview";
+
+/** 地址参数 → 分段(认不得的值回落缺省,不抛错 —— 地址是坐标,不是判据)。 */
+export const isProjectSection = (v: string | null | undefined): v is ProjectSection =>
+  (PROJECT_SECTIONS as readonly string[]).includes(v ?? "");
+
+/** 一条地址落在项目详情的哪个分段。 */
+export function sectionOf(loc: AppLocation): ProjectSection {
+  const v = paramOf(loc, "section");
+  return isProjectSection(v) ? v : PROJECT_SECTION_DEFAULT;
+}
+
+/** 「项目 X 的某个分段」的地址。选中态不带 —— 它们属于上一个分段。 */
+export function toProjectSection(projectId: string, section: ProjectSection): AppLocation {
+  return {
+    route: "projects",
+    params: section === PROJECT_SECTION_DEFAULT ? { project: projectId } : { project: projectId, section },
+  };
+}
+
+/**
+ * 在项目详情里**换一个项目**:留住「在看哪个分段」与它自己的视图切换(`view`),
+ * 选中态(`work` / `artifact` / `member` / `blocker`)一律不带 —— 它们是上一个项目里的 id。
+ * ⚠️ 判据只有这一处:左栏列表与「找不到项目」的出路都走它。
+ */
+export function switchProjectIn(loc: AppLocation, projectId: string): AppLocation {
+  const params: Record<string, string> = { project: projectId };
+  const section = paramOf(loc, "section");
+  if (section !== null) params.section = section;
+  const view = paramOf(loc, "view");
+  if (view !== null) params.view = view;
+  return { route: "projects", params };
+}
 
 export interface AppLocation {
   route: Route;
@@ -88,8 +137,39 @@ function safeDecode(s: string): string {
 }
 
 /**
+ * 已退役的五个项目内路由(2026-12-05 起 `#/projects?section=` 的分段)。
+ * `keep` = 沿用的参数;其余丢弃(它们属于那条不存在的路由,留着只会误导)。
+ */
+const LEGACY_ROUTES: Readonly<
+  Record<string, { readonly section: ProjectSection; readonly keep: readonly string[] } | undefined>
+> = {
+  project: { section: "overview", keep: ["project", "blocker"] },
+  works: { section: "works", keep: ["project", "work", "view", "artifact"] },
+  artifacts: { section: "artifacts", keep: ["project", "artifact"] },
+  deliverables: { section: "deliverables", keep: ["project", "view", "artifact"] },
+  members: { section: "members", keep: ["project", "member"] },
+};
+
+function legacyLocation(
+  legacy: { readonly section: ProjectSection; readonly keep: readonly string[] },
+  params: Readonly<Record<string, string>>,
+): AppLocation {
+  const next: Record<string, string> = {};
+  for (const key of legacy.keep) {
+    const v = params[key];
+    if (v !== undefined && v !== "") next[key] = v;
+  }
+  // 旧项目页是一整页;点名了某条阻塞的地址,在新结构里落在「记录」分段(阻塞住在那里)。
+  const section = next.blocker !== undefined ? "records" : legacy.section;
+  return section === PROJECT_SECTION_DEFAULT
+    ? { route: "projects", params: next }
+    : { route: "projects", params: { ...next, section } };
+}
+
+/**
  * 解析 `window.location.hash`(也接受不带 `#` 的、或者整条 URL 的尾巴)。
  * 未知路由 ⇒ `chat` 且**丢弃参数**(参数属于那条不存在的路由,留着只会误导)。
+ * 旧的项目内路由 ⇒ 重定向到 `projects` 的对应分段(**纯函数** —— 测试直接比地址)。
  */
 export function parseHash(hash: string): AppLocation {
   let s = (hash ?? "").trim();
@@ -100,8 +180,16 @@ export function parseHash(hash: string): AppLocation {
   const rawRoute = q >= 0 ? s.slice(0, q) : s;
   const rawQuery = q >= 0 ? s.slice(q + 1) : "";
   const route = rawRoute === "" ? "chat" : safeDecode(rawRoute);
-  if (!isRoute(route)) return HOME;
+  if (!isRoute(route)) {
+    const legacy = LEGACY_ROUTES[route];
+    if (legacy === undefined) return HOME;
+    return legacyLocation(legacy, parseQuery(rawQuery));
+  }
 
+  return { route, params: parseQuery(rawQuery) };
+}
+
+function parseQuery(rawQuery: string): Record<string, string> {
   const params: Record<string, string> = {};
   for (const part of rawQuery.split("&")) {
     if (part === "") continue;
@@ -111,7 +199,7 @@ export function parseHash(hash: string): AppLocation {
     if (key === "") continue;
     params[key] = value;
   }
-  return { route, params };
+  return params;
 }
 
 /**
@@ -133,43 +221,6 @@ export function paramOf(loc: AppLocation, key: string): string | null {
   return v === undefined ? null : v;
 }
 
-/** 「地址里的选中态」是否还成立 —— 页面用它判断**该不该清参数**。 */
-export interface ProjectChangeState {
-  /** 组件是否已经渲染过至少一次(`false` = 首帧)。 */
-  mounted: boolean;
-  /** 上一次见到的项目 id。 */
-  projectId: string | null;
-}
-
-/**
- * 「换项目 ⇒ 地址里那两个指向旧项目的参数要清掉」这条判断。
- *
- * ⚠️ **首帧不清** —— 这是修一个真 bug:改版前页面挂载时就跑一遍
- * `setPicked(undefined)` / `setOpenId(null)`,于是 **`#/works?work=w_1`
- * 一打开就被抹掉**。深链接(发给别人 / F5 回来)是这一整层改动的**目的**,
- * 而症状是「页面就是没选中」—— 看着像用户自己点错了,不像 bug。
- *
- * ⚠️ **项目没变也不清** —— 只有真的换了项目,旧 id 才不再成立。
- *
- * ⚠️ **地址带来的换项目 ⇒ 不清**(2026-10-26,Wave 2e):深链接长这样
- * `#/works?work=w_1&project=p_2` —— **地址里的项目坐标**把应用带到 p_2,
- * 而 `?work=w_1` **本来就是给 p_2 写的**。若这里照「项目变了就清」处理,
- * 深链接落地后选中项会被自己抹掉 —— 症状是「点得动、跳得过去、就是没选中」,
- * 而这正是这一层改动**要修的那个 bug** 换个方向又犯一次。
- * ⇒ `addressProjectId` 就是那个坐标(= 新项目 ⇒ 这次换项目是**地址带来的**)。
- */
-export function shouldClearSelection(
-  state: ProjectChangeState,
-  nextProjectId: string | null,
-  addressProjectId?: string | null,
-): boolean {
-  if (!state.mounted) return false;
-  if (state.projectId === nextProjectId) return false;
-  // ⚠️ **地址带来的换项目** ⇒ 地址里选中的那一项是**给新项目写的** ⇒ 不清。
-  if (addressProjectId !== undefined && addressProjectId === nextProjectId) return false;
-  return true;
-}
-
 /** 改一个参数(`null` = 删掉它)。返回新对象,不改入参。 */
 export function withParam(loc: AppLocation, key: string, value: string | null): AppLocation {
   const params: Record<string, string> = { ...loc.params };
@@ -178,7 +229,7 @@ export function withParam(loc: AppLocation, key: string, value: string | null): 
   return { route: loc.route, params };
 }
 
-/** 换路由。**默认清空参数** —— 上一个页面的 `work=…` 在成员页上是噪音。 */
+/** 换路由。**默认清空参数** —— 上一个页面的 `work=…` 在记忆页上是噪音。 */
 export function toRoute(route: Route, params: Record<string, string> = {}): AppLocation {
   return { route, params };
 }
@@ -191,7 +242,7 @@ const currentHash = (): string =>
  *
  * ⚠️ 不用 `react-router-dom`:它在仓库里**零引用**(装了没用),而这一层需要的
  * 只是「hash ↔ 结构」这一件事;引一个路由框架意味着引入它的一整套约定与测试面。
- * 等真需要嵌套路由 / loader 时再换,那时候换的是这个文件,不是 6 个页面。
+ * 等真需要嵌套路由 / loader 时再换,那时候换的是这个文件,不是几个页面。
  */
 export function useAppLocation(): {
   loc: AppLocation;
@@ -201,7 +252,18 @@ export function useAppLocation(): {
   const [loc, setLoc] = useState<AppLocation>(() => parseHash(currentHash()));
 
   useEffect(() => {
-    const sync = (): void => setLoc(parseHash(currentHash()));
+    const sync = (): void => {
+      const raw = currentHash();
+      const parsed = parseHash(raw);
+      const canonical = toHash(parsed);
+      // **地址归一**:旧路由名(与非规范的参数顺序)落地即改写成规范地址 ——
+      // 地址栏说的必须是它真正落到的那一页。用 `replaceState`:这是「同一个地址的
+      // 另一种写法」,不是一次导航(不产生 hashchange、不往历史里塞一条)。
+      if (raw !== canonical && typeof window !== "undefined") {
+        window.history.replaceState(null, "", canonical);
+      }
+      setLoc(parsed);
+    };
     // 首帧之后补一次:**别的组件**可能已经改过 hash(此时本实例还没挂监听)。
     sync();
     window.addEventListener("hashchange", sync);

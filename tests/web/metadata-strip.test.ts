@@ -48,8 +48,9 @@ const render = (items: Parameters<typeof MetadataStrip>[0]["items"]): string =>
 describe("MetadataStrip:链接是真地址", () => {
   it("邻居格渲染成 <a href>,href 就是地址本身", () => {
     const html = render(artifactMeta(a, { workTitle: "调研" }));
-    expect(html).toContain('href="#/members?member=a_9"');
-    expect(html).toContain('href="#/works?work=w_1"');
+    // 2026-12-05:地址自带项目(取自工件自己的 `projectId`)、落在项目详情的分段里
+    expect(html).toContain('href="#/projects?member=a_9&amp;project=p_1&amp;section=members"');
+    expect(html).toContain('href="#/projects?project=p_1&amp;section=works&amp;work=w_1"');
   });
 
   it("⚠️ 不用 onClick 改 hash —— 那样右键复制 / 中键 / 后退三件全没了", () => {
@@ -75,11 +76,11 @@ describe("MetadataStrip:链接是真地址", () => {
 
   it("⚠️ 链接的地址必须由 route.ts 生成 —— 手拼的会指向别的东西", () => {
     // 断言的是**来源**而不是结果:两处用的是同一个构造函数。
-    expect(render([{ label: "X", links: [{ label: "y", to: workLocation("w_1") }] }])).toContain(
-      'href="#/works?work=w_1"',
+    expect(render([{ label: "X", links: [{ label: "y", to: workLocation("p_1", "w_1") }] }])).toContain(
+      'href="#/projects?project=p_1&amp;section=works&amp;work=w_1"',
     );
     expect(
-      render([{ label: "X", links: [{ label: "y", to: memberLocation("a_9") }] }]),
-    ).toContain('href="#/members?member=a_9"');
+      render([{ label: "X", links: [{ label: "y", to: memberLocation("p_1", "a_9") }] }]),
+    ).toContain('href="#/projects?member=a_9&amp;project=p_1&amp;section=members"');
   });
 });

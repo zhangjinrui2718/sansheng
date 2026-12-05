@@ -21,15 +21,15 @@ CASES = [
     (
         "M1 「作者」指向工作项页(地址拼错与拼对在屏幕上长得一样)",
         "web/src/lib/entityMeta.ts",
-        '      links: [{ label: authorLabelOf(a), to: memberLocation(a.authorAgentId) }],',
-        '      links: [{ label: authorLabelOf(a), to: workLocation(a.authorAgentId) }],',
+        '      links: [{ label: authorLabelOf(a), to: memberLocation(a.projectId, a.authorAgentId) }],',
+        '      links: [{ label: authorLabelOf(a), to: workLocation(a.projectId, a.authorAgentId) }],',
         ["tests/web/entity-meta.test.ts"],
     ),
     (
         "M2 「产出于」拿不到标题时退成空(空与「没有」长得一样)",
         "web/src/lib/entityMeta.ts",
-        "          links: [{ label: opts.workTitle ?? a.workId, to: workLocation(a.workId) }],",
-        "          links: [{ label: opts.workTitle ?? \"\", to: workLocation(a.workId) }],",
+        "          links: [{ label: opts.workTitle ?? a.workId, to: workLocation(a.projectId, a.workId) }],",
+        "          links: [{ label: opts.workTitle ?? \"\", to: workLocation(a.projectId, a.workId) }],",
         ["tests/web/entity-meta.test.ts"],
     ),
     (
@@ -56,8 +56,8 @@ CASES = [
     (
         "M6 链接改成 onClick(右键复制 / 中键 / 后退三件全没了)",
         "web/src/components/ui/MetadataStrip.tsx",
-        '            <a key={l.to.route + JSON.stringify(l.to.params)} className="ss-link truncate" href={toHash(l.to)}>\n              {l.label}\n            </a>',
-        '            <span key={l.to.route + JSON.stringify(l.to.params)} className="ss-link truncate" onClick={() => toHash(l.to)}>\n              {l.label}\n            </span>',
+        '              <a key={l.to.route + JSON.stringify(l.to.params)} className="ss-link truncate" href={toHash(l.to)}>\n                {l.label}\n              </a>',
+        '              <span key={l.to.route + JSON.stringify(l.to.params)} className="ss-link truncate" onClick={() => toHash(l.to)}>\n                {l.label}\n              </span>',
         ["tests/web/metadata-strip.test.ts"],
     ),
     (
@@ -69,9 +69,9 @@ CASES = [
     ),
     (
         "M8 页面自己兜底作者名(多了一个事实来源)",
-        "web/src/routes/ProjectDetail.tsx",
-        "                    <MetadataStrip items={workMeta(w)} className=\"mt-1\" />",
-        "                    <MetadataStrip items={workMeta(w)} className=\"mt-1\" />\n                    <span className=\"ss-meta\">{w.assigneeName || w.assigneeAgentId}</span>",
+        "web/src/features/projects/ProjectRecords.tsx",
+        "                      <MetadataStrip items={blockerMeta(b, workTitles)} className=\"mt-1\" />",
+        "                      <MetadataStrip items={blockerMeta(b, workTitles)} className=\"mt-1\" />\n                      <span className=\"ss-meta\">{b.raisedByName}</span>",
         ["tests/web/entity-spine-wiring.test.ts"],
     ),
 ]
