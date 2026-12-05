@@ -161,8 +161,8 @@
   (`SKILL.md` + 可选脚本 / `mcp.json`),角色自己写、**不经放行**下一轮生效(用户裁决),人只有「停用」这一个刹车
   (成员页角色 harness 卡);经验库按角色隔离、跨项目,每轮开工前把最相关的三条旧经验摆在任务前面。
   同批关掉了 SDK 对项目目录的自动装载(`.pi/`、`AGENTS.md`):**会话里进什么只由平台决定**。
-- 基线:**3352 passed / 4 failed / 187 test files**(2026-12-05 分支 `feat/role-models` 实测;
-  master 上最近一次记的是 3206 / 4 / 181)。4 条红**一条没变**:3 条是 model-catalog(工作区里
+- 基线:**3352 passed / 4 failed / 187 test files**(2026-12-05 实测;「按角色配模型」与「业务经理跨项目
+  对话」两批已快进并入 master。此前记的是 3206 / 4 / 181)。4 条红**一条没变**:3 条是 model-catalog(工作区里
   pi-ai 版本漂移,先于 2026-11-22 批次存在);1 条是 `d1-d4-parallel-projects` 的 ③b ——
   **全量负载下才红,单跑恒绿**(「职责」那批之前就有这条记录)。
 - **角色中文名只有一处**:`src/platform/runtime/org.ts` 的 `ORG`(播种 / `roleDisplayName()` /
