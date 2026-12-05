@@ -60,7 +60,7 @@ const SESSION = "s-main";
 const line = (over: Partial<AgentConversationLineView> = {}): AgentConversationLineView => ({
   sessionId: SESSION,
   title: null,
-  kind: "main",
+  kind: "project",
   channel: "internal",
   messageCount: 2,
   lastMessageAt: 1_700_000_000_000,
@@ -206,7 +206,7 @@ describe("成员页 · 「他说了什么」:进行中 + 已完成的对话内�
   it("线名:有名字用名字,没名字**不编一个**(`null` → 「主对话」)", () => {
     const withTitle = visible(renderBody({ lines: [line({ title: "第二版方案" })] }));
     expect(withTitle).toContain("第二版方案");
-    const without = visible(renderBody({ lines: [line({ title: null, kind: "main" })] }));
+    const without = visible(renderBody({ lines: [line({ title: null, kind: "project" })] }));
     expect(without).toContain("主对话");
   });
 
@@ -223,7 +223,7 @@ describe("成员页 · 「他说了什么」:进行中 + 已完成的对话内�
       renderBody({
         lines: [
           line({ sessionId: "s-main", messageCount: 3 }),
-          line({ sessionId: "s-thread", title: "第二版方案", kind: "thread", messageCount: 1 }),
+          line({ sessionId: "s-thread", title: "第二版方案", kind: "open", messageCount: 1 }),
         ],
         selectedSessionId: "s-main",
       }),

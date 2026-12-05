@@ -18,7 +18,7 @@ import Database from "better-sqlite3";
 import { openPlatformMemoryDb } from "../../src/platform/storage/index.js";
 import { runMigrations } from "../../src/platform/infra/migrations.js";
 import {
-  insertSession, listSessions, getSession, isSessionKind,
+  insertSession, listSessions, getSession, isSessionKind, toSessionRow, SESSION_KINDS,
 } from "../../src/platform/storage/repo/sessions.js";
 import { insertProject } from "../../src/platform/storage/repo/projects.js";
 
@@ -37,72 +37,105 @@ afterEach(() => db.close());
 
 const mkThread = (id: string, title: string | null): void => {
   insertSession(db, {
-    id, projectId: "p1", createdAt: T0, channel: "internal", kind: "thread", title,
+    id, projectId: "p1", createdAt: T0, channel: "internal", kind: "open", title,
   });
 };
 
 // ══════════════════════════════════════════════════════════════════
-// ① 迁移与形状
+// ① 对话的种类(migration 043:open | project | delivery;024–042 是 main | thread)
 // ══════════════════════════════════════════════════════════════════
 
-describe("① migration 024:一个项目下面可以有多条对话线", () => {
-  it("**一个项目挂三条会话在 schema 层面合法** —— 存储早就支持了", () => {
-    // ⚠️ 这一条是整批改动的**出发点**:024 之前它就合法,唯一的唯一索引是
-    // 接待会话那条。把模型钉死在 1:1 的是上面四层,不是 schema。
+describe("① 对话的种类(migration 043):对话归甲方与业务经理,挂在哪个项目可空", () => {
+  it("**一个项目挂多条对话在 schema 层面合法** —— 项目对话恰一条,其余随便几条", () => {
     insertSession(db, { id: "s_main", projectId: "p1", createdAt: T0 });
     mkThread("s_a", "调研推进");
     mkThread("s_b", "收口与验收");
     expect(listSessions(db, "p1").map((s) => s.id).sort()).toEqual(["s_a", "s_b", "s_main"]);
+    expect(listSessions(db, "p1").map((s) => s.kind).sort()).toEqual(["open", "open", "project"]);
   });
 
-  it("`kind` 只有两个取值,且有 CHECK —— 这是**稳定的**两值闭集", () => {
+  it("`kind` 是三个取值的闭集,且有 CHECK(043 换掉了 024 的两值闭集)", () => {
     // 与 022 的 `todo_kind` 相反:那一列的取值域随 `TODO_KINDS` 变,所以**故意**
-    // 不建 CHECK;这一列的两个值不会变,建 CHECK 能让坏数据在库层就被拦。
+    // 不建 CHECK;这一列是稳定闭集,建 CHECK 能让坏数据(含 043 之前的旧取值)在库层就被拦。
     const sql = db.prepare(
       `SELECT sql FROM sqlite_master WHERE type='table' AND name='project_sessions'`,
     ).get() as { sql: string };
-    expect(sql.sql).toMatch(/kind\s+TEXT\s+NOT NULL\s+DEFAULT\s+'main'/);
-    expect(sql.sql).toMatch(/CHECK\s*\(\s*kind\s+IN\s*\(\s*'main'\s*,\s*'thread'\s*\)\s*\)/);
+    expect(sql.sql).toMatch(/CHECK\s*\(\s*kind\s+IN\s*\(\s*'open'\s*,\s*'project'\s*,\s*'delivery'\s*\)\s*\)/);
+    expect(sql.sql).toMatch(/CHECK\s*\(\s*kind\s*<>\s*'project'\s+OR\s+project_id\s+IS\s+NOT\s+NULL\s*\)/);
+    expect(sql.sql).not.toMatch(/'main'|'thread'/);
+    expect(SESSION_KINDS).toEqual(["open", "project", "delivery"]);
   });
 
-  it("缺省就是 `main`,而存量行确实都是主对话", () => {
+  it("⚠️ 缺省按「挂在哪」推:挂了项目 ⇒ `project`,没挂 ⇒ `open`;名字没人起就是 null", () => {
     insertSession(db, { id: "s_plain", projectId: "p1", createdAt: T0 });
-    expect(getSession(db, "s_plain")!.kind).toBe("main");
+    insertSession(db, { id: "s_intake", projectId: null, createdAt: T0 });
+    expect(getSession(db, "s_plain")!.kind).toBe("project");
+    expect(getSession(db, "s_intake")!.kind, "没挂项目的对话是 open —— 它不是「某条线」").toBe("open");
     expect(getSession(db, "s_plain")!.title, "没人起过名就是 null —— **不编一个出来**").toBeNull();
+    // 两列新字段缺省都是 null(一条都没看过 / 没归档)
+    expect(getSession(db, "s_plain")!.lastReadAt).toBeNull();
+    expect(getSession(db, "s_plain")!.archivedAt).toBeNull();
   });
 
-  it("CHECK 真的拦得住坏值 —— 那是坏数据进不来的第一道门", () => {
+  it("CHECK 真的拦得住坏值 —— 包括 043 之前的旧取值", () => {
     // ⚠️ 这一条**同时**说明一件要紧的事:读侧那个「未定义 kind 抛错」的守卫
     // **走不到 SQL 能构造的输入**(CHECK 先拦住了)。它防的是**迁移之前**的库 ——
     // 那种库根本没有这一列,而 `.probe/` 留着的真机副本就是那种库。
-    // 换句话说:那段守卫是**纵深防御**,不是主路径。
     expect(isSessionKind("weird")).toBe(false);
-    expect(isSessionKind("thread")).toBe(true);
+    expect(isSessionKind("main"), "旧取值不再认识").toBe(false);
+    expect(isSessionKind("open")).toBe(true);
+    for (const bad of ["weird", "main", "thread"]) {
+      expect(() =>
+        db.prepare(
+          `INSERT INTO project_sessions (id, project_id, created_at, channel, kind)
+           VALUES (?, 'p1', ?, 'internal', ?)`,
+        ).run(`s_bad_${bad}`, T0, bad),
+      ).toThrow(/CHECK constraint failed/);
+    }
+  });
+
+  it("⚠️ **迁移之前的库**(没有 kind 列)读得出来,且兜底成 project / open", () => {
+    // 这是上面那条守卫的**真实可达路径**:真机上 2026-10-06 之前的库副本。
+    // 它不是「数据错了」,是「这张表更宽了」⇒ 兜底成与迁移给存量行做的同一条判据
+    // (024 之前:挂了项目 = 项目的主对话,没挂 = 接待会话)。
+    // 直接喂一行缺列的原始行(043 之后 kind 参与表级 CHECK,`DROP COLUMN kind` 已构造不出来)。
+    type Raw = Parameters<typeof toSessionRow>[0];
+    const legacy = { id: "s_legacy", project_id: "p1", created_at: T0, channel: "internal", deliverable_artifact_id: null, title: null };
+    const row = toSessionRow(legacy as Raw);
+    expect(row.kind).toBe("project");
+    expect(row.title).toBeNull();
+    expect(row.lastReadAt).toBeNull();
+    expect(toSessionRow({ ...legacy, project_id: null } as Raw).kind).toBe("open");
+  });
+
+  it("⚠️ **没挂项目的对话可以有很多条** —— 「接待会话全局只许一条」那条索引随 043 退场", () => {
+    insertSession(db, { id: "s_open_1", projectId: null, createdAt: T0 });
+    expect(() => insertSession(db, { id: "s_open_2", projectId: null, createdAt: T0 + 1 })).not.toThrow();
+    const names = db.prepare(`SELECT name FROM sqlite_master WHERE type='index'`).all() as Array<{ name: string }>;
+    expect(names.map((n) => n.name)).not.toContain("idx_session_single_intake");
+    expect(names.map((n) => n.name)).toContain("idx_session_project_conversation");
+  });
+
+  it("⚠️ **项目对话每项目恰一条** —— 第二条被唯一索引拦住;别的项目、别的种类不受限", () => {
+    insertSession(db, { id: "s_main", projectId: "p1", createdAt: T0 });
+    expect(() => insertSession(db, { id: "s_second", projectId: "p1", createdAt: T0 + 1 })).toThrow(/UNIQUE/);
+    // 同一个项目下再来交付对话与没挂项目的对话照旧合法(部分索引只收 kind='project')
+    expect(() => insertSession(db, { id: "s_open", projectId: "p1", createdAt: T0 + 2, kind: "open" })).not.toThrow();
+    expect(() =>
+      insertSession(db, { id: "s_deliv", projectId: "p1", createdAt: T0 + 3, channel: "client", kind: "delivery" }),
+    ).not.toThrow();
+    // 别的项目当然还能有它自己的项目对话
+    db.prepare(`INSERT INTO projects (id, name, client, goal, status, created_at) VALUES ('p2','第二个','甲方','目标','active',1)`).run();
+    expect(() => insertSession(db, { id: "s_main_2", projectId: "p2", createdAt: T0 + 4 })).not.toThrow();
+  });
+
+  it("⚠️ 项目对话必须挂着项目(说不通的行在 schema 层就拦住)", () => {
     expect(() =>
       db.prepare(
         `INSERT INTO project_sessions (id, project_id, created_at, channel, kind)
-         VALUES ('s_bad', 'p1', ?, 'internal', 'weird')`,
+         VALUES ('s_nowhere', NULL, ?, 'internal', 'project')`,
       ).run(T0),
     ).toThrow(/CHECK constraint failed/);
-  });
-
-  it("**迁移之前的库**(没有 kind 列)读得出来,且兜底成 main", () => {
-    // 这是上面那条守卫的**真实可达路径**:真机上 2026-10-06 之前的库副本。
-    // 它不是「数据错了」,是「这张表更宽了」⇒ 兜底成 main / null,
-    // 与 024 之后写进去的值**完全一致**。
-    db.exec("ALTER TABLE project_sessions DROP COLUMN kind");
-    db.exec("ALTER TABLE project_sessions DROP COLUMN title");
-    db.prepare(
-      `INSERT INTO project_sessions (id, project_id, created_at, channel) VALUES (?, ?, ?, 'internal')`,
-    ).run("s_legacy", "p1", T0);
-    const row = getSession(db, "s_legacy")!;
-    expect(row.kind).toBe("main");
-    expect(row.title).toBeNull();
-  });
-
-  it("接待会话恒为 `main` —— 它是全局唯一一条,不是「某条线」", () => {
-    insertSession(db, { id: "s_intake", projectId: null, createdAt: T0 });
-    expect(getSession(db, "s_intake")!.kind).toBe("main");
   });
 });
 

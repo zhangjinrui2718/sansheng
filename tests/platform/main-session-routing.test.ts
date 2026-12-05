@@ -17,7 +17,7 @@
  *   · `channel='internal'`:甲方「另开一条」建的是 `kind='thread'` ⇒ 返回**最新那条线程**。
  *
  * 而前端默认展示、甲方发消息默认落的都是 `kind='main'` 那条(`web/src/stores/chat.ts`
- * 取 `s.kind === "main"`)⇒ 甲方的话与业务经理的回话**劈到两条线上**,屏幕上就是
+ * 取 `s.kind === "project"`)⇒ 甲方的话与业务经理的回话**劈到两条线上**,屏幕上就是
  * 「不给回复」。
  *
  * 判据因此按 `kind` 认(**会话自己的身份**),不按 `channel` 认(channel 说的是
@@ -52,13 +52,13 @@ const kindsOf = () =>
   listSessions(db, "p1").map((s) => ({ id: s.id, kind: s.kind, channel: s.channel }));
 
 describe("ensureMainSession · 主对话按 kind 认,不按「谁最新」认", () => {
-  it("项目里已有交付线 + 甲方另开的线程时,仍然返回 kind='main' 那条", () => {
+  it("项目里已有交付对话 + 甲方另开的线时,仍然返回 kind='project' 那条(项目对话)", () => {
     // 主对话(甲方说话的地方)
     insertSession(db, { id: "s_main", projectId: "p1", createdAt: 10, channel: "internal" });
-    // 甲方「另开一条」⇒ kind='thread' + channel='internal'(这不是主对话)
+    // 甲方「另开一条」⇒ 043 起是 kind='open' + channel='internal'(这不是项目对话)
     insertSession(db, {
       id: "s_thread", projectId: "p1", createdAt: 20, channel: "internal",
-      kind: "thread", title: "问一下进度",
+      kind: "open", title: "问一下进度",
     });
     // `handover` 为一份已验收交付物开的交付线(更晚 ⇒ 旧判据会挑中它)。
     // `deliverable_artifact_id` 有外键,所以工件行得真在库里(027 起正文还住文件,
@@ -74,7 +74,7 @@ describe("ensureMainSession · 主对话按 kind 认,不按「谁最新」认", 
     });
     insertSession(db, {
       id: "s_deliv", projectId: "p1", createdAt: 30, channel: "client",
-      kind: "thread", title: "整合交付", deliverableArtifactId: "d1",
+      kind: "delivery", title: "整合交付", deliverableArtifactId: "d1",
     });
 
     expect(
@@ -83,19 +83,19 @@ describe("ensureMainSession · 主对话按 kind 认,不按「谁最新」认", 
     ).toBe("s_main");
   });
 
-  it("没有主对话时惰性建一条,且建出来的**就是** `kind='main'`(不是又一条线程)", () => {
+  it("没有项目对话时惰性建一条,且建出来的**就是** `kind='project'`(不是又一条别的线)", () => {
     insertSession(db, {
       id: "s_thread", projectId: "p1", createdAt: 20, channel: "internal",
-      kind: "thread", title: "问一下进度",
+      kind: "open", title: "问一下进度",
     });
 
     const id = ensureMainSession(db, "p1", 40, newId);
     expect(id).not.toBe("s_thread");
     const row = listSessions(db, "p1").find((s) => s.id === id);
-    expect(row?.kind, "惰性建的必须是主对话 —— 否则下一次调用还会挑错").toBe("main");
+    expect(row?.kind, "惰性建的必须是主对话 —— 否则下一次调用还会挑错").toBe("project");
     // 幂等:再问一次拿同一条,不会每次叫醒都建新的
     expect(ensureMainSession(db, "p1", 50, newId)).toBe(id);
-    expect(kindsOf().filter((s) => s.kind === "main")).toHaveLength(1);
+    expect(kindsOf().filter((s) => s.kind === "project")).toHaveLength(1);
   });
 
   it("**播报的接线**也走主对话:`tell_client` 不许掉进交付线", async () => {
@@ -109,7 +109,7 @@ describe("ensureMainSession · 主对话按 kind 认,不按「谁最新」认", 
     insertSession(db, { id: "s_main", projectId: "p1", createdAt: 10, channel: "internal" });
     insertSession(db, {
       id: "s_deliv", projectId: "p1", createdAt: 20, channel: "client",
-      kind: "thread", title: "整合交付",
+      kind: "delivery", title: "整合交付",
     });
     const hub = new PlatformHub(
       { db, now: () => 30, newId: newId },
@@ -132,7 +132,7 @@ describe("ensureMainSession · 主对话按 kind 认,不按「谁最新」认", 
     ]);
   });
 
-  it("接待会话(projectId === null)仍然是那条唯一的会话,不另建", () => {
+  it("没挂项目的对话(projectId === null):批 3 之前沿用旧的取法 —— 取最新那一条,不另建", () => {
     insertSession(db, { id: "s_intake", projectId: null, createdAt: 1 });
     expect(ensureMainSession(db, null, 2, newId)).toBe("s_intake");
     expect(listSessions(db, null)).toHaveLength(1);

@@ -2019,8 +2019,9 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
    * 落进一个甲方在当前界面**看不见**的会话,而界面上什么都不显示
    * (7-N:见不到的现场等于没有现场)。
    *
-   * ⚠️ **接待会话不接受 `sessionId`**:全局只有一条(`idx_session_single_intake`),
-   * 给了别的 id 只会是一条不属于这里的会话。
+   * ⚠️ **接待会话不接受 `sessionId`**:批 3 之前运行时仍按 `projectId: null` 说话,取的是
+   * 最新那一条没挂项目的对话(012–042 之间它全局只有一条;043 起那条唯一索引已删),
+   * 给了别的 id 只会是一条不属于这里的会话。批 3 按对话 id 重写这里。
    *
    * 返回 `null` = 解析失败(错误已广播,调用方直接 return)。
    */

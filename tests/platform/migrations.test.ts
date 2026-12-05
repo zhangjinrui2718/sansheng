@@ -48,10 +48,24 @@ const INTENTIONAL_REBUILDS: ReadonlyArray<{
 }> = [
   {
     table: "project_sessions",
-    files: ["009_collaboration.sql", "012_intake_session.sql"],
+    files: ["009_collaboration.sql", "012_intake_session.sql", "043_conversations.sql"],
     why:
       "012 把 project_id 从 NOT NULL 放宽为可空(接待会话)。SQLite 没有 ALTER COLUMN," +
-      "放宽可空性只能重建表;而重建前后表名必须相同(其他表与全部代码都按这个名字引用它)",
+      "放宽可空性只能重建表;而重建前后表名必须相同(其他表与全部代码都按这个名字引用它)。" +
+      "⚠️ 043 **第三次重建**(对话成为一等实体:kind 的 CHECK 从 main|thread 换成 open|project|delivery," +
+      "加 last_read_at / archived_at 两列)—— 同一条理由(SQLite 改不了 CHECK)。这次与 012 的关键不同:" +
+      "级联链长了一节,**session_messages 自己也有了级联子表**(`queued_client_messages.message_id`," +
+      "036 加的)—— 照 012 的配方只备份两张表,排队账会被静默清空而 foreign_key_check 一声不响" +
+      "(043 文件头有实测)。所以备份三张;逐表相等的判据在 tests/platform/conversations.test.ts",
+  },
+  {
+    table: "queued_client_messages",
+    files: ["036_queued_client_messages.sql", "043_conversations.sql"],
+    why:
+      "043 把 project_id 从 NOT NULL 放宽为可空(没挂项目的对话里,甲方忙时说的话也要有账)。" +
+      "SQLite 没有 ALTER COLUMN,放宽可空性只能重建表;重建前后表名必须相同。它自己没有子表," +
+      "但它引用 session_messages(id) —— 而 project_sessions 的那次重建会级联清空 session_messages," +
+      "所以它必须在 session_messages 灌回**之后**再灌回(顺序写在 043 里)",
   },
   {
     table: "dispatch_events",

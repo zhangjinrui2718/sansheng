@@ -138,7 +138,7 @@ afterEach(() => db.close());
 describe("① 索引覆盖每个项目的线,并带归属", () => {
   it("两个项目的线都在,且每条都带自己的 `projectId`", async () => {
     insertSession(db, { id: "s1_main", projectId: P1, createdAt: NOW });
-    insertSession(db, { id: "s1_thread", projectId: P1, createdAt: NOW + 1, kind: "thread", title: "另一面" });
+    insertSession(db, { id: "s1_thread", projectId: P1, createdAt: NOW + 1, kind: "open", title: "另一面" });
     insertSession(db, { id: "s2_main", projectId: P2, createdAt: NOW });
 
     const all = await index();
@@ -181,15 +181,15 @@ describe("② 纯读面:读一个没有会话的项目不会凭空造出主对�
     // 而 ② 的判据是「本端点不该建」,不是「谁都不建」。
     const viaProject = await ofProject(P2);
     expect(viaProject.map((s) => s.id)).toHaveLength(1);
-    expect(viaProject[0]!.kind).toBe("main");
+    expect(viaProject[0]!.kind).toBe("project");
   });
 });
 
 describe("③ 组内次序:主对话在前,其余按最近活跃度", () => {
   it("主对话即使最不活跃也在最前", async () => {
     insertSession(db, { id: "s_stale_main", projectId: P1, createdAt: NOW });
-    insertSession(db, { id: "s_hot", projectId: P1, createdAt: NOW + 1, kind: "thread", title: "热" });
-    insertSession(db, { id: "s_cold", projectId: P1, createdAt: NOW + 2, kind: "thread", title: "冷" });
+    insertSession(db, { id: "s_hot", projectId: P1, createdAt: NOW + 1, kind: "open", title: "热" });
+    insertSession(db, { id: "s_cold", projectId: P1, createdAt: NOW + 2, kind: "open", title: "冷" });
     say("s_stale_main", NOW);
     say("s_hot", NOW + 9_000);
     say("s_cold", NOW + 1_000);
@@ -200,8 +200,8 @@ describe("③ 组内次序:主对话在前,其余按最近活跃度", () => {
 
   it("次序与单项目端点**逐条相同**", async () => {
     insertSession(db, { id: "s1_main", projectId: P1, createdAt: NOW });
-    insertSession(db, { id: "t_a", projectId: P1, createdAt: NOW + 1, kind: "thread", title: "A" });
-    insertSession(db, { id: "t_b", projectId: P1, createdAt: NOW + 2, kind: "thread", title: "B" });
+    insertSession(db, { id: "t_a", projectId: P1, createdAt: NOW + 1, kind: "open", title: "A" });
+    insertSession(db, { id: "t_b", projectId: P1, createdAt: NOW + 2, kind: "open", title: "B" });
     say("t_a", NOW + 5_000);
     say("t_b", NOW + 7_000);
 
@@ -224,6 +224,9 @@ describe("④ 与单项目端点共用同一份映射(实测等价)", () => {
     insertSession(db, {
       id: "s_deliv", projectId: P1, createdAt: NOW + 1,
       channel: "client", deliverableArtifactId: "a-deliv",
+      // 043:带交付物的是「交付对话」—— 不写 kind 会被缺省判成项目对话,
+      // 与上面那条 s1_main 撞「项目对话每项目恰一条」
+      kind: "delivery",
     });
 
     // ⚠️ 库里这条线**没有 title**(`null`)—— 兜底必须发生,否则左栏与对话页
@@ -241,7 +244,7 @@ describe("④ 与单项目端点共用同一份映射(实测等价)", () => {
 
   it("甲方没起名的线程在两处都显示成同一个 `null`(前端兜底「对话」)", async () => {
     insertSession(db, { id: "s1_main", projectId: P1, createdAt: NOW });
-    insertSession(db, { id: "t_unnamed", projectId: P1, createdAt: NOW + 1, kind: "thread" });
+    insertSession(db, { id: "t_unnamed", projectId: P1, createdAt: NOW + 1, kind: "open" });
 
     const viaIndex = (await index()).find((s) => s.id === "t_unnamed");
     const viaProject = (await ofProject(P1)).find((s) => s.id === "t_unnamed");

@@ -36,8 +36,9 @@ MUTATIONS = [
      "tests/web/members-conversations.test.ts"),
     ("M6 前端:「读不到」显示成「共 0 条」",
      "web/src/components/members/AgentConversations.tsx",
-     '{error !== null ? "读不到" : known ? `共 ${total} 条` : "正在读取…"}',
-     '{error !== null ? `共 ${total} 条` : known ? `共 ${total} 条` : "正在读取…"}',
+     # 2026-12-05 锚点随迁:V2 批次 2 之后这一行写成四态链 convState.kind(判据一个字没变)
+     '{convState.kind === "error"\n              ? "读不到"\n',
+     '{convState.kind === "error"\n              ? `共 ${total} 条`\n',
      "tests/web/members-conversations.test.ts"),
     ("M7 前端:正文截断到 90 字(回到旧摘要读法)",
      "web/src/components/members/AgentConversations.tsx",
@@ -57,8 +58,8 @@ MUTATIONS = [
      "tests/web/c10-dead-code.test.ts"),
     ("M10 拿到 error 也走「共 N 条」(拿 total 冒充)",
      "web/src/components/members/AgentConversations.tsx",
-     '{error !== null ? "读不到" : known ? `共 ${total} 条` : "正在读取…"}',
-     '{known ? `共 ${total} 条` : "正在读取…"}',
+     '{convState.kind === "error"\n              ? "读不到"\n              : known\n',
+     '{known\n',
      "tests/web/c10-dead-code.test.ts"),
 ]
 

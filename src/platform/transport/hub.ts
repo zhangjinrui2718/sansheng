@@ -605,7 +605,8 @@ export class PlatformHub {
         //
         // ⚠️ **这里原来是 `ensureSession(..., 'client')`**,注释写着「交付对话开出来
         // 之后,播报落在**那场交付的对话**里」—— 2026-10-07 真机上那个假设是错的:
-        // 甲方在界面上读的是**主对话**(前端 `stores/chat.ts` 默认取 `kind === 'main'`),
+        // 甲方在界面上读的是**主对话**(前端 `stores/chat.ts` 默认取项目对话那条;
+        // 043 之前 `kind === 'main'`,043 起 `kind === 'project'`),
         // 而交付线有 7 条(每份已验收交付物一条)⇒ 播报掉进最后一条交付线,
         // 甲方在他的对话里看到的字面就是「业务经理不给回复」。
         // 「甲方看得到的那条对话」现在只有一处定义,见 `ensureMainSession` 的注释。
@@ -663,10 +664,10 @@ export function clientFacingAgentId(db: Database.Database): string | null {
 /**
  * 拿**这个通道**的那条会话,没有就建一条。**每个项目一条连续对话**(经校准的裁决)。
  *
- * `projectId === null` = **接待会话**:全局只有那一条(`project_id IS NULL`)。
- * 这里不额外做「只能有一条」的判定 —— 那条不变量在 **schema 层**由
- * `idx_session_single_intake` 机械保证(见 `migrations/012_intake_session.sql`),
- * 应用层再判一次只会多一处会漂的真相。
+ * `projectId === null` = **没挂项目的对话**(第一个项目之前的那一段)。
+ * ⚠️ 012–042 之间它全局只有一条(`idx_session_single_intake` 机械保证);**043 起那条索引已删**,
+ * 这类对话可以有很多条 —— 批 3 之前运行时还按 `projectId: null` 说话,所以函数体里取的是
+ * **最新那一条**(`listSessions` 新的在前),与旧读法逐字相同。批 3 换成按对话 id 之后这里不再有读者。
  *
  * ── ⚠️ `channel` 是**必填实参**,这就是 C4 拆的那条地雷 ─────────────
  *
@@ -687,7 +688,7 @@ export function clientFacingAgentId(db: Database.Database): string | null {
  *      `s_muxqbr6lpm924kbh`,标题「问一下进度」)。于是「取最新」会把回退目标
  *      从主对话挪到那条线程上。
  *   2. 「那条内部会话就是甲方此刻能看到的对话」——**只在项目里没有别的会话时成立**。
- *      前端默认展示的是 `kind='main'` 那条(`web/src/stores/chat.ts`)。
+ *      前端默认展示的是 `kind='project'` 那条(`web/src/stores/chat.ts`;043 之前写作 `main`)。
  *
  * ⇒ **「甲方看得到的那条对话」请用 `ensureMainSession`**(按 `kind` 认)。
  *
@@ -700,7 +701,8 @@ export function clientFacingAgentId(db: Database.Database): string | null {
  * 项目里写消息会让那条对话永远读不出来。
  */
 /**
- * **项目的主对话**(`kind = 'main'`)—— **「甲方看得到的那条对话」只有这一处定义**。
+ * **项目的项目对话**(`kind = 'project'`,2026-10-07 至 2026-12-05 叫「主对话」、`kind = 'main'`)
+ * —— **「甲方看得到的那条对话」只有这一处定义**。函数名里的 `Main` 留到批 6 统一改名。
  *
  * ── 为什么不能拿 `ensureSession(..., channel)` 代替它(2026-10-07 真机事故)──
  *
@@ -710,8 +712,9 @@ export function clientFacingAgentId(db: Database.Database): string | null {
  *   - `channel='client'`:每份**已验收交付物**都由 `handover` 开一条交付线
  *     (`openDeliverableSession`)。真机这个项目开了 **7 条**(6 份子稿 + 1 份整合稿)
  *     ⇒ `ensureSession(..., 'client')` 返回的是**最后一条交付线**;
- *   - `channel='internal'`:甲方在对话页「另开一条」会建一条 **`kind='thread'`** 的
- *     内部会话 ⇒ `ensureSession(..., 'internal')` 返回**最新的那条线程**,不是主对话。
+ *   - `channel='internal'`:甲方在对话页「另开一条」会建一条内部会话
+ *     (当时 **`kind='thread'`**;043 起是 `kind='open'`,通道不变)
+ *     ⇒ `ensureSession(..., 'internal')` 返回**最新的那条线程**,不是主对话。
  *     ⚠️ `ensureSession` 的注释里写着「每个项目至多一条 `internal`」——**那句是假的**
  *     (真机 `s_muxqbr6lpm924kbh` 就是一条 `internal` 线程,标题「问一下进度」)。
  *
@@ -723,12 +726,12 @@ export function clientFacingAgentId(db: Database.Database): string | null {
  * | 平台驱动的回合(`mainSessionOf`) | 最新一条交付线 ❌ | 主对话 |
  * | `tell_client` 播报 | 最新一条交付线 ❌ | 主对话 |
  * | 未指定 `sessionId` 的甲方消息 | 最新一条交付线 ❌ | 主对话 |
- * | **前端默认展示** | **主对话**(`stores/chat.ts` 取 `kind === "main"`) | 一致 |
+ * | **前端默认展示** | **主对话**(`stores/chat.ts` 当时取 `kind === "main"`) | 一致 |
  *
  * ⇒ 甲方那条对话从 `14:35:59` 起**一个字都没有**(3.5 小时示范到项目收口),而
  * 「已交付完成」那条播报躺在第 7 条交付线里 —— 屏幕上就是「业务经理不给甲方回复」。
  *
- * **判据因此按 `kind` 认,不按 `channel` 认**:`kind='main'` 是会话自己的身份,
+ * **判据因此按 `kind` 认,不按 `channel` 认**:`kind`(043 起项目对话是 `project`)是会话自己的身份,
  * 与「谁最新」无关。`channel` 说的是「这条线是谁的」(甲方 / 内部),
  * 两者本来就不是一回事 —— 主对话的 `channel` 是 `internal`,而它里面的
  * **逐条消息**仍按封套判通道(`web/src/lib/data.ts` 的 `channelOf`),
@@ -740,17 +743,19 @@ export function ensureMainSession(
   at: number,
   newId: (p: string) => string,
 ): string {
-  // 接待会话(第一个项目之前):全局只有那一条,`kind` 就是 `main`。
+  // 没挂项目的对话:批 3 之前(WS 还按 `projectId: null` 说「接待」)沿用旧的取法 ——
+  // 最新那一条没挂项目的对话(`ensureSession`;`listSessions` 新的在前)。批 3 起甲方的话按
+  // 对话 id 落,这里不再有读者。
   if (projectId === null) return ensureSession(db, null, at, newId, "internal");
   if (getProjectRow(db, projectId) === null) {
     throw new Error(`项目 ${projectId} 不存在 —— 不能往不存在的项目里写消息`);
   }
-  const main = listSessions(db, projectId).find((s) => s.kind === "main");
+  const main = listSessions(db, projectId).find((s) => s.kind === "project");
   if (main !== undefined) return main.id;
   // 惰性建:排空器第一次叫醒某个角色时,项目里可能还没有任何会话行。
-  // `channel='internal'` 与 `kind='main'` 是两个维度,后者才是「主对话」的身份。
+  // `channel='internal'` 与 `kind='project'` 是两个维度,后者才是「项目对话」的身份。
   const id = newId("s");
-  insertSession(db, { id, projectId, createdAt: at, channel: "internal", kind: "main" });
+  insertSession(db, { id, projectId, createdAt: at, channel: "internal", kind: "project" });
   return id;
 }
 
@@ -764,18 +769,20 @@ export function ensureSession(
   // ⚠️ **这不是「主对话」的判据。** 它按 `(project_id, channel)` **取最新**那条,
   // 而 2026-10-07 真机证明「最新」不等于「甲方看得到的那条」:两条漂移路径都踩过 ——
   // ① `channel='client'`:每份已验收交付物开一条交付线(`handover`)⇒ 拿到**最后一条
-  // 交付线**;② `channel='internal'`:甲方在对话页「另开一条」建的是
-  // `kind='thread'` + `channel='internal'`(真机 `s_muxqbr6lpm924kbh`)⇒ 拿到**最新
-  // 那条线程**。要主对话请用 `ensureMainSession`(按 `kind` 认)。
+  // 交付线**;② `channel='internal'`:甲方在对话页「另开一条」建的是一条内部会话
+  // (当时 `kind='thread'`,真机 `s_muxqbr6lpm924kbh`;043 起是 `kind='open'`)⇒ 拿到
+  // **最新那条线程**。要项目对话请用 `ensureMainSession`(按 `kind` 认)。
   // 这里保留 `(project_id, channel)` 是为了**别的**用途(例如「这场交付的对话是哪条」)。
   //
   // 接待会话:通道对它没有意义(它既不是项目主会话,也不是交付对话)。
   // schema 的 `DEFAULT 'internal'` 就是它的通道。
   if (projectId === null) {
-    const intake = listSessions(db, null);
-    if (intake.length > 0) return intake[0]!.id;
+    // 取法原样不动(`listSessions` 新的在前 ⇒ 最新那一条):043 只让「没挂项目的对话
+    // 可以有很多条」在 schema 上成立,真的造出很多条是批 3 的事,届时这里不再有读者。
+    const open = listSessions(db, null);
+    if (open.length > 0) return open[0]!.id;
     const id = newId("s");
-    insertSession(db, { id, projectId: null, createdAt: at, channel: "internal" });
+    insertSession(db, { id, projectId: null, createdAt: at, channel: "internal", kind: "open" });
     return id;
   }
   if (getProjectRow(db, projectId) === null) {

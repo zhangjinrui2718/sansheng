@@ -12,14 +12,19 @@
  * 那个文件即可,它现在是**有读者的**(见 `harness/toolSet.ts`);视图会如实报出
  * 它的状态与它收掉了什么。给它加写面要重新实现同四条规矩,不是顺手做的量。
  *
- * **② 项目为中心。** 没有 `/api/conversations*`。对话就是项目的。
- * 这是设计 1 §0.1 问题三(「一切以对话为界,项目活不过一轮对话」)的接口面落点。
+ * **② 对话归甲方与业务经理,挂在哪个项目可空**(2026-12-05 · 领域模型重构批 2,
+ * 迁移 043)。`/api/conversations*` 是对话自己的读面:列表(标题 / 挂的项目 / 最后一条 /
+ * 未读 / 归档)、单条对话的消息、归档、标已读;`GET /api/projects` 每项带
+ * `conversationId`(那个项目的项目对话)。表名 `project_sessions` 与「项目为中心」的
+ * 运行时(回合按 `projectId | null` 跑)留到批 3 / 批 6 再换。
+ * ⚠️ 「哪些行可能上甲方屏」的预筛只有一处(`repo/sessions.ts` 的 `clientSurfaceFilter`):
+ * `/api/bm/messages`、对话列表、单条对话的消息三个读面共用。
  *
  * ── 与旧 http.ts 的关系 ─────────────────────────────────────────
  *
  * 旧系统 31 条路由,其中一半服务于已删机制(blackboard 多实例、executors 状态、
- * tools/invoke 沙箱调用、facets 写面)。新路由 19 条,全部围绕新模型。
- * 两者并存直到阶段 15 清场。
+ * tools/invoke 沙箱调用、facets 写面)。新路由起初 19 条,全部围绕新模型。
+ * 旧 `http.ts` 已在阶段 15 清场时删除 —— 这一段只作来历。
  */
 import { Hono } from "hono";
 import type Database from "better-sqlite3";
@@ -65,6 +70,8 @@ import { getAgent, listAgents } from "../storage/repo/agents.js";
 import {
   listAllClientQuestions,
   BM_STREAM_PAGE, listClientFacingMessages,
+  conversationMessagesOf, listConversationSummaries, toConversationSummaryView,
+  type BmMessagesQuery,
   listBmActions,
   findOpenCloseProposal,
   listProjectArtifacts, listProjectAsks, listProjectBlockers,
@@ -96,6 +103,7 @@ import {
   isSessionMessageKind, isSessionMessageSource, isSessionMessageTodoKind, isSessionMessageTriggerKind,
 } from "../storage/repo/sessions.js";
 import type { SessionMessageKind, SessionMessageRow, SessionRow } from "../storage/repo/sessions.js";
+import { markConversationRead, setConversationArchived } from "../storage/repo/conversations.js";
 import type {
   ArtifactContentView,
   AgentConversationLineView, AgentConversationsResponse,
@@ -344,7 +352,7 @@ function sessionSummariesOf(db: Database.Database, rows: SessionRow[]): SessionS
       };
     })
     .sort((a, b) =>
-      (a.kind === "main" ? 0 : 1) - (b.kind === "main" ? 0 : 1) || b.lastMessageAt - a.lastMessageAt,
+      (a.kind === "project" ? 0 : 1) - (b.kind === "project" ? 0 : 1) || b.lastMessageAt - a.lastMessageAt,
     );
 }
 
@@ -468,28 +476,93 @@ export function createPlatformApp(deps: HttpDeps): Hono {
    * 没有」,而两者在屏幕上长得一样。游标只给一半同理(不是一个有效坐标)⇒ 当第一页。
    */
   app.get("/api/bm/messages", (c) => {
-    const intParam = (raw: string | undefined, fallback: number): number => {
-      // ⚠️ 空串要单独挡:`Number("")` 是 **0**。
-      if (raw === undefined || raw.trim() === "") return fallback;
-      const n = Number(raw);
-      return Number.isFinite(n) ? n : fallback;
-    };
-    const cursorHalf = (raw: string | undefined): string | null =>
-      raw !== undefined && raw !== "" ? raw : null;
-    const beforeAt = intParam(c.req.query("beforeAt"), Number.NaN);
-    const afterAt = intParam(c.req.query("afterAt"), Number.NaN);
-    return c.json(listClientFacingMessages(db, {
-      projectId: c.req.query("project") ?? null,
-      limit: intParam(c.req.query("limit"), BM_STREAM_PAGE),
-      beforeAt: Number.isFinite(beforeAt) ? beforeAt : null,
-      beforeId: cursorHalf(c.req.query("beforeId")),
-      afterAt: Number.isFinite(afterAt) ? afterAt : null,
-      afterId: cursorHalf(c.req.query("afterId")),
-    }));
+    return c.json(listClientFacingMessages(db, streamQueryOf(c.req.query())));
   });
 
   /** 跨项目的表态事实(行动区 / 塌缩事实的数据源;判据仍在前端 `entities/streamCards.ts`)。 */
   app.get("/api/bm/actions", (c) => c.json({ projects: listBmActions(db) }));
+
+  // ── 对话(一等实体,migration 043 · 2026-12-05 领域模型重构批 2)──────────
+  //
+  // 这一批**只加不改**:运行时还按 `projectId | null` 说话(批 3 才换成按对话),
+  // 所以这几条读面此刻没有前端读者 —— 批 4 的业务经理页(对话历史 + 单条对话)读它们。
+  // 先立读面是为了让「对话」这一层的判据(列表数哪些行 / 未读怎么算 / 归档改哪一列)
+  // 在运行时换键**之前**就有一组可变异的测试钉着。
+
+  function intParam(raw: string | undefined, fallback: number): number {
+    // ⚠️ 空串要单独挡:`Number("")` 是 **0**。
+    if (raw === undefined || raw.trim() === "") return fallback;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  const cursorHalf = (raw: string | undefined): string | null =>
+    raw !== undefined && raw !== "" ? raw : null;
+  /**
+   * `?limit / beforeAt / beforeId / afterAt / afterId` → 查询参数。
+   * ⚠️ **解析不了的值一律退回缺省,不退回「0 条」**:参数写错被显示成「一条消息都没有」,
+   * 而两者在屏幕上长得一样。游标只给一半同理(不是一个有效坐标)⇒ 当第一页。
+   * `/api/bm/messages` 与 `/api/conversations/:id/messages` 共用这一份解析。
+   */
+  function streamQueryOf(q: Record<string, string | undefined>): BmMessagesQuery {
+    const beforeAt = intParam(q["beforeAt"], Number.NaN);
+    const afterAt = intParam(q["afterAt"], Number.NaN);
+    return {
+      projectId: q["project"] ?? null,
+      limit: intParam(q["limit"], BM_STREAM_PAGE),
+      beforeAt: Number.isFinite(beforeAt) ? beforeAt : null,
+      beforeId: cursorHalf(q["beforeId"]),
+      afterAt: Number.isFinite(afterAt) ? afterAt : null,
+      afterId: cursorHalf(q["afterId"]),
+    };
+  }
+  /**
+   * 对话列表(`?archived=1` 连归档的一起给;缺省不带)。
+   * ⚠️ 一条消息都没有的对话不在列表里(判据在 `repo/conversations.ts` 的 `listConversations`)。
+   */
+  app.get("/api/conversations", (c) =>
+    c.json({ conversations: listConversationSummaries(db, { includeArchived: c.req.query("archived") === "1" }) }));
+
+  /** 一条对话的消息(游标同 `/api/bm/messages`)。对话不存在 ⇒ 404,**不是空列表**。 */
+  app.get("/api/conversations/:id/messages", (c) => {
+    const out = conversationMessagesOf(db, c.req.param("id"), streamQueryOf(c.req.query()));
+    if (out === null) return c.json(err("not_found", "对话不存在", 404).body, 404);
+    return c.json(out);
+  });
+
+  /**
+   * 改一条对话。这一批只有一件事可改:**归档 / 取消归档**(`{ archived: boolean }`)。
+   * 对话**不提供删除** —— 记录一条不丢,归档是它唯一的「收起来」。
+   */
+  app.patch("/api/conversations/:id", async (c) => {
+    const id = c.req.param("id");
+    if (getSession(db, id) === null) return c.json(err("not_found", "对话不存在", 404).body, 404);
+    let body: { archived?: unknown } = {};
+    try {
+      body = (await c.req.json()) as { archived?: unknown };
+    } catch {
+      body = {};
+    }
+    if (typeof body.archived !== "boolean") {
+      return c.json(err("invalid_args", "这一批只认 { archived: boolean }", 400).body, 400);
+    }
+    const row = setConversationArchived(db, id, body.archived ? deps.now() : null);
+    if (row === null) return c.json(err("not_found", "对话不存在", 404).body, 404);
+    const card = listConversationSummaries(db, { includeArchived: true }).find((v) => v.id === id);
+    // 对话一条消息都没有时它不在列表里 ⇒ 现读一份卡(标题兜底同一条判据),不编一个空壳。
+    return c.json(card ?? toConversationSummaryView(db, {
+      id: row.id, kind: row.kind, projectId: row.projectId, title: row.title,
+      deliverableArtifactId: row.deliverableArtifactId, createdAt: row.createdAt,
+      archivedAt: row.archivedAt, lastReadAt: row.lastReadAt,
+      lastMessageAt: null, preview: null, unread: 0,
+    }, new Map(listProjects(db).map((p) => [p.id, p.name] as const))));
+  });
+
+  /** 标已读:已读时刻只往前走(判据在仓储)。对话不存在 ⇒ 404。 */
+  app.post("/api/conversations/:id/read", (c) => {
+    const row = markConversationRead(db, c.req.param("id"), deps.now());
+    if (row === null) return c.json(err("not_found", "对话不存在", 404).body, 404);
+    return c.json({ id: row.id, lastReadAt: row.lastReadAt });
+  });
 
   /**
    * 全局 agent 目录(2026-12-04 · 批 1.0):id → 角色 / 显示名。
@@ -931,7 +1004,8 @@ export function createPlatformApp(deps: HttpDeps): Hono {
    * **这个项目下面有哪几条对话线**(migration 024)。
    *
    * ⚠️ 对话页的「我在看哪条线」是**单指针**,而项目底下现在可以有多条 ——
-   * 所以前端必须有地方知道「有哪些」。`kind='main'` 那条排在最前:它是排空器
+   * 所以前端必须有地方知道「有哪些」。`kind='project'` 那条排在最前(043 之前写作
+   * `main`):它是排空器
    * 触发的回合落的地方(待办是项目级的),也是不指定时的默认落点。
    */
   /**
@@ -1011,7 +1085,7 @@ export function createPlatformApp(deps: HttpDeps): Hono {
       })
       // 主对话在前,其余按最近活跃度
       .sort((a, b) =>
-        (a.kind === "main" ? 0 : 1) - (b.kind === "main" ? 0 : 1) || b.lastMessageAt - a.lastMessageAt,
+        (a.kind === "project" ? 0 : 1) - (b.kind === "project" ? 0 : 1) || b.lastMessageAt - a.lastMessageAt,
       );
     return c.json({ projectId: id, sessions: rows });
   });
@@ -1055,10 +1129,12 @@ export function createPlatformApp(deps: HttpDeps): Hono {
       // 惰性建会话同一条纪律:甲方通道的会话只由平台在 `handover` 成功后开。
       // 在这里造一条 `client` 会话,会让「哪条对话是哪场交付开的」重新变成猜的。
       channel: "internal",
-      kind: "thread",
+      // ⚠️ 043 之后「甲方另开的线」就是一条 `open` 对话(挂着这个项目)—— 与迁移给存量线
+      // 做的是同一条判据。这个端点在批 4 退役(「另开一条」由新对话取代)。
+      kind: "open",
       title,
     });
-    return c.json({ sessionId: sid, projectId: id, kind: "thread", title }, 201);
+    return c.json({ sessionId: sid, projectId: id, kind: "open", title }, 201);
   });
 
   /**
@@ -2869,7 +2945,7 @@ export function agentConversations(
         sessionId: c.sessionId,
         // `null` = 这条线没有名字 —— 读面显示「对话」,**不编一个出来**。
         title: s?.title ?? null,
-        kind: s?.kind ?? "thread",
+        kind: s?.kind ?? "open",
         channel: s?.channel ?? "internal",
         messageCount: c.messageCount,
         lastMessageAt: c.lastMessageAt,
@@ -2877,7 +2953,7 @@ export function agentConversations(
     })
     // 次序与 `sessionSummariesOf` 同一把尺:主对话在前,其余按最近活跃度。
     .sort((a, b) =>
-      (a.kind === "main" ? 0 : 1) - (b.kind === "main" ? 0 : 1) || b.lastMessageAt - a.lastMessageAt,
+      (a.kind === "project" ? 0 : 1) - (b.kind === "project" ? 0 : 1) || b.lastMessageAt - a.lastMessageAt,
     );
 
   // ── ③ 选中哪条线 ────────────────────────────────────────────────

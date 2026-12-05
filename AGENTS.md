@@ -169,9 +169,9 @@
   (`SKILL.md` + 可选脚本 / `mcp.json`),角色自己写、**不经放行**下一轮生效(用户裁决),人只有「停用」这一个刹车
   (成员页角色 harness 卡);经验库按角色隔离、跨项目,每轮开工前把最相关的三条旧经验摆在任务前面。
   同批关掉了 SDK 对项目目录的自动装载(`.pi/`、`AGENTS.md`):**会话里进什么只由平台决定**。
-- 基线:**3386 passed / 4 failed / 188 test files**(2026-12-05 领域模型重构批 1 提交前实测,分支
-  `feat/conversation-model`;此前记的是 3352 / 4 / 187 —— 多出来的 34 条是 `tests/web/projects-page.test.ts`
-  与随迁的哨兵)。4 条红**一条没变**:3 条是 model-catalog(工作区里
+- 基线:**3415 passed / 4 failed / 189 test files**(2026-12-05 领域模型重构批 2 提交前实测,分支
+  `feat/conversation-model`;此前记的是 3386 / 4 / 188(批 1)—— 多出来的 29 条里 27 条是
+  `tests/platform/conversations.test.ts`。4 条红**一条没变**:3 条是 model-catalog(工作区里
   pi-ai 版本漂移,先于 2026-11-22 批次存在);1 条是 `d1-d4-parallel-projects` 的 ③b ——
   **全量负载下才红,单跑恒绿**(「职责」那批之前就有这条记录)。
 - **角色中文名只有一处**:`src/platform/runtime/org.ts` 的 `ORG`(播种 / `roleDisplayName()` /
@@ -187,7 +187,8 @@
   (把旧写法喂回去,它当场变红)。这是本项目第 3 类静默失败(坏掉的检查返回了看起来正常的答案)的一次复发。
 - 日志只走 stdout:`~/.sansheng/logs/sansheng.log` 恒为 0 字节,别去 tail 它。
 
-## 源码地图(`find src -name '*.ts' | wc -l` = 114 —— 2026-12-05 核对;此前写着 107)
+## 源码地图(`find src -name '*.ts' | wc -l` = 115 —— 2026-12-05 批 2 核对:多出来的一个是
+`storage/repo/conversations.ts`;批 1 时是 114,此前写着 107)
 
 ```
 src/cli/                 CLI 入口(index.ts + paths.ts)
@@ -214,8 +215,9 @@ src/platform/harness/    授权:capability(能力↔工具表)/ authorize(三道
                          ownTools(自己的仓库:扫描与校验,「仓库就是真相」)
 
 src/platform/identity/   角色:role.ts 的 ROLE_SPECS
-src/platform/storage/    db.ts + repo/(`ls *.ts` 22 个文件,含 index.ts;knowledge.ts / deliveryVerdicts.ts / duties.ts /
-                         agentNotes.ts 经验库 / agentTools.ts 自己的工具的停用记录)
+src/platform/storage/    db.ts + repo/(`ls *.ts` 23 个文件,含 index.ts;knowledge.ts / deliveryVerdicts.ts / duties.ts /
+                         agentNotes.ts 经验库 / agentTools.ts 自己的工具的停用记录 /
+                         conversations.ts 对话这一层:列表 / 新开 / 标已读 / 归档 / 立项转换 —— 043)
 src/platform/infra/      keyring / settings / settingsApply / providers / migrations
 src/platform/memory/     MemoryPort 端口 + sqlite 实现(**关于用户**,会淡忘)
 src/platform/knowledge/  知识语料:切块 / 索引器 / 现读(**关于项目**,只读;见下)
@@ -413,6 +415,8 @@ dev/prod + CI/CD」,09:54 业务经理只回了一句「我先看下你之前留
 **用户原话**：「一个对话只能对应一个项目吗…… 我们需要支撑多对话对应一个项目的某个版本」
 
 ⚠️ **存储层早就支持多会话** —— `project_sessions` 上只有一条唯一索引,而它只约束接待会话。真正把模型钉死在 1:1 的是**上面四层**,024 只换了它们:
+(⚠️ 2026-12-05 migration 043 起那条唯一索引**换了**:现在是「项目对话每项目恰一条」的
+`idx_session_project_conversation`,「接待会话全局只许一条」那条已删 —— 见下面「领域模型重构批 2」一节。
 
 | 层 | 之前 | 现在 |
 |---|---|---|
@@ -430,10 +434,10 @@ dev/prod + CI/CD」,09:54 业务经理只回了一句「我先看下你之前留
 **两条纪律**:
 - **事件上的 `sessionId` 必填,`send` 上的可省** —— 事件漏传是「模型在 A 线说的话显示在 B 线面板」(**看不出来**);`send` 漏传是「落到主对话」(**看得见**)。
 - **排空器触发的回合一律落主对话** —— 待办是**项目级**的,不属于任何一条甲方开的线。
-  ⚠️ **「主对话」= `kind='main'` 那条**(`ensureMainSession`):按 `kind` 认,不按 `channel`、
+  ⚠️ **「主对话」= 项目对话那条**(043 之前 `kind='main'`,043 起 `kind='project'`;`ensureMainSession`):按 `kind` 认,不按 `channel`、
   更不按「谁最新」—— 2026-10-07「已交付却业务经理不给甲方回复」就是这里漂了。
 
-⚠️ **一场交付 = 一条独立对话线**(`kind='thread'` + 名字取交付物标题)。真机上那个跑完的项目底下有 **8 条**会话(7 场交付 + 1 条内部)—— 全叫「主对话」时页签上是 8 个一样的标签。**存量行不重写 title**,读面用 `deliverable_artifact_id → 工件标题` 兜底(改存量 title 等于「为了好看去改事实」)。
+⚠️ **一场交付 = 一条独立对话线**(`kind='delivery'`;024–042 是 `thread`;名字取交付物标题)。真机上那个跑完的项目底下有 **8 条**会话(7 场交付 + 1 条内部)—— 全叫「主对话」时页签上是 8 个一样的标签。**存量行不重写 title**,读面用 `deliverable_artifact_id → 工件标题` 兜底(改存量 title 等于「为了好看去改事实」)。
 ⚠️ **交付线是「交付物的容器」,不是业务经理说话的地方**(2026-10-07):平台回合、播报、
 未指定线的甲方消息都落主对话,否则第一条交付线一开出来甲方那条对话就再没人说话。
 
@@ -1997,7 +2001,7 @@ M25 页面不传 scope / M26 传输层把 channel 丢了 —— 指令到了服�
 交付物啥的 2.现在产品的领域模型需要完全重构一下,你自己先思考清楚」。
 
 整个重构分六批(存储 → 运行时 → 业务经理页 → 工具 → 收尾),**每一批独立提交、做完都是能用的产品**;
-这一节只记**批 1**(纯前端)。后面几批的状态以各自的章节与 `git log` 为准。
+这一节记**批 1**(纯前端)与**批 2**(存储 + 读面)。后面几批的状态以各自的章节与 `git log` 为准。
 
 ### 目标模型(六批做完之后的样子,批 1 只落地了它的界面那一角)
 
@@ -2090,10 +2094,114 @@ M25 页面不传 scope / M26 传输层把 channel 丢了 —— 指令到了服�
 
 - 这一批**只动了界面**:对话仍挂在项目上(「业务经理需要有对话历史」在批 2–4),对话页的范围仍在
   store 里(`selectProject` / `useProjectCoordinate` 还活着,等批 4 一起退场)。
+  (批 2 之后:存储层对话挂的项目已可空,运行时仍按项目 —— 见下一节。)
 - `routes/Works.tsx` 与 `routes/Members.tsx` 仍是分段内容的家(导出 `WorksSection` / `MembersSection`);
   搬进 `features/projects/` 是批 6 的纯机械活。
 - 页面文件搬迁、`session → conversation` 改名、`docs/DOMAIN-MODEL.md` / `DESIGN-FRONTEND-V2.md`
   的整体改写都在批 6。
+
+## 领域模型重构批 2:对话成为一等实体(2026-12-05 · migration 043 · 存储 + 读面,只加不改)
+
+**对话在库里成为一等实体**:迁移 043 + `storage/repo/conversations.ts` + 四条读面。
+⚠️ **运行时一个字没动**(回合仍按 `projectId | null` 跑、会话池键不变、`adoptIntakeMessages` 还在)
+—— 所以这一批提交之后**产品行为与批 1 完全一样**,新读面此刻没有前端读者(批 4 的业务经理页读它们)。
+先立读面是为了让「对话」这一层的判据在运行时换键(批 3)**之前**就有一组可变异的测试钉着。
+判据在 `tests/platform/conversations.test.ts`(**27 条**),变异在 `.probe/mutation-conversations.py`。
+
+### 存储变了什么(每条都能对着 `migrations/043_conversations.sql` 核出来)
+
+- **`kind` 的闭集 `main | thread` → `open | project | delivery`**(`repo/sessions.ts` 的 `SESSION_KINDS`;
+  schema 的 CHECK 同步换 —— SQLite 改不了 CHECK,只能重建表):
+  - `open` = **没挂项目的对话**(谈新项目、随口聊);存量里甲方另开的线也归这一类,**原来挂的项目保留**(历史不改写);
+  - `project` = **项目对话**:每个项目**恰一条**(部分唯一索引 `idx_session_project_conversation`);
+    组织主动向甲方交代的话、排空器触发的回合都落这里 —— 以前叫「主对话」,**界面上的词没换**;
+  - `delivery` = **交付对话**:每份交付物一条,同时是「已交付」的凭据(以前叫「交付线」,一个字没改)。
+  `insertSession` 的 `kind` 缺省**按「挂在哪」推**(没挂 ⇒ `open`,挂了 ⇒ `project`)—— 老调用方一个没改;
+  交付对话必须**显式**说(它同时要带交付物 id,缺省推不出来)。
+- **两列新加**:`last_read_at`(对话列表上的未读点)/ `archived_at`(**对话只归档不删除** —— 没有 DELETE 端点,
+  测试里 `DELETE /api/conversations/:id` 回 404 且对话还在)。「接待会话全局只许一条」的
+  `idx_session_single_intake` **不再重建**(业务经理要有对话历史,就得开得出第二条)。
+- **`queued_client_messages.project_id` 放宽为可空**(没挂项目的对话里,甲方忙时说的话也要有账)。
+- **043 是 `project_sessions` 的第三次重建**(009 / 012 之后;`queued_client_messages` 是第二次,036 之后),
+  已在 `tests/platform/migrations.test.ts` 的 `INTENTIONAL_REBUILDS` 逐表登记。
+  ⚠️ **不能照抄 012 的配方**:036 之后级联链长了一节 —— `DROP TABLE project_sessions` → 隐式 DELETE →
+  `session_messages` 清空 → `queued_client_messages.message_id ON DELETE CASCADE` ⇒ **排队账也清空**,
+  而 `PRAGMA foreign_key_check` 一声不响(实测 2 → 0)。所以备份**三张**;中转表名带 `_b043`
+  (012 用过 `_backup`,重名会撞「表名不得被两个迁移重复创建」那条守卫)。
+- **存量行的映射先看交付物、再看 kind**:024 之前开出来的交付线是 `kind='main'` + `channel='client'`
+  (024 文件头写着「存量行不重写」)—— 只看 kind 分不出它们与真正的项目对话。⚠️ **漏了这一条的后果
+  不是响亮失败**:一律判 `project` 才撞唯一索引;交给「同项目更早的 main」那条兜住,则被**静默降级**
+  成另开的线,迁移不报任何错、逐表相等也看不出来,只有逐 id 的映射看得见(变异 M1 实测的是这种 ——
+  我第一版把它写成「当场撞唯一索引」,是变异脚本跑出来的更正)。其余:没挂项目 ⇒ `open`;`thread` ⇒ `open`;
+  同一项目多条不带交付物的 `main` ⇒ 按 `(created_at, id)` 最早那条是项目对话、其余 `open`。
+- `last_read_at` 回填成那条对话里最新一条消息的时刻:升级不该把全部旧对话点成未读 ——
+  **这是如实写下的取舍,不是「甲方真的都看过了」**。
+
+### 仓储与读面
+
+- **`storage/repo/conversations.ts`**(新;与 `sessions.ts` 的分工写在文件头 —— 行形状与唯一的行写口
+  `insertSession` 留在 `sessions.ts`,这里只放对话这一层才有的判据):`listConversations`(按「最新一条
+  **可能上甲方屏**的消息」排;未读 = 比已读时刻新的、说话人不是甲方的行;**一条消息都没有的对话不进列表**;
+  归档的缺省不列)· `createConversation`(不写消息)· `markConversationRead`(只往前走)·
+  `setConversationArchived` · `projectConversationOf`(**不惰性建**)· `attachConversationToProject`
+  (立项转换:只改 `kind`、`project_id` 两列,消息一条不搬;三个前置条件都响亮失败。
+  **批 3 的宿主在 `project_open` 之后调它,取代 `adoptIntakeMessages` —— 这一批它还没有运行时调用方**)。
+- **读面**(`transport/http.ts`;映射在 `transport/views.ts`):`GET /api/conversations`(`?archived=1`)·
+  `GET /api/conversations/:id/messages`(**不存在 ⇒ 404,不回空列表** —— 空列表与「还没有消息」长得一样)·
+  `PATCH /api/conversations/:id`(只认 `{ archived: boolean }`,否则 400;「对话不存在 ⇒ 404」是两道门)·
+  `POST /api/conversations/:id/read`;`GET /api/projects` 每项带 `conversationId`(还没有那条对话的项目
+  **不带这个字段**,不是 null)。列表上的标题兜底只拼一次(`toConversationSummaryView`):项目对话 = 项目名 /
+  交付对话 = 交付物标题 / 没挂项目的对话 = 自己的 title,没有就是 `null`(不编)。
+- **「哪些行可能上甲方屏」的预筛只有一处**:`repo/sessions.ts` 的 `clientSurfaceFilter` ——
+  `/api/bm/messages`、对话列表的「最后一条 / 未读」、单条对话的消息三个读面共用(此前它长在
+  `listBmStreamRows` 的 SQL 里);`BmStreamQuery.sessionId` 是新加的可选筛选项;`/api/bm/messages` 的
+  参数解析抽成 `streamQueryOf`(与单条对话的消息端点共用)。
+  ⚠️ 预筛是前端 `channelOf` 的**超集**:平台通知(没有说话人)也在预筛里,所以「最后一条」可能是一条前端
+  最终不显示的行 —— 已知的近似,方向是多报。
+
+### 判据(哨兵 + 真跑的变异)
+
+- `tests/platform/conversations.test.ts` 三组:
+  - **迁移**:库停在 042(只灌 043 之前的迁移)、写一份盖住每种存量形状的夹具,再用**真的迁移跑一遍** ——
+    ① **每一张表**的行数前后相等(只豁免 `schema_version` 自己那一行);② 外键扫描是**动态的**:
+    `PRAGMA foreign_key_list` 现算 `project_sessions` 的传递子表,逐张核对「迁移正文里备份了它」
+    (静态的「我记得有几张子表」就是 025 注释里那份漏了三张的清单);③ 逐 id 的映射(含
+    「024 之前的交付线」「两条 main,created_at 相同按 id 决胜,与写入顺序无关」);④ 除类别之外一列不改、
+    消息还挂在原来那条对话上、排队账原样、已读时刻回填;⑤ 索引与约束。
+    **文件内自检**:把迁移改回 012 的配方(拿掉排队表那三行,每一行先断言找得到)⇒ 排队账 2 → 0、
+    逐表相等那条当场报出 `queued_client_messages`,而 `foreign_key_check` 与 `integrity_check` **都是干净的**。
+  - **仓储**:缺省与闭集、列表数哪些行 / 怎么排 / 未读、已读只往前走、归档、项目对话不惰性建、立项转换的三个前置条件。
+  - **HTTP**:四条端点 + `conversationId`;与 `/api/bm/messages` 同一条消息长得一样。
+- **真实库的副本上实跑**(`sqlite3 .backup`;只打印计数,副本用完即删):
+  当时的库(1 条接待会话 / 2 条消息 / v42)→ 1 条 `open`,逐表相等;11-28 的旧备份(10 条会话 / 47 条消息 /
+  v38,形状更全)→ 7 `delivery` / 1 `project` / 2 `open`,每个项目恰一条项目对话;两份都是外键与完整性检查干净。
+  ⚠️ 那份额度跑光的库在这之后被清过,「17 条存量会话」不是常量 —— 判据永远是那几条 `SELECT COUNT(*)`。
+- **变异**:`.probe/mutation-conversations.py` **46 条全部符合预期**(迁移 14 / 仓储 11 / `sessions.ts` 6 /
+  视图 6 / HTTP 7 / `hub.ts` 2)。其中 **H6 是一条「必须不红」**:PATCH 的「对话不存在 ⇒ 404」有两道门
+  (入口的 `getSession` + 仓储返回 null),只拆第一道仍然全绿;H7 两道一起拆才红 —— 纵深防线要拆两刀才破,
+  这件事本身也得有判据。
+- **旧脚本这一批实跑了 4 份**(数字 = 实测变红的条数 / 总条数):
+  - **这一批改了它们钉的实现,锚点随迁后全红**:`mutation-bm-read-faces` 23/23(M2 / M15–M17 / M23 ——
+    预筛抽成 `clientSurfaceFilter`、参数解析抽成 `streamQueryOf` 之后原文挪了位置,变异的语义一字不变)·
+    `mutation-bm-stream` 28/28(S6 的 `kind` 字面量)。
+  - **不是这一批弄坏、是早就跑不起来的**:`mutation-agent-conversations` 10/10 里的 M6 / M10 ——
+    V2 批次 2(2026-11)把那一行写成四态链 `convState.kind` 之后锚点就失效了,脚本停在 10-26,没人回来跑
+    (这一批只碰了那个文件里的 `kind` 字面量;判据「读不到 ≠ 共 0 条」一个字没变)。
+  - **没改锚点、照旧全红**:`mutation-bm-page` 63/63。
+- **旧夹具随迁**:17 条红全是 `kind: "main" | "thread"` 字面量(`collab` 1 / `knowledge-tier` 7 /
+  `project-messages-window` 1 / web 8),逐个换成新闭集;`collab` 那条「接待会话全局只能有一条」改写成
+  「没挂项目的对话可以有很多条;项目对话每个项目恰一条」;四条测试标题按新词汇改名。
+- **基线**:**3415 passed / 4 failed / 189 test files**(批 2 提交前实测;4 条红一条没变)。
+
+### 批 2 还没做的(如实记)
+
+- **运行时没换键**(批 3):`ensureSession(db, projectId, …, "internal")` 仍按 `(project_id, channel)` 取最新那条 ——
+  项目里若有旧形态的内部线程(043 把它们归成 `kind='open'`、通道不变)且比项目对话新,它返回的仍是那条线程。
+  这不是 043 引入的(2026-10-07 那起事故就是它),但 043 之后有了精确的判据(`kind='project'`),批 3 换键时一并改。
+- `GET /api/conversations/:id/live`(计划里批 2 的一项)挪到批 3 与忙闩换键一起做 —— 它读的是运行态,
+  而运行态的键在批 3 才变成「对话挂的项目」。
+- **上线不可逆**:043 之后旧构建读不懂新类别 —— 重启活实例之前先备份库(`~/.sansheng/` 里已有
+  `sansheng.db.pre-*` 这个惯例);这件事要用户点头才做。
 
 ## 项目页降级为「仪表盘」(2026-10-26 · §3.4)
 
@@ -3007,6 +3115,11 @@ providers),全仓 grep `@earendil-works` 在 `src/` 里**只命中这个目录**
 工具面;25 个工具的入口门 `requireProject`;排空器 8 条业务经理规则从项目花名册找人。
 ⇒ **「业务经理不属于任何项目」要动 schema + 25 个工具签名 + 排空器 + WS 协议,本轮不做**;
 本轮做的是**产品面解耦**:一条跨项目的业务经理对话(读面合并,存储不动)+ 项目列表。
+
+> ⚠️ **2026-12-05 更正(领域模型重构批 2,migration 043)**:上面「本轮不做」的那件事**已经开工** ——
+> 存储层先改:对话挂的项目可空、`queued_client_messages.project_id` 可空(上面那张清单里它不再全是
+> NOT NULL);运行时 / 25 个工具 / WS 协议在批 3、批 5 换。这一节说的「一条跨项目的流」是**读面合并**的
+> 过渡形态,批 4 退役。见「领域模型重构批 2」一节。
 
 ### 批 1.0:判据收口(已完成)
 

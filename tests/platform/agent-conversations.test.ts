@@ -53,9 +53,9 @@ beforeEach(() => {
     id: P, name: "登录系统", client: "甲方", goal: "把登录做出来",
     status: "active", createdAt: clock,
   });
-  insertSession(db, { id: MAIN, projectId: P, createdAt: clock, kind: "main" });
+  insertSession(db, { id: MAIN, projectId: P, createdAt: clock, kind: "project" });
   insertSession(db, {
-    id: THREAD, projectId: P, createdAt: clock + 1, kind: "thread", title: "第二版方案",
+    id: THREAD, projectId: P, createdAt: clock + 1, kind: "open", title: "第二版方案",
   });
   for (const [id, role, name] of [
     ["bm", "business_manager", "业务经理"],
@@ -268,7 +268,7 @@ describe("成员页 · 他说了什么:全文读面", () => {
     });
     insertSession(db, {
       id: "s-交付", projectId: P, createdAt: clock + 2,
-      kind: "thread", channel: "client", deliverableArtifactId: "a-交付物",
+      kind: "delivery", channel: "client", deliverableArtifactId: "a-交付物",
     });
     msg(null, "user", "甲方在主对话里说的话", MAIN);
     msg("bm", "assistant", "业务经理的话", MAIN);

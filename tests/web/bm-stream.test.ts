@@ -23,7 +23,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
-  BmMessageView, BmMessagesResponse, MessageOrigin, ProjectLiveView,
+  BmMessageView, BmMessagesResponse, ConversationKind, MessageOrigin, ProjectLiveView,
   ServerEvent, TriggerTodoKind,
 } from "@shared/types/platform";
 import * as api from "@/lib/api";
@@ -57,7 +57,7 @@ type RowEnv = {
   kind?: BmMessageView["kind"];
   content?: string;
   origin?: MessageOrigin;
-  sessionKind?: "main" | "thread";
+  sessionKind?: ConversationKind;
   sessionLabel?: string;
   projectName?: string | null;
 };
@@ -83,7 +83,7 @@ function row(id: string, createdAt: number, env: RowEnv = {}): BmMessageView {
     origin,
     projectName: projectId === null ? null : (env.projectName ?? "甲项目"),
     sessionLabel: env.sessionLabel ?? "主对话",
-    sessionKind: env.sessionKind ?? "main",
+    sessionKind: env.sessionKind ?? "project",
   };
 }
 
@@ -310,9 +310,9 @@ describe("② turnMayReachClient 是 channelOf 的超集(全组合矩阵)", () =
 
 it("mainSessionIdOf:某个项目的主对话是哪一条;没取回过那个项目 / 只有别的线 ⇒ null", () => {
   const meta = {
-    s1: { projectId: "p1", kind: "main" as const, label: "主对话" },
-    s2: { projectId: "p1", kind: "thread" as const, label: "交付说明" },
-    s3: { projectId: "p2", kind: "main" as const, label: "主对话" },
+    s1: { projectId: "p1", kind: "project" as const, label: "主对话" },
+    s2: { projectId: "p1", kind: "delivery" as const, label: "交付说明" },
+    s3: { projectId: "p2", kind: "project" as const, label: "主对话" },
   };
   expect(mainSessionIdOf(meta, "p1")).toBe("s1");
   expect(mainSessionIdOf(meta, "p9")).toBeNull();
@@ -333,8 +333,8 @@ describe("③ 取回:第一页 / 增量 / 翻页", () => {
     const s = useChatStore.getState();
     expect(s.turns.map((t) => [t.id, t.projectId, t.sessionId])).toEqual([["m1", "p1", "s1"], ["m2", "p2", "s2"]]);
     expect(s.sessionMeta).toEqual({
-      s1: { projectId: "p1", kind: "main", label: "主对话" },
-      s2: { projectId: "p2", kind: "main", label: "主对话" },
+      s1: { projectId: "p1", kind: "project", label: "主对话" },
+      s2: { projectId: "p2", kind: "project", label: "主对话" },
     });
     expect(s.stream).toMatchObject({
       loaded: true, loading: false, error: null, more: true, filterProjectId: null,
@@ -600,8 +600,8 @@ describe("⑤ 回合收口:哪些轮落进流", () => {
     // 这几条线本页签都见过(标签取回过)⇒ 收口那一步不该为「补线名」去重取
     useChatStore.setState({
       sessionMeta: {
-        s1: { projectId: "p1", kind: "main", label: "主对话" },
-        s_p2: { projectId: "p2", kind: "main", label: "主对话" },
+        s1: { projectId: "p1", kind: "project", label: "主对话" },
+        s_p2: { projectId: "p2", kind: "project", label: "主对话" },
       },
     });
     apply(start("a1", {}));
@@ -643,13 +643,13 @@ describe("⑤ 回合收口:哪些轮落进流", () => {
     await load(null);
     mocked.mockClear();
     mocked.mockResolvedValue({
-      messages: [row("m1", T + 1), row("d1", T + 2, { sessionId: "s_deliver", sessionKind: "thread", sessionLabel: "《交付说明》" })],
+      messages: [row("m1", T + 1), row("d1", T + 2, { sessionId: "s_deliver", sessionKind: "delivery", sessionLabel: "《交付说明》" })],
       more: false,
     });
     apply(start("d0", { sessionId: "s_deliver", todoKind: "handover" }));
     await vi.waitFor(() => expect(useChatStore.getState().sessionMeta.s_deliver).toBeDefined());
     expect(useChatStore.getState().sessionMeta.s_deliver).toEqual({
-      projectId: "p1", kind: "thread", label: "《交付说明》",
+      projectId: "p1", kind: "delivery", label: "《交付说明》",
     });
 
     mocked.mockClear();

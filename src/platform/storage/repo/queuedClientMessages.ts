@@ -20,7 +20,11 @@ import type Database from "better-sqlite3";
 /** `queued_client_messages` 的一行(账,不含正文)。 */
 export interface QueuedClientMessageRow {
   id: string;
-  projectId: string;
+  /**
+   * 这条账挂在哪个项目;`null` = 那句话说在一条**没挂项目的对话**里(migration 043)。
+   * 待办判据按 `session_id` 分组,项目只是它的归属 —— 不再是「这条账存在的前提」。
+   */
+  projectId: string | null;
   /** 排队的那句话落在哪条线上(回合将跑在这条线)。 */
   sessionId: string;
   /** 那条 user 消息(`session_messages.id`);正文在那里。 */
@@ -32,7 +36,7 @@ export interface QueuedClientMessageRow {
 
 interface RawQueued {
   id: string;
-  project_id: string;
+  project_id: string | null;
   session_id: string;
   message_id: string;
   created_at: number;

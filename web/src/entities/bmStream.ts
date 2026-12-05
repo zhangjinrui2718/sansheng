@@ -15,7 +15,7 @@
  *   4. **这句话发给谁**(`chatTargetOf`):地址点名了一个项目(`#/chat?project=X`)
  *      时,说话对象**必须**是它 —— 看着 A 的对话、把话发给 B 是最坏的一种错位。
  */
-import type { BmProjectActions } from "@shared/types/platform";
+import type { BmProjectActions, ConversationKind } from "@shared/types/platform";
 import {
   actionItemKey,
   actionItemsOf,
@@ -170,7 +170,7 @@ export function factsInWindow(
  */
 export function streamGroupLabel(input: {
   readonly projectId: string | null;
-  readonly meta: { readonly kind: "main" | "thread"; readonly label: string } | undefined;
+  readonly meta: { readonly kind: ConversationKind; readonly label: string } | undefined;
   readonly projectNameOf: (projectId: string) => string | null;
   readonly filter: string | null;
 }): string | null {
@@ -178,7 +178,7 @@ export function streamGroupLabel(input: {
   const scoped = input.filter !== null;
   const name = input.projectNameOf(input.projectId);
   const meta = input.meta;
-  if (meta === undefined || meta.kind === "main") {
+  if (meta === undefined || meta.kind === "project") {
     return scoped ? null : name ?? "项目";
   }
   return scoped ? meta.label : `${name ?? "项目"} · ${meta.label}`;

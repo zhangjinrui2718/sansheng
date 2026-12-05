@@ -177,7 +177,8 @@ describe("bug① · 对话页数据源的窗口:取的是最新 N 条,不是最�
 
   it("多会话:limit 是**每会话**的 —— 内部会话刷屏不许把甲方那场对话挤掉", () => {
     // 甲方那场交付对话**更早**(3 条),内部会话 250 条把它整段淹没
-    insertSession(db, { id: S_CLIENT, projectId: P, createdAt: BASE, channel: "client" });
+    // 043:挂了项目的会话缺省是「项目对话」(每项目只许一条);这条是交付对话,要写明
+    insertSession(db, { id: S_CLIENT, projectId: P, createdAt: BASE, channel: "client", kind: "delivery" });
     seed(S_CLIENT, 3, "c", BASE);
     insertSession(db, { id: S_INTERNAL, projectId: P, createdAt: BASE + 10 });
     seed(S_INTERNAL, 250, "m", BASE + 10);

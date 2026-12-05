@@ -79,7 +79,9 @@ function addArtifact(id: string, kind: ArtifactKind, body: string): void {
 
 function addMessage(id: string, content: string, kind: "user" | "assistant"): void {
   const sessionId = `s_${id}`;
-  insertSession(db, { id: sessionId, projectId: "p1", createdAt: clock });
+  // 043:挂了项目的会话缺省是「项目对话」(每项目只许一条);这份夹具一条消息一条会话,
+  // 按「甲方另开的线」建 —— 语料索引只看消息挂在哪个项目(`reindex.ts`),与会话类别无关
+  insertSession(db, { id: sessionId, projectId: "p1", createdAt: clock, kind: "open" });
   appendSessionMessage(db, {
     id, sessionId, agentId: kind === "user" ? null : "rw", kind, content,
     createdAt: clock, originSource: null, triggerKind: null,

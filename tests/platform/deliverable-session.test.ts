@@ -169,7 +169,7 @@ describe("C4 · `ensureSession` 按 `(project_id, channel)` 取,不再挑「最�
     expect(mainSessionId()).toBe(mainSessionId());
   });
 
-  it("接待会话不受通道实参影响(`project_id IS NULL` 那条全局唯一的会话)", () => {
+  it("没挂项目的对话不受通道实参影响(`project_id IS NULL` 的那条;043 起这类对话可以有多条)", () => {
     const a = ensureSession(db, null, T0, newId, "client");
     const b = ensureSession(db, null, T0 + 1, newId, "internal");
     expect(b).toBe(a);
@@ -209,7 +209,9 @@ describe("C4 · `openDeliverableSession`(平台在 `handover` 回合成功后开
       //
       // ⚠️ 为什么不是 `main`:真机实测一个跑完的项目底下有 **8 条**会话
       // (7 场交付 + 1 条内部),全叫 `main` 且没名字 ⇒ 页签上 8 个一样的「主对话」。
-      kind: "thread", title: "交付物 d1",
+      kind: "delivery", title: "交付物 d1",
+      // 043:两列新加的,建出来时都是空(没看过 / 没归档)
+      lastReadAt: null, archivedAt: null,
     });
     // 它是**没有消息**的一条空对话:正文由业务经理随后的回合说,平台不替它叙事
     expect(listSessionMessages(db, r.sessionId)).toEqual([]);

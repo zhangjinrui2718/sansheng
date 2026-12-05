@@ -72,7 +72,7 @@ MUTATIONS = [
      [T_ORDER],
      "两层按时间混排(浏览器时钟慢的那句被排进历史中间)⇒ 「本地轮排在已落库那些之后」那条红"),
     ("S6", STORE,
-     '    if (m.projectId === projectId && m.kind === "main") return sessionId;\n',
+     '    if (m.projectId === projectId && m.kind === "project") return sessionId;\n',
      "    if (m.projectId === projectId) return sessionId;\n",
      [T_MAIN],
      "不认线种类(把交付线当成主对话)⇒ mainSessionIdOf 那条红"),

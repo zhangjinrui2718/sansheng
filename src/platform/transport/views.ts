@@ -32,8 +32,8 @@ import {
   listAnsweredClientQuestions, listUnconsumedClientAnswers,
 } from "../storage/repo/clientQuestions.js";
 import {
-  listSessions, listAllSessions, listSessionMessages, normalizeMessageLimit, isSessionMessageKind,
-  listProviderNotices,
+  getSession, listSessions, listAllSessions, listSessionMessages, normalizeMessageLimit,
+  isSessionMessageKind, listProviderNotices,
   type SessionMessageRow, type SessionRow,
 } from "../storage/repo/sessions.js";
 import { getAgent } from "../storage/repo/agents.js";
@@ -76,6 +76,7 @@ import type {
   SessionMessageView, TurnTrigger, TurnUsageView,
   UsageByAgentView, UsageByAgentModelView, WorkView,
   BmMessageView, BmMessagesResponse, BmProjectActions, WorkConfirmedFact,
+  ConversationMessagesResponse, ConversationSummaryView,
   ProviderFailoverEntryView, ProviderFailoverKind,
   DutyRunView, DutySummary, DutyView,
   DeliverableDocView, DeliverableRowView, FeishuHealthView, ProjectDeliverablesView,
@@ -84,7 +85,10 @@ import {
   getProjectDocFolder, needsFeishuDoc, okDocsOfArtifact, publicationsByArtifact,
   type DeliverablePublicationRow,
 } from "../storage/repo/deliverablePublications.js";
-import { listBmStreamRows } from "../storage/repo/sessions.js";
+import { listBmStreamRows, type BmStreamRow } from "../storage/repo/sessions.js";
+import {
+  listConversations, projectConversationOf, type ConversationCard,
+} from "../storage/repo/conversations.js";
 // ⚠️ **值**导入 ⇒ 走相对路径,不走 `@shared/*` 别名(那条别名只在编译期解析得开,
 // 发到 dist 的 JS 里是裸包名,真机启动直接 `ERR_MODULE_NOT_FOUND`;先例与理由见
 // `host/serve.ts` 同一处 import 上的说明)。
@@ -686,12 +690,32 @@ export interface BmMessagesQuery {
  */
 function bmSessionLabel(
   db: Database.Database,
-  s: { deliverableArtifactId: string | null; sessionKind: "main" | "thread"; sessionTitle: string | null },
+  s: { deliverableArtifactId: string | null; sessionKind: "open" | "project" | "delivery"; sessionTitle: string | null },
 ): string {
   if (s.deliverableArtifactId !== null) {
     return getArtifact(db, s.deliverableArtifactId)?.title ?? "交付说明";
   }
-  return s.sessionTitle ?? (s.sessionKind === "main" ? "主对话" : "对话");
+  // 「主对话」是成员页 / 旧对话页一直在用的词,屏幕上没换;`project` 就是它的 kind(043)。
+  return s.sessionTitle ?? (s.sessionKind === "project" ? "主对话" : "对话");
+}
+
+/**
+ * 一条流里的行 → 读面(与 `sessionLabel` 那条兜底共用一处)。
+ * `listClientFacingMessages` 与 `conversationMessagesOf` 两个读面都走它 ——
+ * 同一条消息在两条读面上必须长一样。
+ */
+function toBmMessageView(
+  db: Database.Database,
+  name: (id: string) => string,
+  projectNames: ReadonlyMap<string, string>,
+  r: BmStreamRow,
+): BmMessageView {
+  return {
+    ...toMessageView(r.message, name, r.projectId),
+    projectName: r.projectId === null ? null : (projectNames.get(r.projectId) ?? null),
+    sessionLabel: bmSessionLabel(db, r),
+    sessionKind: r.sessionKind,
+  };
 }
 
 /**
@@ -735,13 +759,106 @@ export function listClientFacingMessages(db: Database.Database, q: BmMessagesQue
   });
   const name = agentNameCache(db);
   const projectNames = new Map(listProjects(db).map((p) => [p.id, p.name]));
-  const messages: BmMessageView[] = rows.map((r) => ({
-    ...toMessageView(r.message, name, r.projectId),
-    projectName: r.projectId === null ? null : (projectNames.get(r.projectId) ?? null),
-    sessionLabel: bmSessionLabel(db, r),
-    sessionKind: r.sessionKind,
-  }));
+  const messages: BmMessageView[] = rows.map((r) => toBmMessageView(db, name, projectNames, r));
   return { messages, more };
+}
+
+/** 对话列表里预览截到多长(按字符数;超出加省略号)。 */
+export const CONVERSATION_PREVIEW_CHARS = 80;
+
+/**
+ * 预览:空白折叠、截到 {@link CONVERSATION_PREVIEW_CHARS} 个字符。
+ * 只做排版上的整理 —— 不改写、不摘要(摘要等于平台替模型说话)。
+ */
+export function conversationPreviewOf(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > CONVERSATION_PREVIEW_CHARS
+    ? `${flat.slice(0, CONVERSATION_PREVIEW_CHARS)}…`
+    : flat;
+}
+
+/**
+ * 对话列表(`GET /api/conversations`,migration 043)。标题的兜底**只在这里拼一次**:
+ *   · 交付对话 = 它交付的那份工件的标题(真数据;工件读不到才退回自己的 title);
+ *   · 项目对话 = 项目名(那条对话就是「这个项目的对话」);
+ *   · 没挂项目的对话 = 自己的 title,没有就是 `null`(读那一页时前端取第一句话)。
+ * ⚠️ 与 `listClientFacingMessages` 同一个项目名表、同一个角色名缓存的做法 —— 不另查一套。
+ */
+export function listConversationSummaries(
+  db: Database.Database,
+  opts: { readonly includeArchived: boolean },
+): ConversationSummaryView[] {
+  const projectNames = new Map(listProjects(db).map((p) => [p.id, p.name]));
+  return listConversations(db, {
+    includeArchived: opts.includeArchived,
+    clientFacingTodoKinds: [...CLIENT_FACING_TODO_KINDS],
+  }).map((c) => toConversationSummaryView(db, c, projectNames));
+}
+
+export function toConversationSummaryView(
+  db: Database.Database,
+  c: ConversationCard,
+  projectNames: ReadonlyMap<string, string>,
+): ConversationSummaryView {
+  const projectName = c.projectId === null ? null : (projectNames.get(c.projectId) ?? null);
+  const title =
+    c.kind === "delivery"
+      ? (c.deliverableArtifactId !== null ? (getArtifact(db, c.deliverableArtifactId)?.title ?? c.title) : c.title)
+      : c.kind === "project"
+        ? (projectName ?? c.title)
+        : c.title;
+  return {
+    id: c.id,
+    kind: c.kind,
+    projectId: c.projectId,
+    projectName,
+    title,
+    deliverableArtifactId: c.deliverableArtifactId,
+    createdAt: c.createdAt,
+    archivedAt: c.archivedAt,
+    lastMessageAt: c.lastMessageAt ?? c.createdAt,
+    preview: c.preview === null ? null : conversationPreviewOf(c.preview),
+    unread: c.unread,
+  };
+}
+
+/**
+ * 一条对话的消息的一页(`GET /api/conversations/:id/messages`)。
+ * 对话不存在 ⇒ `null`(端点回 404 —— **不**回空列表:空列表在界面上与「这条对话
+ * 还没有消息」长得一样)。切页与预筛都是 `listBmStreamRows` 那一套,不另写一份。
+ */
+export function conversationMessagesOf(
+  db: Database.Database,
+  conversationId: string,
+  q: BmMessagesQuery = {},
+): ConversationMessagesResponse | null {
+  const conv = getSession(db, conversationId);
+  if (conv === null) return null;
+  const limit = normalizeMessageLimit(q.limit ?? BM_STREAM_PAGE);
+  if (limit === 0) {
+    return {
+      conversation: { id: conv.id, kind: conv.kind, projectId: conv.projectId, archivedAt: conv.archivedAt },
+      messages: [],
+      more: false,
+    };
+  }
+  const { rows, more } = listBmStreamRows(db, {
+    projectId: q.projectId ?? null,
+    sessionId: conversationId,
+    limit,
+    beforeAt: q.beforeAt ?? null,
+    beforeId: q.beforeId ?? null,
+    afterAt: q.afterAt ?? null,
+    afterId: q.afterId ?? null,
+    clientFacingTodoKinds: [...CLIENT_FACING_TODO_KINDS],
+  });
+  const name = agentNameCache(db);
+  const projectNames = new Map(listProjects(db).map((p) => [p.id, p.name]));
+  return {
+    conversation: { id: conv.id, kind: conv.kind, projectId: conv.projectId, archivedAt: conv.archivedAt },
+    messages: rows.map((r) => toBmMessageView(db, name, projectNames, r)),
+    more,
+  };
 }
 
 /**
@@ -992,8 +1109,11 @@ export function toProjectSummary(
   const acceptance = deliveryAcceptance(db, row.id);
   // 这个项目是不是某条职责的工作间(039):普通项目**不带**这个字段。
   const duty = dutyOfProject(db, row.id);
+  // 这个项目的项目对话(043):还没有那条对话时**不带**这个字段(不是写成 null)。
+  const conversation = projectConversationOf(db, row.id);
   return {
     id: row.id,
+    ...(conversation !== null ? { conversationId: conversation.id } : {}),
     name: row.name,
     client: row.client,
     goal: row.goal,

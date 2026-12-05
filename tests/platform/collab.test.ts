@@ -700,13 +700,13 @@ describe("端到端 · 7-L 场景:研究工卡住 → 沟通员判断 → 能自
   });
 });
 
-// ── 接待会话(project_id NULL)────────────────────────────────────
+// ── 没挂项目的对话(project_id NULL)──────────────────────────────
 //
-// 第一个项目之前的那条会话。它的身份就是 `project_id IS NULL`,而且**全局唯一**
-// (由迁移 012 的部分唯一索引保证)。这里守两件事:仓储读得出来(不能写成
-// `project_id = NULL`,那恒为 unknown),以及唯一性是 schema 兜的而不是靠自觉。
+// 第一个项目之前的那段对话。它的身份就是 `project_id IS NULL`。这里守两件事:
+// 仓储读得出来(不能写成 `project_id = NULL`,那恒为 unknown),以及条数的不变量
+// (043:没挂项目的对话**可以有很多条**;「项目对话每项目恰一条」)是 schema 兜的而不是靠自觉。
 
-describe("BC2 接待会话(project_id NULL)", () => {
+describe("BC2 没挂项目的对话(project_id NULL)", () => {
   it("insertSession 接受 null;listSessions(null) 用 IS NULL 查得出来", () => {
     insertSession(db, { id: "s_intake", projectId: null, createdAt: clock });
     insertSession(db, { id: "s_proj", projectId: "pj_1", createdAt: clock });
@@ -725,15 +725,23 @@ describe("BC2 接待会话(project_id NULL)", () => {
     expect(listSessionMessages(db, "s_intake")).toHaveLength(1);
   });
 
-  it("**接待会话全局只能有一条** —— 不变量在 schema 层,不靠应用层自觉", () => {
-    insertSession(db, { id: "s_intake", projectId: null, createdAt: clock });
-    expect(() => insertSession(db, { id: "s_intake2", projectId: null, createdAt: clock + 1 })).toThrow(
+  it("**没挂项目的对话可以有很多条;项目对话每个项目恰一条** —— 不变量在 schema 层,不靠应用层自觉", () => {
+    // 012 的「接待会话全局只能有一条」随 043 作废:业务经理要有对话历史,就得开得出第二条
+    insertSession(db, { id: "s_open", projectId: null, createdAt: clock });
+    insertSession(db, { id: "s_open2", projectId: null, createdAt: clock + 1 });
+    expect(listSessions(db, null).map((s) => [s.id, s.kind])).toEqual([
+      ["s_open2", "open"], ["s_open", "open"],
+    ]);
+    // 挂了项目、没写 kind ⇒ 缺省是项目对话 ⇒ 第二条撞部分唯一索引
+    insertSession(db, { id: "s_proj", projectId: "pj_1", createdAt: clock });
+    expect(() => insertSession(db, { id: "s_proj2", projectId: "pj_1", createdAt: clock + 1 })).toThrow(
       /UNIQUE/i,
     );
-    // 但同一个项目的多条会话必须照样允许(部分索引不该误伤非空行)
-    insertSession(db, { id: "s_a", projectId: "pj_1", createdAt: clock });
-    insertSession(db, { id: "s_b", projectId: "pj_1", createdAt: clock + 1 });
-    expect(listSessions(db, "pj_1")).toHaveLength(2);
+    // 但同一个项目下别的类别的对话必须照样允许(部分索引只收 kind='project' 的行)
+    insertSession(db, { id: "s_line", projectId: "pj_1", createdAt: clock + 2, kind: "open" });
+    insertSession(db, { id: "s_d1", projectId: "pj_1", createdAt: clock + 3, kind: "delivery", channel: "client" });
+    insertSession(db, { id: "s_d2", projectId: "pj_1", createdAt: clock + 4, kind: "delivery", channel: "client" });
+    expect(listSessions(db, "pj_1").map((s) => s.id)).toEqual(["s_d2", "s_d1", "s_line", "s_proj"]);
   });
 
   it("删除项目仍会级联删掉该项目的会话与消息(重建表没把外键弄丢)", () => {

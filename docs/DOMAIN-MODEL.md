@@ -7,6 +7,12 @@
 > **方法**:逐文件核对 —— `shared/types/platform.ts`(读模型)、`migrations/001–034`
 > (存储)、`src/platform/transport/http.ts`(端点)、`web/src/lib/api.ts` + `lib/ws.ts`
 > + `stores/chat.ts`(前端消费)、各路由文件(页面区块)。
+>
+> ⚠️ **2026-12-05(领域模型重构,进行中)**:会话那一段的**存储事实**已按 migration 043 更新
+> (§1 的 `project_sessions` 与 §2 第 1 条);新读面 `GET /api/conversations`、
+> `GET /api/conversations/:id/messages`、`PATCH /api/conversations/:id`、
+> `POST /api/conversations/:id/read` 已在 `http.ts`(还没有前端读者)。**页面契约那几节还停在
+> 重构之前的形态**,整体重写排在批 6;判据与批次台账在 `AGENTS.md`「项目 = 列表 + 详情」一节。
 
 ---
 
@@ -37,10 +43,12 @@ erDiagram
     }
     project_sessions {
         string id PK
-        string project_id FK "可空=接待会话(全局唯一)"
-        string kind "main|thread"
+        string project_id FK "可空=没挂项目的对话(043 起可有多条)"
+        string kind "open|project|delivery"
         string channel "internal|client"
-        string deliverable_artifact_id FK "非空=交付线"
+        string deliverable_artifact_id FK "非空=交付对话"
+        datetime last_read_at "已读到哪(043,可空)"
+        datetime archived_at "已归档(043,可空;只归档不删除)"
     }
     session_messages {
         string id PK
@@ -176,7 +184,7 @@ erDiagram
     works ||--o{ review_verdicts : "被质检(021)"
     artifacts ||--o{ delivery_verdicts : "被验收(029)"
     projects ||--o{ delivery_verdicts : "归属"
-    artifacts ||--o{ project_sessions : "交付线容器(017)"
+    artifacts ||--o{ project_sessions : "交付对话容器(017/043)"
     projects ||--o{ dispatch_events : "排空outbox(013)"
     projects ||--o{ dispatch_attempts : "尝试预算(013)"
     projects ||--o{ turn_usage : "用量(018)"
@@ -195,8 +203,10 @@ erDiagram
 
 ## 2. 读图四把钥匙
 
-1. `project_sessions.project_id` **可空 = 接待会话**(全局唯一,部分唯一索引保证);
-   接待不是项目,没有 works/artifacts。
+1. `project_sessions.project_id` **可空 = 没挂项目的对话**(043 之前叫「接待会话」、全局只许一条;
+   043 起可以有很多条)。数量上唯一的是**项目对话**(`kind='project'`,每个项目恰一条 ——
+   部分唯一索引 `idx_session_project_conversation`);`kind='delivery'` 是交付对话(以前叫「交付线」)。
+   没挂项目的对话不是项目,没有 works/artifacts。
 2. `client_questions` 的**主键就是工件 id** ——「问题即工件」;回答也落 decision 工件;
    `answered_at`(甲方已答)与 `consumed_at`(业务经理已处置)是两个严格分开的时刻。
 3. 工件正文**不进库**:`body_path` 指向项目仓;`GET /api/artifacts/:id/content` 现读,

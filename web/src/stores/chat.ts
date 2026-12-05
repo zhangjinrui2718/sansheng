@@ -41,6 +41,7 @@ import {
   todoKindReachesClient,
   type ArtifactAcceptanceView,
   type BmMessageView,
+  type ConversationKind,
   type DeliveryVerdict,
   type MessageOrigin,
   type ProjectSummary,
@@ -590,10 +591,10 @@ export interface ChatState {
 
 /** 一条会话在业务经理那条流里的坐标与标签(键 = sessionId,见 `ChatState.sessionMeta`)。 */
 export interface BmSessionMeta {
-  /** `null` = 接待会话 */
+  /** `null` = 没挂项目的对话 */
   readonly projectId: string | null;
-  readonly kind: "main" | "thread";
-  /** 服务端给的标签:另开的线用甲方起的名、交付线用交付物标题、主对话是「主对话」 */
+  readonly kind: ConversationKind;
+  /** 服务端给的标签:另开的线用甲方起的名、交付线用交付物标题、项目对话是「主对话」 */
   readonly label: string;
 }
 
@@ -732,7 +733,7 @@ export function mainSessionIdOf(
   projectId: string,
 ): string | null {
   for (const [sessionId, m] of Object.entries(meta)) {
-    if (m.projectId === projectId && m.kind === "main") return sessionId;
+    if (m.projectId === projectId && m.kind === "project") return sessionId;
   }
   return null;
 }

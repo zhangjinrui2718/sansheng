@@ -54,12 +54,12 @@ import { MESSAGE_KIND_LABEL, fmtTime } from "@/lib/vocab";
 /** 一条对话线的读法:**它叫什么**。`null` = 甲方没起名 ⇒ 显示「对话」,不编一个。 */
 function lineLabel(line: AgentConversationLineView): string {
   if (line.title !== null && line.title !== "") return line.title;
-  return line.kind === "main" ? "主对话" : "对话";
+  return line.kind === "project" ? "主对话" : "对话";
 }
 
 /** 一条对话线的副标:它是哪条线 + 多少条。 */
 function lineSubtitle(line: AgentConversationLineView): string {
-  const kind = line.kind === "main" ? "主对话" : "另开的线";
+  const kind = line.kind === "project" ? "主对话" : "另开的线";
   const channel = line.channel === "client" ? "交付对话" : "内部会话";
   return `${kind} · ${channel} · ${line.messageCount} 条`;
 }

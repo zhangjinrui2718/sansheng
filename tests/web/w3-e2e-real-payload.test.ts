@@ -97,7 +97,7 @@ describe.skipIf(!present)("W3-③ 实机载荷回放:真回合 → 真判据", (
       const payload = path === "/bm/messages"
         ? {
             messages: body.messages.map((m) => ({
-              sessionId: "s_e2e", projectName: "实机项目", sessionLabel: "主对话", sessionKind: "main", ...m,
+              sessionId: "s_e2e", projectName: "实机项目", sessionLabel: "主对话", sessionKind: "project", ...m,
             })),
             more: false,
           }
@@ -119,7 +119,7 @@ describe.skipIf(!present)("W3-③ 实机载荷回放:真回合 → 真判据", (
       insertAgent(db, { id: "bm", role: "business_manager", specialization: null, displayName: "业务经理", createdAt: 1 });
       insertProject(db, { id: PROJECT, name: "实机项目", client: "甲方", goal: "g", status: "active", createdAt: 1 });
       addMember(db, PROJECT, "bm", 1);
-      insertSession(db, { id: "s_e2e", projectId: PROJECT, createdAt: 1, kind: "main" });
+      insertSession(db, { id: "s_e2e", projectId: PROJECT, createdAt: 1, kind: "project" });
       // 把抓下来的视图行原样写回库(`origin` → 封套三列)
       for (const m of messages) {
         appendSessionMessage(db, {

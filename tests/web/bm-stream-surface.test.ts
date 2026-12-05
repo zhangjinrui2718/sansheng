@@ -51,8 +51,8 @@ beforeEach(() => {
   insertProject(db, { id: "p1", name: "甲项目", client: "甲方", goal: "g", status: "active", createdAt: 1 });
   addMember(db, "p1", "bm", 1);
   addMember(db, "p1", "cw", 1);
-  insertSession(db, { id: S_PROJECT, projectId: "p1", createdAt: T, kind: "main" });
-  insertSession(db, { id: S_INTAKE, projectId: null, createdAt: T, kind: "main" });
+  insertSession(db, { id: S_PROJECT, projectId: "p1", createdAt: T, kind: "project" });
+  insertSession(db, { id: S_INTAKE, projectId: null, createdAt: T, kind: "open" });
 });
 afterEach(() => db.close());
 

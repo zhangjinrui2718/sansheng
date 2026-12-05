@@ -46,13 +46,21 @@ export function isSessionChannel(v: unknown): v is SessionChannel {
 }
 
 /**
- * 会话**是哪条线**(migration 024)。与上面的 `SessionChannel` **正交**:
- * `channel` 说的是「谁看得见」(渲染归属),`kind` 说的是「它是哪条对话」
- * (会话身份)。接待会话的 `kind` 恒为 `main` —— 它是全局唯一一条,不是「某条线」。
+ * 会话**是哪条对话**(migration 043,2026-12-05 领域模型重构批 2;此前是 024 的
+ * `main | thread`)。与上面的 `SessionChannel` **正交**:`channel` 说的是「这条线是谁的」
+ * (交付对话才是 `client`),`kind` 说的是「它是哪一种对话」(会话身份)。
+ *
+ * 对话归**甲方与业务经理**,挂在哪个项目**可空**:
+ *
+ *   - `open`      没挂项目的对话(谈新项目、随口聊)。存量里甲方另开的线也归这一类,
+ *                 它原来挂的项目**保留**(历史不改写)。
+ *   - `project`   **项目对话**:每个项目恰一条(`idx_session_project_conversation`)。
+ *                 组织主动向甲方交代的话、排空器触发的回合都落这里 —— 以前叫「主对话」。
+ *   - `delivery`  **交付对话**:每份交付物一条,同时是「已交付」的凭据(以前叫「交付线」)。
  */
-export type SessionKind = "main" | "thread";
+export type SessionKind = "open" | "project" | "delivery";
 
-export const SESSION_KINDS: readonly SessionKind[] = ["main", "thread"];
+export const SESSION_KINDS: readonly SessionKind[] = ["open", "project", "delivery"];
 
 export function isSessionKind(v: unknown): v is SessionKind {
   return typeof v === "string" && (SESSION_KINDS as readonly string[]).includes(v);
@@ -145,12 +153,12 @@ type _TriggerKindsInSync = _AssertTrue<
 export interface SessionRow {
   id: string;
   /**
-   * `null` = **接待会话**(第一个项目之前,见 `migrations/012_intake_session.sql`)。
-   * 全局只有一条 —— 由迁移里的部分唯一索引机械保证。
+   * `null` = **没挂项目的对话**(第一个项目之前的那一段;12 建的那条「接待会话」是它的前身)。
+   * ⚠️ 043 起**可以有很多条**(「全局只有一条」的唯一索引已删);数量上唯一的是项目对话。
    */
   projectId: string | null;
   createdAt: number;
-  /** 见 {@link SessionChannel}。接待会话是 `internal`(它不是交付开出来的)。 */
+  /** 见 {@link SessionChannel}。没挂项目的对话与项目对话是 `internal`(它们不是交付开出来的)。 */
   channel: SessionChannel;
   /**
    * 这条对话是**哪条交付物**开出来的(`null` = 不是交付开出来的)。
@@ -159,18 +167,17 @@ export interface SessionRow {
    * `runtime/dispatcher.ts` 的 `deliveredArtifactIds`。
    */
   deliverableArtifactId: string | null;
-  /**
-   * 这条会话是哪条线(migration 024)。
-   *
-   * · `main`   —— 项目的**主对话**,`ensureSession` 按 channel 复用的那一条,
-   *               也是**排空器触发的回合**落的地方(待办是项目级的,不属于某条线)。
-   * · `thread` —— 甲方**主动另开**的一条对话线。
-   *
-   * 存量行一律 `main` —— 那是事实,不是猜的(见该迁移文件头)。
-   */
+  /** 这条会话是哪一种对话(见 {@link SessionKind};migration 043)。 */
   kind: SessionKind;
-  /** 这条线叫什么。**`null` = 甲方没起名** —— 不编一个出来(理由同上) */
+  /** 这条对话叫什么。**`null` = 没起名** —— 不编一个出来(理由同上) */
   title: string | null;
+  /**
+   * 对话列表上的「已读到哪」(migration 043):比它新的、业务经理说的话算未读。
+   * `null` = 一条都没看过。存量行由迁移回填成各自最新一条消息的时刻(见该迁移文件头)。
+   */
+  lastReadAt: number | null;
+  /** 非空 = 已归档(migration 043)。**对话只归档不删除** —— 记录一条不丢。 */
+  archivedAt: number | null;
 }
 
 export interface SessionMessageRow {
@@ -210,6 +217,8 @@ interface RawConversation {
   deliverable_artifact_id: string | null;
   kind: string;
   title: string | null;
+  last_read_at: number | null;
+  archived_at: number | null;
 }
 
 interface RawMessage {
@@ -228,8 +237,13 @@ interface RawMessage {
  * 往 `project_sessions` 插一行。
  *
  * `channel` 缺省 `internal`(与 schema 的 `DEFAULT` 一致):**存量调用方**
- * (测试、接待会话、以及项目主会话)写的就是内部会话。交付会话**不**走缺省 ——
+ * (测试、没挂项目的对话、以及项目对话)写的就是内部会话。交付对话**不**走缺省 ——
  * 它由 {@link openDeliverableSession} 显式带 `channel: "client"` 写。
+ *
+ * ⚠️ **`kind` 的缺省按「挂在哪」推**(migration 043):没挂项目 ⇒ `open`,挂了 ⇒ `project`。
+ * 这与 043 给存量行做的是同一条判据(024 之前每一行要么是接待会话、要么是项目的主对话),
+ * 所以老调用方一个都不用改;要建交付对话必须**显式**说 —— 它同时要带交付物 id,
+ * 缺省推不出来。
  */
 export function insertSession(
   db: Database.Database,
@@ -239,37 +253,44 @@ export function insertSession(
     createdAt: number;
     channel?: SessionChannel;
     deliverableArtifactId?: string | null;
-    /** 缺省 `main`。`thread` 只由甲方**显式开线**时用 */
+    /** 缺省:没挂项目 ⇒ `open`,挂了 ⇒ `project`(见上)。 */
     kind?: SessionKind;
     title?: string | null;
+    /** 缺省 `null`(一条都没看过)。 */
+    lastReadAt?: number | null;
+    /** 缺省 `null`(没归档)。 */
+    archivedAt?: number | null;
   },
 ): void {
   db.prepare(
     `INSERT INTO project_sessions
-       (id, project_id, created_at, channel, deliverable_artifact_id, kind, title)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       (id, project_id, created_at, channel, deliverable_artifact_id, kind, title, last_read_at, archived_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     row.id,
     row.projectId,
     row.createdAt,
     row.channel ?? "internal",
     row.deliverableArtifactId ?? null,
-    row.kind ?? "main",
+    row.kind ?? (row.projectId === null ? "open" : "project"),
     row.title ?? null,
+    row.lastReadAt ?? null,
+    row.archivedAt ?? null,
   );
 }
 
-function toSessionRow(raw: RawConversation): SessionRow {
+/** 一行原始会话 → {@link SessionRow}(**闭集校验只写一处**;`repo/conversations.ts` 也走它)。 */
+export function toSessionRow(raw: RawConversation): SessionRow {
   if (!isSessionChannel(raw.channel)) {
     throw new Error(
       `project_sessions 表里出现未定义 channel「${raw.channel}」(id=${raw.id})—— ` +
         `闭集是 ${SESSION_CHANNELS.join(" | ")},schema 的 CHECK 本该拦住它`,
     );
   }
-  // ⚠️ 迁移之前的历史现场(`.probe/` 的库副本)没有这两列 ⇒ 兜底成 `main`/`NULL`,
-  // 与 024 之后写进去的值**完全一致**(存量行确实都是主对话)。抛错的那条纪律
+  // ⚠️ 迁移之前的历史现场(`.probe/` 的库副本)没有这几列 ⇒ 兜底,与迁移给存量行做的
+  // 是同一条判据(024 之前:没挂项目 = 接待会话,挂了 = 项目的主对话)。抛错的那条纪律
   // 在这里**故意不适用** —— 那不是「数据错了」,是「这张表更宽了」。
-  const kind = raw.kind === undefined ? "main" : raw.kind;
+  const kind = raw.kind === undefined ? (raw.project_id === null ? "open" : "project") : raw.kind;
   if (!isSessionKind(kind)) {
     throw new Error(
       `project_sessions 表里出现未定义 kind「${kind}」(id=${raw.id})—— ` +
@@ -284,6 +305,8 @@ function toSessionRow(raw: RawConversation): SessionRow {
     deliverableArtifactId: raw.deliverable_artifact_id,
     kind,
     title: raw.title ?? null,
+    lastReadAt: raw.last_read_at ?? null,
+    archivedAt: raw.archived_at ?? null,
   };
 }
 
@@ -335,8 +358,13 @@ export function listAllSessions(db: Database.Database): SessionRow[] {
 
 /** `listBmStreamRows` 的查询参数(见那个函数的说明)。 */
 export interface BmStreamQuery {
-  /** 只看这个项目的会话;`null` = 全部(含接待会话) */
+  /** 只看这个项目的会话;`null` = 全部(含没挂项目的对话) */
   readonly projectId: string | null;
+  /**
+   * 只看**这一条对话**(migration 043;`GET /api/conversations/:id/messages` 用它)。
+   * 省略 = 不按对话筛。给了就以它为准(与 `projectId` 同时给时两者都要满足)。
+   */
+  readonly sessionId?: string;
   /** 窗口大小(全局,不是每会话);已经规范化成非负整数 */
   readonly limit: number;
   /** 游标:只取严格早于 `(beforeAt, beforeId)` 的行;`beforeAt === null` = 第一页 */
@@ -359,11 +387,42 @@ export interface BmStreamQuery {
 /** 一行候选:消息本身 + 它那条会话的坐标(标签由视图层给)。 */
 export interface BmStreamRow {
   readonly message: SessionMessageRow;
-  /** `null` = 接待会话 */
+  /** `null` = 没挂项目 */
   readonly projectId: string | null;
-  readonly sessionKind: "main" | "thread";
+  readonly sessionKind: SessionKind;
   readonly sessionTitle: string | null;
   readonly deliverableArtifactId: string | null;
+}
+
+/**
+ * 「这条消息**可能**上甲方屏」的 SQL 预筛 —— `listBmStreamRows` 与
+ * `repo/conversations.ts`(对话列表的「最后一条 / 未读」)**同一个函数**,别名固定是 `m`。
+ *
+ * 判据与理由(为什么是超集、为什么先筛再取窗口)写在 {@link listBmStreamRows} 上;
+ * 这里只是把它交出来,免得两处各写一遍 —— 那是「两份定义迟早漂」的那一种。
+ * 返回的 `params` 必须按原序排在调用方自己的参数**前面**。
+ */
+export function clientSurfaceFilter(clientFacingTodoKinds: readonly string[]): {
+  readonly sql: string;
+  readonly params: unknown[];
+} {
+  const kinds = clientFacingTodoKinds;
+  const surface = [
+    "m.kind IN ('user', 'system')",
+    // ⚠️ 说话人为空的行**一律留下**:前端那份判据的第 2 步对它们无条件判甲方通道,
+    // 与消息种类无关。`(agent_id NULL, kind assistant)` 这种形状现实中写不出来
+    // (说话人为空只有两个作者:甲方与平台通知),但「预筛是前端的超集」这条性质
+    // 不该押在一个库里没有 CHECK 保证的约定上 —— `tests/web/bm-stream-surface.test.ts`
+    // 的全组合矩阵就是在这里抓到过 60 行。留下的代价是零(这种行不存在)。
+    "m.agent_id IS NULL",
+    "m.origin_source IS NULL",
+    "m.origin_source = 'broadcast'",
+    "m.trigger_kind = 'user'",
+    ...(kinds.length > 0
+      ? [`(m.trigger_kind = 'todo' AND m.todo_kind IN (${kinds.map(() => "?").join(", ")}))`]
+      : []),
+  ];
+  return { sql: `(${surface.join(" OR ")})`, params: [...kinds] };
 }
 
 /** 业务经理那条流的一页:**升序**的 `limit` 行以内,加「游标那个方向还有没有更多」。 */
@@ -405,27 +464,16 @@ export interface BmStreamPage {
  */
 export function listBmStreamRows(db: Database.Database, q: BmStreamQuery): BmStreamPage {
   if (q.limit === 0) return { rows: [], more: false };
-  const kinds = q.clientFacingTodoKinds;
-  const surface = [
-    "m.kind IN ('user', 'system')",
-    // ⚠️ 说话人为空的行**一律留下**:前端那份判据的第 2 步对它们无条件判甲方通道,
-    // 与消息种类无关。`(agent_id NULL, kind assistant)` 这种形状现实中写不出来
-    // (说话人为空只有两个作者:甲方与平台通知),但「预筛是前端的超集」这条性质
-    // 不该押在一个库里没有 CHECK 保证的约定上 —— `tests/web/bm-stream-surface.test.ts`
-    // 的全组合矩阵就是在这里抓到过 60 行。留下的代价是零(这种行不存在)。
-    "m.agent_id IS NULL",
-    "m.origin_source IS NULL",
-    "m.origin_source = 'broadcast'",
-    "m.trigger_kind = 'user'",
-    ...(kinds.length > 0
-      ? [`(m.trigger_kind = 'todo' AND m.todo_kind IN (${kinds.map(() => "?").join(", ")}))`]
-      : []),
-  ];
-  const where = [`(${surface.join(" OR ")})`];
-  const params: unknown[] = [...kinds];
+  const surface = clientSurfaceFilter(q.clientFacingTodoKinds);
+  const where = [surface.sql];
+  const params: unknown[] = [...surface.params];
   if (q.projectId !== null) {
     where.push("s.project_id = ?");
     params.push(q.projectId);
+  }
+  if (q.sessionId !== undefined) {
+    where.push("s.id = ?");
+    params.push(q.sessionId);
   }
   // 游标两半必须成对:只给一半不是一个有效的坐标 ⇒ 当作第一页(不猜另一半)。
   // ⚠️ 这条只在这里判(视图层原样交过来)。两个方向同时给时往回翻优先。
@@ -571,16 +619,16 @@ export function openDeliverableSession(
     createdAt: input.createdAt,
     channel: input.channel,
     deliverableArtifactId: input.deliverableArtifactId,
-    // ⚠️ **`kind='thread'` 而不是缺省的 `main`**(migration 024)。
+    // ⚠️ **`kind='delivery'`**(migration 043;024–042 是 `thread`,再之前是缺省的 `main`)。
     //
-    // 一场交付 = 一条**独立的对话线**(C4 原本就是为这个设计的),它不是「项目的
-    // 那条主对话」。而真机实测证明了差别:一个跑完的项目底下有 8 条会话
+    // 一场交付 = 一条**独立的对话**(C4 原本就是为这个设计的),它不是「项目的
+    // 那条项目对话」。而真机实测证明了差别:一个跑完的项目底下有 8 条会话
     // (7 场交付 + 1 条内部),全叫 `main` 时页签上是 **8 个一模一样的「主对话」**。
+    // 043 把存量交付线(不论原来的 kind)统一归到 `delivery`。
     //
-    // ⚠️ **存量行不重写**:024 之前开出来的那些仍然是 `main`,读面靠
-    // `deliverable_artifact_id → 工件标题` 兜底命名(见 `http.ts` 的 sessions
-    // 端点)。改存量 title 等于「为了好看去改事实」。
-    kind: "thread",
+    // ⚠️ **存量行的 title 不重写**:读面靠 `deliverable_artifact_id → 工件标题`
+    // 兜底命名(见 `http.ts` 的 sessions 端点)。改存量 title 等于「为了好看去改事实」。
+    kind: "delivery",
     // 交付物的标题是**真数据**(工件自己的 title),不是编的名字。
     title: deliverableTitleOf(db, input.deliverableArtifactId),
   });

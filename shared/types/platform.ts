@@ -182,6 +182,13 @@ export interface MemberView {
 
 export interface ProjectSummary {
   id: string;
+  /**
+   * 这个项目的**项目对话**(`kind='project'`,每个项目恰一条)的 id(migration 043)。
+   * ⚠️ **可省**:还没有那条对话时(项目刚建、一个字没说过)与读面没算它时都不出现 ——
+   * 不是 `null` 的第三种意思。前端要去那条对话时用 `#/chat?project=<id>` 间接指,
+   * 不拼这个 id。
+   */
+  conversationId?: string;
   name: string;
   client: string;
   goal: string;
@@ -1489,10 +1496,20 @@ export interface MessagesResponse {
  * 排空器触发的回合落的地方(待办是**项目级**的,不属于任何一条甲方开的线),
  * 也是不指定时的默认落点。
  */
+/**
+ * 这条对话是哪一种(`project_sessions.kind`,migration 043 · 2026-12-05 领域模型重构批 2)。
+ *
+ * 对话归**甲方与业务经理**,挂在哪个项目**可空**:
+ *   - `open`      没挂项目的对话(谈新项目、随口聊);存量里甲方另开的线也归这一类;
+ *   - `project`   项目对话 —— **每个项目恰一条**,组织主动向甲方交代的话都落这里;
+ *   - `delivery`  交付对话 —— 每份交付物一条,同时是「已交付」的凭据。
+ */
+export type ConversationKind = "open" | "project" | "delivery";
+
 export interface SessionSummaryView {
   id: string;
-  /** `main` = 主对话;`thread` = 甲方另开的线 */
-  kind: "main" | "thread";
+  /** 哪一种对话(见 {@link ConversationKind}) */
+  kind: ConversationKind;
   /** 这条线叫什么。**`null` = 甲方没起名** —— 读面显示「对话」,不编一个出来 */
   title: string | null;
   channel: "internal" | "client";
@@ -1570,8 +1587,8 @@ export interface AgentConversationLineView {
   sessionId: string;
   /** 这条线叫什么。`null` = 甲方没起名(读面显示「对话」,不编一个出来) */
   title: string | null;
-  /** `main` = 主对话;`thread` = 甲方另开的线 */
-  kind: "main" | "thread";
+  /** 哪一种对话(见 {@link ConversationKind}) */
+  kind: ConversationKind;
   /** `internal` = 项目内部会话;`client` = 交付对话 */
   channel: "internal" | "client";
   /** 他在这条线上的消息条数(SQL `GROUP BY` 的真值) */
@@ -2735,8 +2752,8 @@ export type ProviderFailoverKind = "failover" | "brake" | "other";
 export interface BmMessageView extends SessionMessageView {
   projectName: string | null;
   sessionLabel: string;
-  /** 哪一种线:主对话不标线名,另开的线 / 交付线才标(与对话页同一条减法) */
-  sessionKind: "main" | "thread";
+  /** 哪一种对话:项目对话不标线名,其余才标(与对话页同一条减法) */
+  sessionKind: ConversationKind;
 }
 
 /**
@@ -2744,6 +2761,54 @@ export interface BmMessageView extends SessionMessageView {
  * 还有没有更早的(`more` 为真时可以用最旧那条当游标再取一页)。
  */
 export interface BmMessagesResponse {
+  messages: BmMessageView[];
+  more: boolean;
+}
+
+/**
+ * 对话列表里的一行(`GET /api/conversations`,migration 043)。
+ *
+ * ⚠️ **「最后一条」与「未读」只数可能上甲方屏的消息**:项目对话里多数行是内部推演
+ * (执行 / 审查 / 质检的回合写在同一条会话里),按任意一条消息排,组织一动这条对话就
+ * 跳到列表顶上,而甲方那一侧一个字都没多。预筛是前端 `channelOf` 的**超集** ——
+ * 真正的判据仍只在前端一处。
+ * ⚠️ **一条消息都没有的对话不在列表里**(它仍然存在,只是不进这份历史)。
+ */
+export interface ConversationSummaryView {
+  id: string;
+  kind: ConversationKind;
+  /** `null` = 没挂项目 */
+  projectId: string | null;
+  projectName: string | null;
+  /**
+   * 这条对话显示成什么(**读面已经兜底过,前端不再拼**):交付对话 = 交付物标题;
+   * 项目对话 = 项目名;其余 = 自己的标题,没有就是 `null`(读那一页时前端取第一句话)。
+   */
+  title: string | null;
+  deliverableArtifactId: string | null;
+  createdAt: number;
+  /** 非空 = 已归档(列表收进「已归档」;对话只归档不删除) */
+  archivedAt: number | null;
+  /** 这条对话里最新一条可能上甲方屏的消息的时刻 */
+  lastMessageAt: number;
+  /** 那一条的正文(已截短、空白已折叠;**内部推演不会被当成最后一条**) */
+  preview: string | null;
+  /** 比已读时刻新的、说话人不是甲方的消息条数(0 = 没有未读) */
+  unread: number;
+}
+
+export interface ConversationsResponse {
+  conversations: ConversationSummaryView[];
+}
+
+/** 一条对话的消息的一页(`GET /api/conversations/:id/messages`)—— 与业务经理那条流同一套游标。 */
+export interface ConversationMessagesResponse {
+  conversation: {
+    id: string;
+    kind: ConversationKind;
+    projectId: string | null;
+    archivedAt: number | null;
+  };
   messages: BmMessageView[];
   more: boolean;
 }

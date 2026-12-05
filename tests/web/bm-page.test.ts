@@ -268,7 +268,7 @@ describe("streamGroupLabel · 这一段属于哪个项目、哪条线", () => {
   const nameOf = (id: string) => (id === "p1" ? "美股量化平台" : null);
   const label = (
     projectId: string | null,
-    meta: { kind: "main" | "thread"; label: string } | undefined,
+    meta: { kind: "project" | "delivery"; label: string } | undefined,
     filter: string | null,
   ): string | null => streamGroupLabel({ projectId, meta, projectNameOf: nameOf, filter });
 
@@ -277,15 +277,15 @@ describe("streamGroupLabel · 这一段属于哪个项目、哪条线", () => {
   });
 
   it("看全部:主对话标项目名;别的线标「项目名 · 线名」", () => {
-    expect(label("p1", { kind: "main", label: "主对话" }, null)).toBe("美股量化平台");
-    expect(label("p1", { kind: "thread", label: "风控方案 · 交付" }, null)).toBe(
+    expect(label("p1", { kind: "project", label: "主对话" }, null)).toBe("美股量化平台");
+    expect(label("p1", { kind: "delivery", label: "风控方案 · 交付" }, null)).toBe(
       "美股量化平台 · 风控方案 · 交付",
     );
   });
 
   it("只看一个项目:主对话不标(常态不上屏);别的线只标线名", () => {
-    expect(label("p1", { kind: "main", label: "主对话" }, "p1")).toBeNull();
-    expect(label("p1", { kind: "thread", label: "风控方案 · 交付" }, "p1")).toBe("风控方案 · 交付");
+    expect(label("p1", { kind: "project", label: "主对话" }, "p1")).toBeNull();
+    expect(label("p1", { kind: "delivery", label: "风控方案 · 交付" }, "p1")).toBe("风控方案 · 交付");
   });
 
   it("还不知道是哪条线(刚出生的会话)⇒ 只标得出项目名,不编线名", () => {
@@ -294,7 +294,7 @@ describe("streamGroupLabel · 这一段属于哪个项目、哪条线", () => {
   });
 
   it("项目名还没到 ⇒「项目」兜底,不显示 id", () => {
-    expect(label("p9", { kind: "main", label: "主对话" }, null)).toBe("项目");
+    expect(label("p9", { kind: "project", label: "主对话" }, null)).toBe("项目");
   });
 });
 
