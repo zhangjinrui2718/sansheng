@@ -333,6 +333,122 @@ export function listAllSessions(db: Database.Database): SessionRow[] {
   return rows.map(toSessionRow);
 }
 
+/** `listBmStreamRows` 的查询参数(见那个函数的说明)。 */
+export interface BmStreamQuery {
+  /** 只看这个项目的会话;`null` = 全部(含接待会话) */
+  readonly projectId: string | null;
+  /** 窗口大小(全局,不是每会话);已经规范化成非负整数 */
+  readonly limit: number;
+  /** 游标:只取严格早于 `(beforeAt, beforeId)` 的行;`beforeAt === null` = 第一页 */
+  readonly beforeAt: number | null;
+  readonly beforeId: string | null;
+  /**
+   * 面向甲方的待办类别 —— **由调用方从 `CLIENT_FACING_TODO_KINDS` 交进来**。
+   * 那个闭集的唯一真相在 shared,这里不抄一份(两份定义迟早漂)。
+   */
+  readonly clientFacingTodoKinds: readonly string[];
+}
+
+/** 一行候选:消息本身 + 它那条会话的坐标(标签由视图层给)。 */
+export interface BmStreamRow {
+  readonly message: SessionMessageRow;
+  /** `null` = 接待会话 */
+  readonly projectId: string | null;
+  readonly sessionKind: "main" | "thread";
+  readonly sessionTitle: string | null;
+  readonly deliverableArtifactId: string | null;
+}
+
+/**
+ * 业务经理那条流的消息候选(2026-12-05)—— **只取可能上甲方通道的行**,
+ * 全局按 `(created_at, id)` 倒序取一个窗口,可带游标。交出的是**新的在前**。
+ *
+ * ── 为什么先筛再取窗口(顺序不能反)───────────────────────────────
+ *
+ * 主对话会话里**多数行是内部推演**(实测一个用户库:48 条里 14 条上得了甲方
+ * 通道,其余是 `execute_work` / `review_work` / … 叫醒的回合)。若先取「最新 N 条」
+ * 再由前端滤通道,取回来的几乎全是内部行 ⇒ 滤完所剩无几,而更早那些**本来上得了屏**
+ * 的消息被挤在窗口外 —— 跨项目合并时这件事按项目数放大。
+ *
+ * ── 筛掉的是什么(而且**只**筛这一类)─────────────────────────────
+ *
+ * 只排除「有说话人、种类不是甲方 / 平台通知、`origin_source = 'turn'`、且待办类别
+ * 不在面向甲方那个闭合集里」的行:前端 `channelOf` 对这一类**无论说话人是谁都判内部**。
+ * 留下的是**超集** ——
+ * 工作记录(行首 `[未播报]`)、非面向甲方角色的待办回合……仍由前端 `channelOf` 判。
+ * ⇒ 判据仍然只有一处(前端),这里只是让窗口切在有意义的行上。
+ * `tests/web/bm-stream-surface.test.ts` 跨边界钉住这一条:被这里排除的行,
+ * 前端那份判据必须也判内部。
+ *
+ * ⚠️ **没有索引可用**:过滤条件不可下推,每次调用扫一遍 `session_messages` 再排序
+ * 取前 N。今天这张表是几千行的量级(毫秒级);到十万行量级再补 `(created_at, id)` 索引。
+ */
+export function listBmStreamRows(db: Database.Database, q: BmStreamQuery): BmStreamRow[] {
+  if (q.limit === 0) return [];
+  const kinds = q.clientFacingTodoKinds;
+  const surface = [
+    "m.kind IN ('user', 'system')",
+    // ⚠️ 说话人为空的行**一律留下**:前端那份判据的第 2 步对它们无条件判甲方通道,
+    // 与消息种类无关。`(agent_id NULL, kind assistant)` 这种形状现实中写不出来
+    // (说话人为空只有两个作者:甲方与平台通知),但「预筛是前端的超集」这条性质
+    // 不该押在一个库里没有 CHECK 保证的约定上 —— `tests/web/bm-stream-surface.test.ts`
+    // 的全组合矩阵就是在这里抓到过 60 行。留下的代价是零(这种行不存在)。
+    "m.agent_id IS NULL",
+    "m.origin_source IS NULL",
+    "m.origin_source = 'broadcast'",
+    "m.trigger_kind = 'user'",
+    ...(kinds.length > 0
+      ? [`(m.trigger_kind = 'todo' AND m.todo_kind IN (${kinds.map(() => "?").join(", ")}))`]
+      : []),
+  ];
+  const where = [`(${surface.join(" OR ")})`];
+  const params: unknown[] = [...kinds];
+  if (q.projectId !== null) {
+    where.push("s.project_id = ?");
+    params.push(q.projectId);
+  }
+  // 游标两半必须成对:只给一半不是一个有效的坐标 ⇒ 当作第一页(不猜另一半)。
+  // ⚠️ 这条只在这里判(视图层原样交过来)。
+  if (q.beforeAt !== null && q.beforeId !== null) {
+    where.push("(m.created_at < ? OR (m.created_at = ? AND m.id < ?))");
+    params.push(q.beforeAt, q.beforeAt, q.beforeId);
+  }
+  const rows = db
+    .prepare(
+      `SELECT m.*, s.project_id AS s_project_id, s.kind AS s_kind, s.title AS s_title,
+              s.deliverable_artifact_id AS s_deliverable
+       FROM session_messages m
+       JOIN project_sessions s ON s.id = m.session_id
+       WHERE ${where.join(" AND ")}
+       ORDER BY m.created_at DESC, m.id DESC
+       LIMIT ?`,
+    )
+    .all(...params, q.limit + 1) as Array<
+      RawMessage & {
+        s_project_id: string | null;
+        s_kind: string;
+        s_title: string | null;
+        s_deliverable: string | null;
+      }
+    >;
+  return rows.map((r) => {
+    const kind = r.s_kind;
+    if (!isSessionKind(kind)) {
+      throw new Error(
+        `project_sessions 表里出现未定义 kind「${kind}」(id=${r.session_id})—— ` +
+          `闭集是 ${SESSION_KINDS.join(" | ")},schema 的 CHECK 本该拦住它`,
+      );
+    }
+    return {
+      message: toSessionMessageRow(r),
+      projectId: r.s_project_id,
+      sessionKind: kind,
+      sessionTitle: r.s_title,
+      deliverableArtifactId: r.s_deliverable,
+    };
+  });
+}
+
 /**
  * **某个通道**的那条会话(设计 1 §2.11.6)。
  *
@@ -604,7 +720,7 @@ export function getSessionMessage(
  * **两列的组合**不在这里判:那是写口(`appendSessionMessage`)的责任,读侧只管
  * 如实交出。
  */
-function toSessionMessageRow(r: RawMessage): SessionMessageRow {
+export function toSessionMessageRow(r: RawMessage): SessionMessageRow {
   if (!isSessionMessageKind(r.kind)) {
     throw new Error(`session_messages 表里出现未定义 kind「${r.kind}」(id=${r.id})`);
   }

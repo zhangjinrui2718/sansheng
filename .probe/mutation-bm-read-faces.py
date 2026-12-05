@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # 变异自检:.probe/mutation-bm-read-faces.py
-# 批次「业务经理跨项目读面(1.1)」的判据有没有真的咬合。
+# 批次「业务经理跨项目读面(1.1 → 1.2 改成全局窗口 + 预筛 + 游标)」的判据有没有真的咬合。
 #
 # 纪律同前:变异真的改写语句、断言那一行确实变了、红必须是 Failed Tests、
 # 而且要**点名**是哪条测试变红。复原后逐字核对。
@@ -10,99 +10,156 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TESTS = ["tests/platform/bm-read-faces.test.ts"]
+TESTS = [
+    "tests/platform/bm-read-faces.test.ts",
+    "tests/web/bm-stream-surface.test.ts",
+]
+SESSIONS = "src/platform/storage/repo/sessions.ts"
 VIEWS = "src/platform/transport/views.ts"
 HTTP = "src/platform/transport/http.ts"
 
+T_ORDER = "同一毫秒的几条按 id 二次排序"
+T_PREFILTER = "预筛:内部待办叫醒的回合不进窗口"
+T_SUPERSET = "预筛留下的是**超集**"
+T_SURFACE = "服务端没交出来的每一行"
+T_PAGE = "一页页往回翻"
+T_CURSOR_SAME_MS = "同毫秒的现场"
+T_CURSOR_HALF = "游标只给一半"
+T_WINDOW = "最新 N 条说的是**这条合并时间线**"
 T_MERGE = "两个项目 + 接待会话的消息归并成一条"
-T_ORDER = "同一毫秒的两条按 id 二次排序"
-T_LIMIT = "limit 是**每条会话**各取最新 N 条"
 T_LABEL = "交付线的标签用交付物标题"
-T_SPLIT = "每个项目一条;questions / works 只含它自己的"
+T_SPLIT = "每个项目一条;questions / 未确认工作项只含它自己的"
 T_CLOSED = "落在 `closedProjectQuestions`"
 T_ANSWERED = "已答复的提问(`answered`,塌缩事实的来源)也按项目分家"
-T_HTTP_MSGS = "/api/bm/messages:不传 limit"
+T_WORKS_SPLIT = "工作项拆两份"
+T_HTTP_MSGS = "/api/bm/messages:不传参数"
+T_HTTP_PROJECT = "只看那个项目"
 T_HTTP_ACTIONS = "/api/bm/actions:每个项目一条"
-
-TAIL = "\n  return out;\n}\n\n/**\n * **跨项目的表态事实**"
 
 MUTATIONS = [
     (
-        "M1", VIEWS,
-        "  for (const s of [...listSessions(db, null), ...listAllSessions(db)]) {",
-        "  for (const s of listAllSessions(db)) {",
-        [T_MERGE],
-        "接待会话被丢掉(立项前那段对话静默消失)⇒ 「归并成一条」那条红",
-    ),
-    (
-        "M2", VIEWS,
-        "  out.sort((a, b) => a.createdAt - b.createdAt || compareId(a.id, b.id));" + TAIL,
-        "  out.sort((a, b) => a.createdAt - b.createdAt);" + TAIL,
+        "M1", SESSIONS,
+        "       ORDER BY m.created_at DESC, m.id DESC\n       LIMIT ?`,",
+        "       ORDER BY m.created_at DESC\n       LIMIT ?`,",
         [T_ORDER],
-        "同毫秒的第二键(id)去掉 ⇒ 顺序跟着迭代顺序漂 ⇒ 「按 id 二次排序」那条红",
+        "同毫秒的第二键(id)去掉 ⇒ 次序跟着扫描顺序漂 ⇒ 「按 id 二次排序」那条红",
     ),
     (
-        "M3", VIEWS,
-        TAIL,
-        "\n  return out.slice(-perSession);\n}\n\n/**\n * **跨项目的表态事实**",
-        [T_LIMIT, T_HTTP_MSGS],
-        "limit 变成「全体最新 N 条」(吵的那条线把别的项目挤出窗口)⇒ ★ 那条与 HTTP 面都红",
+        "M2", SESSIONS,
+        '  const where = [`(${surface.join(" OR ")})`];\n',
+        '  const where = ["1 = 1"];\n',
+        [T_PREFILTER, T_SUPERSET],
+        "预筛整个拿掉(内部推演回到窗口里)⇒ 预筛与超集两条红",
     ),
     (
-        "M4", VIEWS,
-        "    const projectName = s.projectId === null ? null : (projectNames.get(s.projectId) ?? null);",
-        "    const projectName: string | null = null;",
-        [T_MERGE],
-        "项目名不解析(每句都看不出说的是哪个项目)⇒ 「归并成一条」那条红",
+        "M3", SESSIONS,
+        '    "m.agent_id IS NULL",\n',
+        "",
+        [T_SURFACE],
+        "预筛比前端判据更严(说话人为空的行被排除)⇒ 跨边界哨兵红",
     ),
     (
-        "M5", VIEWS,
-        '    return getArtifact(db, s.deliverableArtifactId)?.title ?? "交付说明";',
-        '    return "交付说明";',
+        "M4", SESSIONS,
+        '    where.push("(m.created_at < ? OR (m.created_at = ? AND m.id < ?))");\n'
+        "    params.push(q.beforeAt, q.beforeAt, q.beforeId);\n",
+        '    where.push("1 = 1");\n',
+        [T_PAGE, T_CURSOR_SAME_MS],
+        "游标被无视(每一页都是第一页)⇒ 翻页两条红",
+    ),
+    (
+        "M5", SESSIONS,
+        "    .all(...params, q.limit + 1) as Array<\n",
+        "    .all(...params, q.limit) as Array<\n",
+        [T_WINDOW, T_PAGE],
+        "不多取一条探底 ⇒ `more` 永远为假 ⇒ 窗口与翻页两条红",
+    ),
+    (
+        "M6", VIEWS,
+        "  const more = rows.length > limit;\n",
+        "  const more = false;\n",
+        [T_WINDOW],
+        "`more` 写死为假(更早的翻不到)⇒ 窗口那条红",
+    ),
+    (
+        "M7", VIEWS,
+        "    projectName: r.projectId === null ? null : (projectNames.get(r.projectId) ?? null),\n",
+        "    projectName: null,\n",
+        [T_MERGE, T_HTTP_MSGS],
+        "项目名不解析(每句都看不出说的是哪个项目)⇒ 归并与 HTTP 面两条红",
+    ),
+    (
+        "M8", VIEWS,
+        '    return getArtifact(db, s.deliverableArtifactId)?.title ?? "交付说明";\n',
+        '    return "交付说明";\n',
         [T_LABEL],
         "交付线不查交付物标题 ⇒ 「标签用交付物标题」那条红",
     ),
     (
-        "M6", VIEWS,
-        "      questions: all.questions.filter((q) => q.projectId === p.id),",
-        "      questions: all.questions,",
+        "M9", VIEWS,
+        "      questions: all.questions.filter((q) => q.projectId === p.id),\n",
+        "      questions: all.questions,\n",
         [T_SPLIT],
         "待答提问不按项目分家(乙的问题显示在甲名下)⇒ 「只含它自己的」那条红",
     ),
     (
-        "M7", VIEWS,
-        "      closedProjectQuestions: all.closedProjectQuestions.filter((q) => q.projectId === p.id),",
-        "      closedProjectQuestions: all.closedProjectQuestions,",
+        "M10", VIEWS,
+        "      closedProjectQuestions: all.closedProjectQuestions.filter((q) => q.projectId === p.id),\n",
+        "      closedProjectQuestions: all.closedProjectQuestions,\n",
         [T_CLOSED],
         "收口项目的提问串到别的项目名下 ⇒ 「closedProjectQuestions」那条红",
     ),
     (
-        "M8", VIEWS,
-        "      answered: all.answered.filter((q) => q.projectId === p.id),",
-        "      answered: all.answered,",
+        "M11", VIEWS,
+        "      answered: all.answered.filter((q) => q.projectId === p.id),\n",
+        "      answered: all.answered,\n",
         [T_ANSWERED],
         "已答复提问(塌缩事实)串项目 ⇒ 「answered 也按项目分家」那条红",
     ),
     (
-        "M9", VIEWS,
-        "      unconfirmedCount: detail.counts.unconfirmedWorks,",
-        "      unconfirmedCount: 0,",
-        [T_SPLIT, T_HTTP_ACTIONS],
-        "未确认计数写死 0(计划卡永远不出现)⇒ 视图与 HTTP 面两条红",
+        "M12", VIEWS,
+        "      if (w.confirmedAt == null) unconfirmedWorks.push(w);\n",
+        "      if (w.confirmedAt != null) unconfirmedWorks.push(w);\n",
+        [T_WORKS_SPLIT, T_SPLIT],
+        "已确认 / 未确认分反了(确认开工那张卡列的是干完的活)⇒ 两条红",
     ),
     (
-        "M10", HTTP,
-        '    const limit = limitRaw === undefined || limitRaw.trim() === "" ? Number.NaN : Number(limitRaw);',
-        "    const limit = limitRaw === undefined ? Number.NaN : Number(limitRaw);",
+        "M13", SESSIONS,
+        "  if (q.beforeAt !== null && q.beforeId !== null) {\n"
+        "    where.push(\"(m.created_at < ? OR (m.created_at = ? AND m.id < ?))\");\n"
+        "    params.push(q.beforeAt, q.beforeAt, q.beforeId);\n",
+        "  if (q.beforeAt !== null) {\n"
+        "    where.push(\"(m.created_at < ? OR (m.created_at = ? AND m.id < ?))\");\n"
+        "    params.push(q.beforeAt, q.beforeAt, q.beforeId ?? \"\");\n",
+        [T_CURSOR_HALF],
+        "游标只给一半也当有效坐标(只按时间切,另一半拿空串顶)⇒ 「游标只给一半」那条红",
+    ),
+    (
+        "M14", VIEWS,
+        "  const page = rows.slice(0, limit).reverse();\n",
+        "  const page = rows.slice(0, limit);\n",
+        [T_MERGE],
+        "交出去的是倒序(新的在前)⇒ 归并那条红",
+    ),
+    (
+        "M15", HTTP,
+        '      if (raw === undefined || raw.trim() === "") return fallback;\n',
+        "      if (raw === undefined) return fallback;\n",
         [T_HTTP_MSGS],
-        "空串不挡(`?limit=` ⇒ `Number(\"\")` 是 0 ⇒ 空列表)⇒ HTTP 面那条红",
+        "空串不挡(`?limit=` ⇒ `Number(\"\")` 是 0 ⇒ 空窗口)⇒ HTTP 面那条红",
     ),
     (
-        "M11", HTTP,
-        "    return c.json({ messages: listClientFacingMessages(db, Number.isFinite(limit) ? limit : 200) });",
-        "    return c.json({ messages: listClientFacingMessages(db, Number.isFinite(limit) ? limit : 0) });",
+        "M16", HTTP,
+        "      limit: intParam(c.req.query(\"limit\"), BM_STREAM_PAGE),\n",
+        '      limit: intParam(c.req.query("limit"), 0),\n',
         [T_HTTP_MSGS],
         "解析不了的值退回 0(「参数写错」显示成「一条消息都没有」)⇒ HTTP 面那条红",
+    ),
+    (
+        "M17", HTTP,
+        '      projectId: c.req.query("project") ?? null,\n',
+        "      projectId: null,\n",
+        [T_HTTP_PROJECT],
+        "`?project=` 被无视(「只看这个项目」看到的是全部)⇒ HTTP 面那条红",
     ),
 ]
 

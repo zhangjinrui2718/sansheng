@@ -2892,29 +2892,48 @@ providers),全仓 grep `@earendil-works` 在 `src/` 里**只命中这个目录**
 `tests/web/channel-*.test.ts` / `composer-channel-status.test.ts`(输入键改为 `agents`,62 + 9 条)
 · 变异自检 `.probe/mutation-client-facing.py`(**3 条,全部被点名的测试抓住**)。
 
-### 批 1.1:跨项目读面(已完成)
+### 批 1.1 + 1.2(a):跨项目读面(已完成)
 
 | 读面 | 给什么 | 形状 |
 |---|---|---|
-| `GET /api/bm/messages?limit=` | 业务经理那条流的全部消息:**接待 + 所有项目**的主对话 / 另开的线 / 交付线,按 `(createdAt, id)` 归并成一条 | `BmMessageView` = `SessionMessageView` + `projectName` + `sessionLabel`(交付线用**交付物标题**);`limit` 是**每条会话**各取最新 N 条(与 `listProjectMessages` 同一语义),缺省 200 |
-| `GET /api/bm/actions` | 每个项目一份表态事实:`questions` / `closedProjectQuestions` / `answered` / `awaitingAcceptance` / `recentDeliveryVerdicts` / `works` / `unconfirmedCount` | `BmProjectActions[]`,**三个清单都按项目分家**(串了 = 把乙项目的待办显示在甲项目名下) |
+| `GET /api/bm/messages?project=&limit=&beforeAt=&beforeId=` | 业务经理那条流的**一页**:接待 + 所有项目的主对话 / 另开的线 / 交付线,按 `(createdAt, id)` 升序 | `BmMessagesResponse` = `messages` + `more`。`BmMessageView` = `SessionMessageView` + `projectName` + `sessionLabel`(交付线用**交付物标题**)+ `sessionKind`。`limit` 是**全局窗口**(所有会话合起来最新 N 条,缺省 200);`more` 为真时拿手上最旧那条的 `(createdAt, id)` 当游标再取一页 |
+| `GET /api/bm/actions` | 每个项目一份表态事实 | `BmProjectActions[]`:`questions` / `closedProjectQuestions` / `answered` / `awaitingAcceptance` / `recentDeliveryVerdicts` / `unconfirmedCount` / `unconfirmedWorks`(整份 —— 确认开工那张卡要用)/ `confirmedWorks`(**只留确认时刻**)—— 三个清单都按项目分家(串了 = 把乙项目的待办显示在甲项目名下) |
 
 ⚠️ **读面不下判断**:哪些是「待你动作」、哪些塌缩成一行事实,判据仍然只在
 `web/src/entities/streamCards.ts`(`actionItemsOf` / `streamFactsOf`)—— 判据只有一处,读面可以有多份。
 它复用既有的 view 构造器(`toProjectDetail` / `listAllClientQuestions`),不另写一套。
+工作项拆两份也是为它:整份 `WorkView` 随跨项目事实下发,等于「每个项目、每次回合收口都重拉全部工作项」。
 
-⚠️ **写的时候被测试抓到的两处**(都在修好之后才提交):
+⚠️ **窗口先筛后切**(`repo/sessions.ts` 的 `listBmStreamRows`):主对话会话里**多数行是内部推演**
+(实测一个用户库:48 条里 14 条上得了甲方通道,其余是 `execute_work` / `review_work` / … 叫醒的回合)。
+先取「最新 N 条」再由前端滤通道 ⇒ 窗口里几乎全是内部行、更早那些本来上得了屏的消息被挤在外面,
+跨项目时按项目数放大。⇒ 窗口切在「可能上甲方通道」的行上。
+
+⚠️ **预筛是前端的超集,不是第二份判据**:它只排除「有说话人、不是甲方 / 平台通知、回合封套、
+待办类别不在 `CLIENT_FACING_TODO_KINDS`」的行 —— 前端 `channelOf` 对这一类**无论谁说都判内部**;
+那个集合从 shared 同一处 import(值导入走相对路径,理由见 `host/serve.ts` 同一处 import 上的说明)。
+**跨边界哨兵** `tests/web/bm-stream-surface.test.ts`:全组合矩阵里,服务端没交出来的每一行,
+前端那份判据必须也判内部。**它第一次跑就红了 60 行** —— 预筛漏了「说话人为空 ⇒ 前端无条件判
+甲方通道」那一步(`(agent_id NULL, kind assistant)` 这种形状现实里写不出来,但「预筛是超集」
+这条性质不该押在库里没有 CHECK 保证的约定上)。
+
+⚠️ **写的时候被测试抓到的**(都在修好之后才提交):
 1. **接待会话会被静默丢掉**:`listAllSessions` 的 SQL 是 `project_id IS NOT NULL` ——
-   第一版只迭代它,于是「立项前那段对话」从业务经理的流里消失,而屏幕上看不出来。现在接待会话单独取。
-2. **`?limit=`(空串)交出空列表**:`Number("")` 是 **0**。「参数写错」与「一条消息都没有」
-   在屏幕上长得一样 ⇒ 空串单独挡,解析不了的值一律退回 200。
+   第一版只迭代它,于是「立项前那段对话」从业务经理的流里消失,而屏幕上看不出来。
+   (现在是一条带 JOIN 的查询,接待会话是 `project_sessions` 里 `project_id IS NULL` 的一行,天然带上。)
+2. **`?limit=`(空串)交出空窗口**:`Number("")` 是 **0**。「参数写错」与「一条消息都没有」在屏幕上
+   长得一样 ⇒ 空串单独挡,解析不了的值一律退回缺省;游标只给一半不是一个有效坐标 ⇒ 当第一页
+   (这条只判一处:在 `listBmStreamRows` 里 —— 视图层那份重复的守卫是变异自检查出来后删掉的)。
 
-⚠️ **第二键的夹具是故意反着摆的**:会话按 `created_at DESC` 迭代,测试让**迭代顺序与 id 顺序相反**
-(id 大的那条所在会话先被迭代)。JS 的 `sort` 是稳定的 —— 两者一致时「把第二键删掉」这个变异
-**不会变红**(变异自检 M2 的咬合靠这条夹具,不是靠运气)。
+⚠️ **第二键的夹具是故意摆的**:SQL 对并列键的次序不确定 —— 三个同毫秒的行按 `a, c, b` 写入
+(既不是 id 顺序、也不是它的反序),「把第二键删掉」这个变异才一定会变红。
 
-**回归**:`tests/platform/bm-read-faces.test.ts`(10:归并 / 全序 / 标签 / 每会话窗口 /
-三清单分家 / HTTP 面)· 变异自检 `.probe/mutation-bm-read-faces.py`(**11 条,全部被点名的测试抓住**)。
+**已知上限(如实记)**:流读面每次调用扫一遍 `session_messages`(过滤条件不可下推,
+表上没有 `(created_at, id)` 索引)。今天是几千行的量级(毫秒级);到十万行量级再补索引。
+
+**回归**:`tests/platform/bm-read-faces.test.ts`(19:归并 / 全序 / 标签 / 全局窗口 / 预筛 / 游标 /
+三清单分家 / 工作项拆两份 / HTTP 面)· `tests/web/bm-stream-surface.test.ts`(2,跨边界)·
+变异自检 `.probe/mutation-bm-read-faces.py`(**17 条,全部被点名的测试抓住**)。
 
 ## 历史文档(读之前先知道它描述的是什么)
 

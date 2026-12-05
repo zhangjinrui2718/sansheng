@@ -75,7 +75,7 @@ import type {
   ProjectSummary, ProjectUsageView, RecentDeliveryVerdictView, UsageByWorkView,
   SessionMessageView, TurnTrigger, TurnUsageView,
   UsageByAgentView, UsageByAgentModelView, WorkView,
-  BmMessageView, BmProjectActions,
+  BmMessageView, BmMessagesResponse, BmProjectActions, WorkConfirmedFact,
   ProviderFailoverEntryView, ProviderFailoverKind,
   DutyRunView, DutySummary, DutyView,
   DeliverableDocView, DeliverableRowView, FeishuHealthView, ProjectDeliverablesView,
@@ -84,6 +84,11 @@ import {
   getProjectDocFolder, needsFeishuDoc, okDocsOfArtifact, publicationsByArtifact,
   type DeliverablePublicationRow,
 } from "../storage/repo/deliverablePublications.js";
+import { listBmStreamRows } from "../storage/repo/sessions.js";
+// ⚠️ **值**导入 ⇒ 走相对路径,不走 `@shared/*` 别名(那条别名只在编译期解析得开,
+// 发到 dist 的 JS 里是裸包名,真机启动直接 `ERR_MODULE_NOT_FOUND`;先例与理由见
+// `host/serve.ts` 同一处 import 上的说明)。
+import { CLIENT_FACING_TODO_KINDS } from "../../../shared/types/platform.js";
 
 // ── 小工具 ──────────────────────────────────────────────────────
 
@@ -652,53 +657,80 @@ export function listProjectMessages(
   return out;
 }
 
+/** 业务经理那条流一页取多少条(全局窗口;`GET /api/bm/messages` 的缺省值)。 */
+export const BM_STREAM_PAGE = 200;
+
+/** `listClientFacingMessages` 的参数。 */
+export interface BmMessagesQuery {
+  /** 只看某个项目的会话;`null` / 缺省 = 全部(含接待会话) */
+  projectId?: string | null;
+  /** 这一页取多少条(全局窗口,不是每会话) */
+  limit?: number;
+  /** 游标:只取严格早于 `(beforeAt, beforeId)` 的;不给 = 第一页 */
+  beforeAt?: number | null;
+  beforeId?: string | null;
+}
+
 /**
  * 一条会话在业务经理那条跨项目流里的**标签**(2026-12-04 · 批 1.1)。
  *
  * 交付线优先用**交付物标题**(真机上那些线自己没起名,全叫「主对话」会分不清);
  * 名字解析不到就退回「交付说明」—— 不拿 id 冒充标题。
  */
-function bmSessionLabel(db: Database.Database, s: SessionRow): string {
+function bmSessionLabel(
+  db: Database.Database,
+  s: { deliverableArtifactId: string | null; sessionKind: "main" | "thread"; sessionTitle: string | null },
+): string {
   if (s.deliverableArtifactId !== null) {
     return getArtifact(db, s.deliverableArtifactId)?.title ?? "交付说明";
   }
-  return s.title ?? (s.kind === "main" ? "主对话" : "对话");
+  return s.sessionTitle ?? (s.sessionKind === "main" ? "主对话" : "对话");
 }
 
 /**
- * **业务经理的跨项目对话流**(2026-12-04 · 批 1.1):所有会话(接待 + 全部项目的
- * 主对话 / 另开的线 / 交付线)按时间归并成一条。
+ * **业务经理的跨项目对话流**(2026-12-04 · 批 1.1;2026-12-05 改成全局窗口):
+ * 一页按 `(createdAt, id)` 升序的消息,加「还有没有更早的」。
  *
- * ── 它与 `listProjectMessages` 的关系 ────────────────────────────
+ * ── 三条语义 ────────────────────────────────────────────────────
  *
- * 同一个「每会话各取最新 N 条 → 按 `(createdAt, id)` 全序归并」的形状,只是
- * **不按项目过滤**。存储一个字没动:每个项目仍各存一条主对话(模型侧上下文按项目
- * 隔离,这正是想要的),跨项目只是**读面**。
+ * 1. **窗口是全局的**(所有会话合起来最新 `limit` 条),不是每会话各取 N 条 ——
+ *    这是一条合并的时间线,「最新 N 条」说的就是这条线上的最新 N 条。
+ *    更早的消息用游标翻(`beforeAt` / `beforeId` = 手上最旧那条的坐标),
+ *    翻到头 `more` 为假。
+ * 2. **窗口切在「可能上甲方通道」的行上**(预筛的判据与理由写在
+ *    `repo/sessions.ts` 的 `listBmStreamRows`)。这里**不筛通道**:留下的是超集,
+ *    真正的判据仍只在前端 `channelOf` 一处。
+ * 3. **不按项目过滤**(缺省):接待 + 全部项目的主对话 / 另开的线 / 交付线。
+ *    `projectId` 给了就只看那个项目(「只看这个项目」那一屏)。
  *
- * ⚠️ 它**不筛通道**:内部回合也在里面,由前端按 `channelOf` 滤(与对话页同一条判据)。
- * 每条消息自带 `projectId` / `sessionId`(既有字段)+ `projectName` / `sessionLabel`
- * (本函数补)—— 前端据此标出「这句说的是哪个项目」。
+ * ⚠️ 接待会话在 `project_sessions` 里是一行 `project_id IS NULL` 的普通会话,
+ * 这条查询天然带上它(`listAllSessions` 那个 `IS NOT NULL` 的坑在这里不存在)。
+ *
+ * 存储一个字没动:每个项目仍各存一条主对话(模型侧上下文按项目隔离),跨项目只是读面。
  */
-export function listClientFacingMessages(
-  db: Database.Database,
-  limit = 200,
-): BmMessageView[] {
-  const perSession = normalizeMessageLimit(limit);
-  if (perSession === 0) return [];
+export function listClientFacingMessages(db: Database.Database, q: BmMessagesQuery = {}): BmMessagesResponse {
+  const limit = normalizeMessageLimit(q.limit ?? BM_STREAM_PAGE);
+  if (limit === 0) return { messages: [], more: false };
+  const rows = listBmStreamRows(db, {
+    projectId: q.projectId ?? null,
+    limit,
+    // ⚠️ 游标「两半必须成对、只给一半 = 第一页」只判一处:在 `listBmStreamRows` 里
+    // (它要拿两半拼 SQL)。这里原样交过去,不再判第二遍。
+    beforeAt: q.beforeAt ?? null,
+    beforeId: q.beforeId ?? null,
+    clientFacingTodoKinds: [...CLIENT_FACING_TODO_KINDS],
+  });
+  const more = rows.length > limit;
+  const page = rows.slice(0, limit).reverse();
   const name = agentNameCache(db);
   const projectNames = new Map(listProjects(db).map((p) => [p.id, p.name]));
-  const out: BmMessageView[] = [];
-  // ⚠️ `listAllSessions` **不含接待会话**(它的 SQL 是 `project_id IS NOT NULL`)——
-  // 立项前那段对话必须单独取,否则它会**静默**从业务经理的流里消失。
-  for (const s of [...listSessions(db, null), ...listAllSessions(db)]) {
-    const projectName = s.projectId === null ? null : (projectNames.get(s.projectId) ?? null);
-    const sessionLabel = bmSessionLabel(db, s);
-    for (const m of listSessionMessages(db, s.id, perSession)) {
-      out.push({ ...toMessageView(m, name, s.projectId), projectName, sessionLabel });
-    }
-  }
-  out.sort((a, b) => a.createdAt - b.createdAt || compareId(a.id, b.id));
-  return out;
+  const messages: BmMessageView[] = page.map((r) => ({
+    ...toMessageView(r.message, name, r.projectId),
+    projectName: r.projectId === null ? null : (projectNames.get(r.projectId) ?? null),
+    sessionLabel: bmSessionLabel(db, r),
+    sessionKind: r.sessionKind,
+  }));
+  return { messages, more };
 }
 
 /**
@@ -716,6 +748,16 @@ export function listBmActions(db: Database.Database): BmProjectActions[] {
   for (const p of listProjects(db)) {
     const detail = toProjectDetail(db, p);
     if (detail === null) continue;
+    const confirmedWorks: WorkConfirmedFact[] = [];
+    const unconfirmedWorks: WorkView[] = [];
+    for (const w of detail.works) {
+      if (w.confirmedAt == null) unconfirmedWorks.push(w);
+      else {
+        confirmedWorks.push({
+          id: w.id, confirmedAt: w.confirmedAt, createdAt: w.createdAt, status: w.status,
+        });
+      }
+    }
     out.push({
       projectId: p.id,
       projectName: p.name,
@@ -726,7 +768,8 @@ export function listBmActions(db: Database.Database): BmProjectActions[] {
       questions: all.questions.filter((q) => q.projectId === p.id),
       closedProjectQuestions: all.closedProjectQuestions.filter((q) => q.projectId === p.id),
       answered: all.answered.filter((q) => q.projectId === p.id),
-      works: detail.works,
+      unconfirmedWorks,
+      confirmedWorks,
     });
   }
   return out;

@@ -64,7 +64,7 @@ import { ROLE_SPECS, PROJECT_ROLES, isProjectRole, type ProjectRole } from "../i
 import { getAgent, listAgents } from "../storage/repo/agents.js";
 import {
   listAllClientQuestions,
-  listClientFacingMessages,
+  BM_STREAM_PAGE, listClientFacingMessages,
   listBmActions,
   findOpenCloseProposal,
   listProjectArtifacts, listProjectAsks, listProjectBlockers,
@@ -456,16 +456,30 @@ export function createPlatformApp(deps: HttpDeps): Hono {
   app.get("/api/providers", (c) => c.json({ providers: deps.settings.providers() }));
 
   /**
-   * 业务经理的跨项目对话流(2026-12-04 · 批 1.1):所有会话按时间归并。
-   * `limit` 是**每条会话**各取最新多少条(与 `listProjectMessages` 同一语义)。
-   * 解析不了的值(`abc` / 空)退回 200 —— **不**退回 0(那会把「参数写错」
-   * 显示成「一条消息都没有」,而两者在屏幕上长得一样)。
+   * 业务经理的跨项目对话流(2026-12-04 · 批 1.1;2026-12-05 改成全局窗口 + 游标):
+   *
+   *   `?project=<id>`                  只看这个项目(缺省 = 全部,含接待会话)
+   *   `?limit=<n>`                     这一页多少条(全局窗口;缺省 200)
+   *   `?beforeAt=<ms>&beforeId=<id>`   游标:只取比它更早的(手上最旧那条的坐标)
+   *
+   * ⚠️ **解析不了的值一律退回缺省,不退回「0 条」**:参数写错被显示成「一条消息都
+   * 没有」,而两者在屏幕上长得一样。游标只给一半同理(不是一个有效坐标)⇒ 当第一页。
    */
   app.get("/api/bm/messages", (c) => {
-    // ⚠️ 空串要单独挡:`Number("")` 是 **0** —— 不挡的话 `?limit=` 会交出空列表。
-    const limitRaw = c.req.query("limit");
-    const limit = limitRaw === undefined || limitRaw.trim() === "" ? Number.NaN : Number(limitRaw);
-    return c.json({ messages: listClientFacingMessages(db, Number.isFinite(limit) ? limit : 200) });
+    const intParam = (raw: string | undefined, fallback: number): number => {
+      // ⚠️ 空串要单独挡:`Number("")` 是 **0**。
+      if (raw === undefined || raw.trim() === "") return fallback;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : fallback;
+    };
+    const beforeAt = intParam(c.req.query("beforeAt"), Number.NaN);
+    const beforeId = c.req.query("beforeId");
+    return c.json(listClientFacingMessages(db, {
+      projectId: c.req.query("project") ?? null,
+      limit: intParam(c.req.query("limit"), BM_STREAM_PAGE),
+      beforeAt: Number.isFinite(beforeAt) ? beforeAt : null,
+      beforeId: beforeId !== undefined && beforeId !== "" ? beforeId : null,
+    }));
   });
 
   /** 跨项目的表态事实(行动区 / 塌缩事实的数据源;判据仍在前端 `entities/streamCards.ts`)。 */

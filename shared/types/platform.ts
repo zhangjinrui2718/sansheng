@@ -2735,6 +2735,29 @@ export type ProviderFailoverKind = "failover" | "brake" | "other";
 export interface BmMessageView extends SessionMessageView {
   projectName: string | null;
   sessionLabel: string;
+  /** 哪一种线:主对话不标线名,另开的线 / 交付线才标(与对话页同一条减法) */
+  sessionKind: "main" | "thread";
+}
+
+/**
+ * 业务经理那条流的**一页**:按 `(createdAt, id)` 升序的消息 + 这个窗口之前
+ * 还有没有更早的(`more` 为真时可以用最旧那条当游标再取一页)。
+ */
+export interface BmMessagesResponse {
+  messages: BmMessageView[];
+  more: boolean;
+}
+
+/**
+ * 已确认开工的工作项**只留确认时刻**—— 塌缩事实「已确认开工 · N 条」只读这一列。
+ * 整份 `WorkView` 不随跨项目的表态事实下发:那是「每个项目、每次回合收口都重拉
+ * 全部工作项」,项目一多就是白白变大的载荷。
+ */
+export interface WorkConfirmedFact {
+  id: string;
+  confirmedAt: number;
+  createdAt: number;
+  status: WorkStatus;
 }
 
 /**
@@ -2754,7 +2777,10 @@ export interface BmProjectActions {
   closedProjectQuestions: ClientQuestionView[];
   /** 已答复的(塌缩事实来源) */
   answered: AnsweredClientQuestionView[];
-  works: WorkView[];
+  /** **还没确认**的工作项(确认开工那张卡的清单);已确认的见下面那一份 */
+  unconfirmedWorks: WorkView[];
+  /** 已确认开工的,只留确认时刻(塌缩事实的来源) */
+  confirmedWorks: WorkConfirmedFact[];
 }
 
 export interface AgentDirectoryEntry {
