@@ -218,7 +218,7 @@ Blocker        open → acknowledged → resolved | deferred | rejected
 | `Meeting` + 参会记录 | 实体 + 关联 | `meetings` / `meeting_participants` | 1 Meeting — **M:N** Agent(`PRIMARY KEY(meeting_id, agent_id)`) | `convene` / `meeting_respond` / `meeting_conclude` |
 | `Blocker` + 命中记录 | 实体 + 边 | `blockers` / `blocker_blocks` | 1 Blocker — **M:N** Work | `blocker_open` / `blocker_update` |
 | `ChangeRequest` + 影响记录 | 实体 + 边 | `change_requests` / `change_affects` | 1 Change — **M:N** Work | `change_propose` / `change_review` |
-| `ProjectSession` / `SessionMessage` | 实体 | `project_sessions` / `session_messages` | 1 Project — **1:N** Session(结构允许 N);1 Session — N Message | 平台(建会话、落消息)。`project_id IS NULL` 的那一条 = **接待会话**,全局唯一(§9.3) |
+| 对话(`ProjectSession`)/ `SessionMessage` | 实体 | `project_sessions` / `session_messages` | 对话挂的项目**可空**(迁移 043):1 Project — **0..1** 项目对话 + **N** 交付对话;`project_id IS NULL` 的对话不属于任何项目、可以有很多条;1 对话 — N 消息 | 平台(建对话、落消息)。三种对话 `kind ∈ open | project | delivery`,项目对话每项目恰一条(§9.3) |
 | 记忆 | 实体(跨项目) | `memory_fragments` / `memory_profile` | **不挂项目** | `memory_remember`;只有业务经理持 `memory.write`(设计 2 §11.4) |
 | **待办 Todo** | **投影(读模型)** | **无表** | 每次 tick 现算 | **平台代码**:`collectTodos`(`runtime/dispatcher.ts`) |
 | `WorkStatus` / `ReviewState` / `ArtifactStatus` / `AskStatus` / … | 值对象 | TS 闭合联合 + SQL CHECK | — | 代码评审(改它 = 一次显式评审) |
@@ -2071,9 +2071,10 @@ change_affects(change_id, work_id)                -- ← 修订补入(取代 aff
 -- ⚠️ 表名**不能**叫 conversations / messages:001 已占用这两个名字,而
 --    CREATE TABLE IF NOT EXISTS 撞名时静默无操作(见批次 5 报告)
 project_sessions(id PK, project_id NULL, created_at)
---   ↑ project_id **可空**:那条 NULL 的会话就是**接待会话**(第一个项目之前,
---     全局唯一一条 —— 见 §9.3 与 migrations/012)。非空行不受影响:
---     「一个项目一条连续对话」仍是常态,表结构允许多条只是不为它加约束。
+--   ↑ project_id **可空**:NULL = **没挂项目的对话**(迁移 043;可以有很多条 —— 012 那条
+--     「全局只许一条接待会话」的索引已随 043 删除)。kind ∈ open | project | delivery:
+--     项目对话每项目恰一条(部分唯一索引),交付对话每份交付物一条;对话只归档不删除。见 §9.3。
+「一个项目一条连续对话」仍是常态,表结构允许多条只是不为它加约束。
 session_messages(id PK, session_id, agent_id, kind, content, created_at)
 
 -- BC7 Memory:本设计只定契约,存储形态可替换(见 §8.3)
@@ -2211,41 +2212,69 @@ AgentRuntime
 
 **一处实话**:这个组织图里没有画「项目经理向 worker 分派」的箭头细节 —— 分派是通过 `work.create(assignee)` 落成数据,不是一次通信。分派之后 worker 若有疑问,走的是横向 `ask_role` 回来。
 
-### 9.3 第一个项目之前:接待会话
+### 9.3 项目之前与项目之间:没挂项目的对话
 
-> ⚠️ **2026-12-06(领域模型重构批 2–5):这一节记的是 2026-10-04 的形态,其中三处已被取代,整体重写排在批 6。**
-> ① 「全局唯一一条」不再成立 —— 对话是一等实体(`project_sessions.kind ∈ open | project | delivery`,
-> 挂的项目可空,迁移 043),没挂项目的对话可以有很多条;② 第 2、3 点的能力面只对其余四个角色还成立:
-> 业务经理在没挂项目的对话里工具面不收窄,项目内工具按调用参数里的 `projectId` 挂到项目上(§4.3 规则 0);
-> ③ 第 4 点的「把接待会话的消息迁进新项目、丢掉接待会话」不再发生 —— 立项时**所在的那条对话直接变成
-> 这个项目的项目对话**,消息一条不搬(批 3)。
+> **2026-12-06(领域模型重构批 2–5)按新模型重写**。它取代了 2026-10-04 那一版「第一个项目之前:接待会话」
+> ——那一版为什么存在、又为什么被换掉,留在本节最后的「沿革」里。
 
-**§9.2 画的是一个项目内部的拓扑,它没有回答更前面的那个问题:项目还不存在时,甲方与谁说话?**
+**§9.2 画的是一个项目内部的拓扑。项目还不存在时,甲方与谁说话?项目很多的时候,甲方在哪一个里说话?**
+两个问题是同一个答案:**对话归甲方与业务经理,挂在哪个项目可空。**
 
-这是一个**设计的空白**,不是 UI 的疏忽。它的后果在接口面上很具体:每条用户消息都要 `projectId`(`handleUserMessage(projectId, content)`),`solveToolset` 的作用域门要求项目 `active`,而项目本身只能由 `project_open` 建 —— 于是「第一个项目」这件事在结构上无从发生。上一版前端的临时处置是摆一张 name / client / goal 表单,用户提交时撞上 `project_open` 的参数校验报「goal 不能为空」。**那等于让甲方替业务经理立项** —— 而业务经理是唯一 clientFacing 的角色(§4.3),在这条路上它没有位置。
+**1. 没挂项目的对话 = `project_id IS NULL` 的对话,可以有很多条。**
+数据形状不加新表:同一张 `project_sessions`、同一张 `session_messages`,只是这些行没有项目。三种对话
+(`kind`):`open`(没挂项目)/ `project`(项目对话,**每个项目恰一条** —— 部分唯一索引
+`idx_session_project_conversation`,迁移 043)/ `delivery`(交付对话,每份交付物一条)。对话**只归档不删除**。
 
-所以这一段被正式建模,而不是给它开一个后门:
+**2. 能力面:业务经理不收窄。**
+没挂项目的对话里业务经理的工具面是完整的(§4.3 规则 0)。一次调用挂在哪个项目,只有一处判据
+(`runtime/callProject.ts`):参数里的 `projectId` 优先,其次这条对话挂的项目;解出来之后校验那个项目存在、
+他是成员,再按那个项目把 scope 门过一遍(已收口的项目里只剩读与开下一个版本)。不用项目的工具
+(立项 / 列项目 / 记忆 / 翻对话历史)不带参数就能调;其余不带 `projectId` 又没有挂项目 ⇒ 拒绝,并指路
+「先用 `project_list` 查到 id 再带上」。⚠️ 其余四个角色今天不会在没有项目的上下文里建会话,规则 0 对它们
+仍只放行 `project.open` / `memory.read` / `memory.write`(纵深防御);它们带了 `projectId` 也是原样透传给工具。
 
-**1. 接待会话 = `project_id IS NULL` 的那条会话,全局唯一一条。**
-数据的形状不加新表:同一条 `project_sessions`、同一张 `session_messages`,只是那一条没有项目。唯一性落在**部分唯一索引**上(见 migrations/012)。⚠️ 索引的表达式必须是非空值 —— 写成 `ON project_sessions(project_id) WHERE project_id IS NULL` 是**拦不住的**:UNIQUE 索引里 NULL 互不相等,而部分索引收录的每一行 `project_id` 都是 NULL,于是约束永不触发(实测:连插三条 NULL 会话全部成功)。索引建在 `(project_id IS NULL)` 上才真正约束「接待会话只能有一条」,且非空行不进这个索引 —— 「一个项目一条会话」不受影响。
-
-**2. 接待模式的能力面是「不需要项目」的那几条,不是「除了项目之外的」。**
-`project.open`(立项这件事本身就是接待模式的出口)、`memory.read` / `memory.write`(记忆关于**用户**,项目无关)。项目内能力(`work.*` / `blackboard.*` / `collab.*` / `change.*` / `blocker.*` / `project.read|update|close`)全部被 scope 门挡下。
-
-**3. `client.ask` / `client.message` 在接待阶段不可用 —— 这是刻意的。**
-`ask_client` 落的 `client_question` 是**工件**,而工件必须挂 `project_id`(§6)。所以接待阶段的澄清走**正常对话**:「一次只问一件事、带候选项、带你的倾向」这套纪律不变,变的是通道。它是 `business_manager.align` 里明写的规则 —— 那条规约原本只说「问题必须走 `ask_client`」,在接待阶段并不成立。
+**3. `client.ask` 在没挂项目的对话里要带 `projectId`。**
+`ask_client` 落的 `client_question` 是**工件**,而工件必须挂项目(§6)。所以谈一个**还不存在**的项目时,
+澄清走**正常对话**:「一次只问一件事、带候选项、带你的倾向」这套纪律不变,变的是通道(`business_manager.align`
+明写)。问的是**已有项目**的事 ⇒ 带上 `projectId` 调 `ask_client`,落在那个项目里。
 
 **4. 立项是业务经理的动作,不是甲方的动作。**
-对齐谈拢之后由业务经理调 `project_open`。工具结果**结构化地带回新项目 id**(`ToolResult.data.projectId` → SDK `details` → `runTurn` 的 `openedProjectIds`),宿主据此收口:把接待会话的消息**迁进**新项目的会话、丢掉接待会话、广播 `project_opened` 让前端切过去。不走「解析工具返回的文本抠 id」—— 文案改一个字就会让那条路径静默失效。
+对齐谈拢之后由业务经理调 `project_open`。工具结果**结构化地带回新项目 id**(`ToolResult.data.projectId` →
+SDK `details` → `runTurn` 的 `openedProjectIds`),宿主在**回合结束后**收口(回合中途换上下文会让半个回合的
+输出落进另一个面板):先建仓(`ensureWorkspace`),再定新项目的项目对话是谁 ——
+这条对话没挂项目 ⇒ **它自己变成**那个项目的项目对话(`attachOnProjectOpen`:只改 `kind` / `project_id` 两列,
+**消息一条不搬**);已经挂在某个项目里又立了一个 ⇒ 给新项目当场建一条(`ensureMainSession`)。
+然后广播 `project_opened`(带 `conversationId`)。不走「解析工具返回的文本抠 id」—— 文案改一个字就会让那条路径
+静默失效。⚠️ 没挂项目的对话里那次立项**不敲门铃**(排空器的触发点之一):用户还没看过目标对不对就自动开工,
+等于在他确认之前花他的 token。
 
-**5. 前端没有「创建项目」表单。**
-一个项目都没有时首屏就是接待对话;左栏的「+ 新建」等于「和业务经理谈一个新项目」。立项完成后前端自动切到那个项目,并在那里看见刚才谈过的全部内容(消息已迁入)。
+**5. 前端没有「创建项目」表单,也没有「接待态」。**
+「+ 新对话」= 一条没挂项目的对话(`#/chat?conversation=new`,发出第一句才建行);裸 `#/chat` 打开最近的一条。
+立项之后这条对话的地址不变,刚才谈过的内容都在原地。
 
-**这条界线的意义**:甲方从第一句话起就只与业务经理打交道 —— 包括**第一个项目还不存在**的时候。§4.3 的「甲方那道门只有一个把手」因此没有例外段。
+**6. 「忙」的键跟着对话走。**
+一个回合跑在哪条对话上,忙闩就记在它挂的项目上(没挂项目 = 这条对话自己,`runtime/turnScope.ts`)——
+两条没挂项目的对话各跑各的,互不算忙。业务经理正跑时甲方又说话:落库记账 → 能补话就补进这一轮 →
+补不了排队,那一轮结束后宿主自己续跑(四道闸:轮数上界 / provider 刹车期内不跑 / 每句话的尝试预算 /
+甲方按过停止的不续跑)。
+
+**这条界线的意义**:甲方从头到尾只与业务经理打交道 —— 第一个项目还不存在的时候、项目很多的时候,
+都是同一条路。§9.2 的「甲方那道门只有一个把手」没有例外段。
+
+**沿革(2026-10-04 那一版为什么存在,又为什么被换掉)**:最初每条用户消息都要 `projectId`,作用域门要求项目
+`active`,而项目只能由 `project_open` 建 ——「第一个项目」在结构上无从发生;更早的前端摆过一张 name / client / goal
+表单,等于让甲方替业务经理立项。于是先打了「全局唯一一条接待会话(`project_id IS NULL`)+ 三项能力」这个补丁
+(迁移 012)。它让第一条路通了,代价是**对话成了项目的附属品**(立项要把消息搬进新项目、再删掉原对话),
+业务经理也离不开项目。领域模型重构(2026-12-05 / 06)把它换成了上面这一套。
+
+**留在这儿的一条 SQLite 教训(与模型无关,仍然成立)**:唯一索引里 **NULL 互不相等** —— 写成
+`ON t(project_id) WHERE project_id IS NULL` 的 UNIQUE 索引一行也拦不住(实测:连插三条 NULL 全部成功,
+因为收录进来的每一行在那个列上都是 NULL)。要约束「可空列的某个取值只许一条」,索引得建在**非空值的表达式**上
+(012 当时用的是 `(project_id IS NULL)`);约束「每个项目恰一条」用普通列 + `WHERE kind = 'project'` 的部分索引(043)。
 
 ### 9.4 驱动者循环:谁被唤醒
 
-§9.1–§9.3 描述了拓扑与接待阶段,但没有回答一个更基本的问题:**四个角色里,谁在什么时候真的跑一个回合?**
+§9.1–§9.3 描述了拓扑与没挂项目的对话,但没有回答一个更基本的问题:**四个角色里,谁在什么时候真的跑一个回合?**
 
 在此之前只有两个驱动者:宿主跑业务经理(用户消息触发)、CLI 跑 worker(手工命令)。于是 `project_manager` 与 `quality_reviewer` **从来没有被叫醒过** —— 立项之后组织停在那里,真机实测的形态是 `projects=1, works=0, artifacts=0`。**四个角色定义齐了,但它不是一个组织。**
 

@@ -5,7 +5,11 @@
 > 事实底稿仍是 `DOMAIN-MODEL.md`(端点/闭集/动线),本文与它冲突时**以事实底稿为准**。
 > **起因**:用户对 v3→v5 重构不满,裁决四词目标 —— **低耦合、高内聚、简约、科技办公**;
 > 设计体系参照 Multica(`docs/theming.md` 为其规格书)。
-> **范围**:后端契约冻结不动(62 路由 + WS 事件面 + 读面);前端换骨架迁内脏。
+> **范围**:V2 本身只动前端(那时后端契约冻结:62 条路由 + WS 事件面 + 读面);前端换骨架迁内脏。
+> ⚠️ **2026-12-06**:之后叠加的**领域模型重构**(对话归业务经理、项目 = 列表 + 详情)**改了后端契约**
+> (迁移 043 / 044、WS 指令换成 `{ conversationId }`、73 条路由)—— 那是另一轮,台账在 `AGENTS.md`
+> 「领域模型重构批 1–5」。本文已在重构批 6 按现状整理(§1 / §3 / §4.3 / §6 / §7);
+> 与事实冲突时以 `DOMAIN-MODEL.md` 为准。
 
 ---
 
@@ -13,14 +17,14 @@
 
 这些是 Sansheng 的产品本质,任何视觉/结构重做都不改动它们:
 
-1. **后端零改动**:所有端点、读面、WS 契约照旧消费。
-   > 2026-12-05 的唯一例外:业务经理那条跨项目的流新增两条**只读**读面
-   > (`GET /api/bm/messages`、`GET /api/bm/actions`);既有端点、WS 契约、存储一个没动。
-   > **2026-12-06 更正**:领域模型重构(批 2–4)**改了后端契约** —— 对话成为一等实体(迁移 043 / 044、
-   > 五条读面)、WS 指令换成 `{ conversationId }`、六条旧读面退役(含上面那条 `GET /api/bm/messages`)。
-   > 这一轮是领域模型重构,不在「后端零改动」之内;本设计书的整体重写排在批 6。
-2. **领域正典链**:项目 → 会话线(main/thread)→ 消息;工作项(树+依赖)→ 工件
-   (正文在仓)→ 双裁决(质检 pass/fail + 甲方 accept/reject)→ 交付线 → 收口 → 版本链。
+1. **后端零改动**(指 V2 这一轮):所有端点、读面、WS 契约照旧消费。
+   > 领域模型重构(2026-12-05 / 06)**不在这一条之内** —— 它改了后端契约:对话成为一等实体(迁移 043 / 044、
+   > 对话的五条读面、WS 指令 `{ conversationId }`),并退役了六条旧读面(含 2026-12-05 那条跨项目的流的
+   > `GET /api/bm/messages`;`GET /api/bm/actions` 留给了行动区)。
+2. **领域正典链**:**对话 ──(挂在哪个项目,可空)──▶ 项目**;项目里:工作项(树+依赖)→ 工件
+   (正文在仓)→ 双裁决(质检 pass/fail + 甲方 accept/reject)→ 交付对话 → 收口 → 版本链。
+   对话三种:没挂项目的对话 / 项目对话(每项目恰一条)/ 交付对话(每份交付物一条)——
+   见 `DOMAIN-MODEL.md` §1–§2。
 3. **四个「等甲方」状态点**是动线的心脏:① 确认开工 ② 答问 ③ 验收 ④ 收口同意。
 4. **对话是主轴**:甲方只与业务经理对话;其余角色由排空器驱动,甲方是观察者。
    **业务经理管着很多项目,项目不依附对话**(用户原话「把业务经理单独独立出来,业务经理管着
@@ -58,38 +62,30 @@
 │ │ 左栏    │   页面卡(圆角 page-canvas,浮在 frame 上)      │     │
 │ │ 导航×3  │   ┌────────────────────┐ ┌────────────┐ │     │
 │ │ ────── │   │      页面内容        │ │ 实体详情抽屉 │ │     │
-│ │ 项目列表 │   │                    │ │ (全局,按需) │ │     │
+│对话/项目 │   │                    │ │ (全局,按需) │ │     │
 │ └────────┴──────────────────────────────────────────┘     │
 └───────────────────────────────────────────────────────────┘
 ```
 
 - **页面即卡片**(Multica 布局语言):内容区是圆角页卡,带发丝边,浮在 frame 上;
   frame 与页卡两层底色拉开层级。这是「科技办公」质感的最大来源。
-- **左栏全路由恒在、可折叠**(v5 只在对话页出现 → 修「项目仪表盘藏二级链接」的断裂);
-  项目列表按状态分组:在等你 → 在跑 → 停着 → 进行中 → 已收口(空组不渲染);
-  在跑项目带呼吸脉搏点(全站唯一非用户触发动效)。
-  > **2026-12-05:项目列表只有一级** —— 对话线二级、顶上的接待入口行、「另开一条」都退场
-  > (业务经理的对话是一条跨项目的流,项目是列表,见 §4.2);「+ 谈新项目」在栏头。
-  > ~~**在对话页点项目 = 去那个项目的对话范围**~~;~~在别的页点项目 = 只换当前项目~~
-  > (2026-12-05 稍后:项目页点项目 = 右侧换成它的详情,界面里不再有「当前项目」,见下)。
-  > **2026-12-06(领域模型重构批 4):左栏那一截按页面分** —— 业务经理页是**对话列表**
-  > (`features/chat/ConversationRail.tsx`:今天 / 7 天内 / 更早 + 已归档),项目页才是项目列表
-  > (`HistoryRail`);栏头的入口是「+ 新对话」。去某个项目的对话走带项目名的链接(行动区的行 / 概览的
-  > 计数卡 / 详情页头的「对话」),地址 `toProjectConversation({ id, conversationId })`。
-- **导航 5 项**:对话 / 项目 / 交付物 / 工件 / 记忆。项目恢复一级(仪表盘不该藏在
-  对话页头部链接);设置退为顶栏图标(低频配置);关于保持 `?` 入口;harness 保持深链。
-  > **2026-12-05 更新**:第一项改名「**业务经理**」(仍是 5 项),带「所有项目里等你答 / 验收」
-  > 的徽标 —— 它是跨项目的那一页。
-  > **2026-11-29 更新**:实际形态是 对话 / 项目 / **交付物** / 工件 / 记忆 ——
-  > 「工作项 / 成员」按 2026-11-21 的「工件一等公民」裁决退到工件内部(路由保留作深链),
-  > 而「交付物」按用户裁决回到了一级(「让我验收的东西,我都找不到在哪里」)。
-  > **2026-12-05 更新(领域模型重构批 1):导航收成 3 项 —— 业务经理 / 项目 / 记忆。**
-  > 用户原话「项目是有列表的,项目详情展开才会看到各个工件 交付物啥的」⇒ 交付物 / 工件 /
-  > 工作项 / 成员都是**项目详情里的分段**。项目页 = **左列表 + 右详情**:左栏就是那份列表
-  > (与主区列表共用分组判据 `entities/projectGroups.ts`),点一个项目右侧换成它的详情;
-  > 「+ 谈新项目」只在业务经理页的栏头。「待你验收 N」落在三处:列表每一行、左栏项目行、
-  > 详情页「交付物」页签。**整份设计书按新领域模型的重写排在重构的批 6**(§1.4 那条
-  > 「一条跨项目的流」届时被「对话历史 + 单条对话」取代);本节只记批 1 落地的部分。
+- **左栏全路由恒在、可折叠**(折叠只留导航图标;v5 只在对话页出现 → 修「项目仪表盘藏二级链接」的断裂)。
+  导航以下是哪份列表,**看当前页面**:
+  - **业务经理页 = 对话历史**(`features/chat/ConversationRail.tsx`):今天 / 7 天内 / 更早 + 已归档;
+    栏头的入口是「+ 新对话」(一条没挂项目的对话,发出第一句才建行);
+  - **项目页 = 项目列表**(`HistoryRail`):按状态分组 —— 在等你 → 在跑 → 停着 → 进行中 → 已收口
+    (空组不渲染;分组判据 `entities/projectGroups.ts` 与主区那份列表是同一份);点项目 = 右侧换成它的详情;
+    在跑项目带呼吸脉搏点(全站唯一非用户触发动效);
+  - **记忆页只有导航**(项目与对话列表都与那一页无关)。
+
+  去某个项目的对话走带项目名的链接(行动区的行 / 项目列表每一行 / 详情页头的「对话」),
+  地址 `toProjectConversation({ id, conversationId })`。
+- **导航 3 项**:业务经理 / 项目 / 记忆。交付物 / 工件 / 工作项 / 成员是**项目详情里的分段**
+  (用户原话「项目是有列表的,项目详情展开才会看到各个工件 交付物啥的」);设置退为顶栏图标
+  (低频配置);关于保持 `?` 入口;harness 保持深链。「业务经理」那一项带徽标 = 所有项目里
+  「等你答 / 验收」的总数。
+  > 沿革(只留这一句,免得再翻旧账):2026-11-21 计划 5 页签 → 11-29 实际是 对话 / 项目 / 交付物 / 工件 /
+  > 记忆 → 12-05 第一项改名「业务经理」、当天收成 3 项 → 12-06 左栏那一截按页面分(对话历史 / 项目列表)。
 
 ### 3.2 路由
 
@@ -171,7 +167,7 @@
 | 成员(分段) | `…&section=members&member=…`;全员并发板 + 回合回放 —— 组织内部视角,给想看过程的时刻(`MembersSection`) |
 | 记忆 | 三段(画像/碎片/语料)分段控件不变 |
 | 抽屉 | 三段(事实/关系/内容)与四条纪律不变,升为全局唯一详情面 |
-| 剩余批次(更新) | 批次 3=工件序列完整化(版本链 superseded 前后件/质检结论行/验收入口)+ Works 拆文件;批次 4=成员降级+projects/memory/settings 迁移 |
+| 目录现状(如实记) | V2 批次 3 / 4 里的**目录迁移没有做完**:`routes/Works.tsx` 仍是 2123 行的一个文件(工作项分段);成员 / 记忆 / 关于 / Harness 管理还在 `routes/`,设置在 `components/settings/`;`features/` 今天只有 chat / projects / artifacts / deliverables。见 §6.1 |
 
 ## 5. 视觉体系(深色科技办公)
 
@@ -223,18 +219,29 @@
 ### 6.1 目录(换骨架)
 
 ```
-web/src/
-  app/            App.tsx / AppShell.tsx(frame+页卡+左栏) / router.ts /
-                  conversationAddress.ts(2026-12-06:deepLink.ts 退场)
-  features/       页面域(高内聚):chat · projects · works · members · memory ·
-                  settings · harness · inspector
-  entities/       领域判据纯函数(不 import React):artifact/work/project/question/
-                  verdict/notice/streamCards/dashboard/orgState/timeline/workGraph/
-                  entityMeta/relations
-  shared/         ui/(原语+四缺口) · lib/(api/ws/format/markdown)
-  stores/         connection.ts / projects.ts / conversations.ts / events.ts(跨域;2026-12-06:chat.ts 已删)
-  styles/         tokens.css(层1) / theme.css(层2) / globals.css(语义类,瘦身)
+web/src/                       —— 现状(2026-12-06 逐目录核对)
+  app/            App.tsx / AppShell.tsx(frame+页卡+左栏) / Sidebar.tsx / router.ts /
+                  conversationAddress.ts(deepLink.ts 已退场)
+  features/       chat(11 文件)· projects(列表 + 详情外壳 + 概览 / 记录 / 成本,8 文件)·
+                  artifacts · deliverables
+  routes/         Works.tsx(工作项分段,2123 行)· Members.tsx(成员分段,930 行)·
+                  Memory.tsx · About.tsx · HarnessManage.tsx        ← 还没迁进 features
+  components/     ui(DataState / Help / MetadataStrip / primitives)· shell(TopBar / HistoryRail /
+                  EntityInspector)· members · settings · harness · deliverable · dashboard ·
+                  relations · brand
+  entities/       判据纯函数(不 import React):bmStream / conversations / deliverables /
+                  projectGroups / questionScope / streamCards / turn
+  lib/            api.ts(唯一认识 /api/...)· ws.ts · appSocket.ts · data.ts(取数 hooks,1453 行)·
+                  glossary / vocab / orgState / dashboard / timeline / workGraph / artifactGraph /
+                  relations / entityMeta / platformNotices / deliverable / knowledgeState
+  shared/lib/     markdown / scroll
+  stores/         connection.ts / projects.ts / conversations.ts / events.ts(跨域)/ settings.ts
+  styles/         tokens.css(层1) / theme.css(层2) / globals.css(语义类)
 ```
+
+**目标没变**(页面域进 `features/`、判据进 `entities/`、原语收进一处),但 V2 批次 3 / 4 的搬迁**没做完**;
+最该拆的两处是 `routes/Works.tsx`(2123 行)与 `lib/data.ts`(1453 行)。搬不搬、何时搬是单独一批的事 ——
+几十份哨兵与变异脚本按路径读这些文件(`routes/Works.tsx` 一个路径就有 12 份测试 + 13 处脚本与文档引用)。
 
 ### 6.2 依赖单向规则(哨兵钉住)
 
@@ -263,26 +270,27 @@ entities(共享判据)。
 
 ### 6.4 迁移资产(逻辑不动,只换位置/换皮)
 
-api.ts 契约薄封装 / route.ts+deepLink.ts / 12 件纯函数判据 / DataState·MetadataStrip·
+api.ts 契约薄封装 / router.ts(与对话页的 conversationAddress.ts)/ 纯函数判据 / DataState·MetadataStrip·
 Help(props 不变,按新 token 换皮)/ WS 行为语义(判据与测试随迁)/ 实体脊四纪律。
 
 ## 7. 批次与验收
 
-| 批 | 内容 | 验收 |
-|---|---|---|
-| 0 | 本设计书 + DOMAIN-MODEL 更新 + tokens/theme(旧变量名兼容别名,旧组件照常) + 对比度哨兵 + 依赖哨兵 | typecheck 0 err;tests/web 绿;视觉即刻切换(旧壳新皮) |
-| 1 | app/ 外壳(frame+页卡+左栏恒在+可折叠)+ stores 三域拆分 | 同上;左栏全路由在 |
-| 2 | features/chat(流/行动区/输入/接待);streamCards 改「完结塌缩进流、未完结进行动区」 | 同上 + 真机走检①-④状态点 |
-| 3 | features/works 拆 8-10 文件 + 抽屉接线 | 同上;三视图判据随迁 |
-| 4 | projects/members(回放增强)/memory/settings/harness/inspector | 同上 + 真机八步走检 |
-| 5 | 删旧目录;测试收口;AGENTS.md/HANDOFF 更新 | 全量 `npm test`(除存量 model-catalog 3 红)+ `check:design` 绿 |
+| 批 | 内容 | 验收 | 现状(2026-12-06 核对) |
+|---|---|---|---|
+| 0 | 本设计书 + DOMAIN-MODEL 更新 + tokens/theme(旧变量名兼容别名,旧组件照常) + 对比度哨兵 + 依赖哨兵 | typecheck 0 err;tests/web 绿;视觉即刻切换(旧壳新皮) | ✅ |
+| 1 | app/ 外壳(frame+页卡+左栏恒在+可折叠)+ stores 三域拆分 | 同上;左栏全路由在 | 外壳 ✅;store 三域 ✅(实际落在 2026-12-06 领域模型重构批 4) |
+| 2 | features/chat(流/行动区/输入/接待);streamCards 改「完结塌缩进流、未完结进行动区」 | 同上 + 真机走检①-④状态点 | ✅(「接待态」随领域模型重构退场:裸 `#/chat` 打开最近的一条) |
+| 3 | features/works 拆 8-10 文件 + 抽屉接线 | 同上;三视图判据随迁 | ❌ 未做(`routes/Works.tsx` 仍是 2123 行的一个文件;全局抽屉 `components/shell/EntityInspector.tsx` 已有) |
+| 4 | projects/members(回放增强)/memory/settings/harness/inspector | 同上 + 真机八步走检 | 部分:projects ✅(领域模型重构批 1,`features/projects`);members / memory / settings / harness 仍在 `routes/` 与 `components/` |
+| 5 | 删旧目录;测试收口;AGENTS.md/HANDOFF 更新 | 全量 `npm test`(除存量 model-catalog 3 红)+ `check:design` 绿 | ❌ 未做 |
 
 每批独立提交(锚点已立:`6c8448e`);任一批真机走检不顺,该处回落 v5 形态
 (判据层已隔离,回落成本一个文件)。
 
 > **2026-12-05 / 12-06:领域模型重构六批叠在这份计划之上**(项目 = 列表 + 详情;对话成为一等实体;store 三域
-> 在批 4 真正拆开)。逐批做了什么、判据在哪,见 `AGENTS.md`「领域模型重构」各批那一节;本设计书按新模型的
-> 整体重写排在重构的批 6。
+> 在批 4 真正拆开)。逐批做了什么、判据在哪,见 `AGENTS.md`「领域模型重构」各批那一节。
+> **2026-12-06(重构批 6)**:事实底稿 `DOMAIN-MODEL.md` 已按新模型重写;本文按现状整理了 §1 / §3 / §4.3 /
+> §6 / §7 —— 上面那张表的「现状」列如实记了没做完的搬迁,没有为了好看把 ❌ 写成 ✅。
 
 ## 8. 红线(测试钉住的不可协商项)
 
