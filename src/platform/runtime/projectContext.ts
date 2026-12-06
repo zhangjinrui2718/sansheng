@@ -48,8 +48,18 @@
  *   · **不替它判断**「这次和上次像不像同一个事」—— 那是它的活,提示词里写了
  *     「必要时开下一个版本」,那是**它**的判断;
  *   · 清单为空时**如实说是空的**,不写「你还没有任何项目」这类每回合都会出现的废话。
+ *
+ * ── 领域模型重构批 5(2026-12-06):这里再列「最近谈过的对话」──────────
+ *
+ * 对话归业务经理(批 2 / 批 3:对话挂的项目可空)。新开一条对话时它的会话是新的 ——
+ * 以前谈过什么只存在于库里的别处。界面的左栏有对话列表,**模型看不到界面**:
+ * 于是甲方说「接着上次那个」,它从零问起。这一段把最近几条的**标题**摆进来(只摆标题,不摆正文 ——
+ * 正文要它自己用 `conversation_read` 去读),与上面项目清单同一个纪律:只列结构化的列,不替它判断
+ * 「这次和上次是不是同一件事」。
  */
 import type Database from "better-sqlite3";
+import { CLIENT_FACING_TODO_KINDS } from "@shared/types/platform.js";
+import { listConversations } from "../storage/repo/conversations.js";
 import { getProjectRow, listProjects, loadProjectRoster } from "../storage/repo/projects.js";
 import { getAgent } from "../storage/repo/agents.js";
 import { isProjectRole, type ProjectRole } from "../identity/role.js";
@@ -65,11 +75,11 @@ const STATUS_NAME: Readonly<Record<string, string>> = {
 };
 
 export interface ProjectContext {
-  /** 注入文本。接待会话下是空串。 */
+  /** 注入文本。没挂项目的对话下是「已知的项目」与「最近谈过的对话」那两段。 */
   readonly text: string;
-  /** 一句话摘要(日志/诊断),接待会话下如实说明为什么是空的。 */
+  /** 一句话摘要(日志/诊断);没挂项目的对话下如实说明列了什么。 */
   readonly summary: string;
-  /** 实际注入了哪个项目;`null` = 接待会话 */
+  /** 实际注入了哪个项目;`null` = 这条对话没挂项目 */
   readonly projectId: string | null;
 }
 
@@ -124,8 +134,62 @@ function renderKnownProjects(db: Database.Database): string {
     if (p.parentProjectId !== null) {
       lines.push(`    ↳ 这是上一个项目的下一个版本(parent = \`${p.parentProjectId}\`)`);
     }
-    lines.push(`    要细节用 \`project_read\`(\`${p.id}\`);要接着做就用 \`project_open\` 开下一个。`);
+    // 领域模型重构批 5:没挂项目的对话里业务经理也拿得到 `project_read`(参数 `projectId` 指名),
+    // 这一句提示从此是真的 —— 在那之前它写着「用 project_read」,而那个工具根本不在工具面上。
+    lines.push(
+      `    要细节用 \`project_read\`(参数 projectId 填 \`${p.id}\`);要接着做就用 \`project_open\` 开下一个。`,
+    );
   }
+  return lines.join("\n");
+}
+
+/** 没挂项目的对话里摆几条最近的对话(只摆标题;领域模型重构批 5)。 */
+const RECENT_CONVERSATIONS = 8;
+
+/** 甲方第一句的开头(没起名的对话用它当名字;截短是这里的事,不冒充页头的标题)。 */
+function openingWords(text: string): string {
+  const flat = text.trim();
+  return flat.length > 24 ? `${flat.slice(0, 24)}…` : flat;
+}
+
+/**
+ * 没挂项目的对话注入的另一段:「你最近和甲方谈过这些」(理由见文件头)。
+ *
+ * 只列**没挂项目的那些**(`kind = 'open'`):挂了项目的项目对话 / 交付对话是「某个项目里的事」,
+ * 上面项目清单已经带出了项目 id。一条都没有 ⇒ 返回空串(不写废话)。
+ * 「最后一条」的判据与对话列表同一个函数(`repo/conversations.ts` 的 `listConversations`)。
+ *
+ * ⚠️ **脚下这条对话不列**(`currentConversationId`):它也是 `kind = 'open'`、也有来回,不排掉的话
+ * 模型会在「你以前谈过的」里读到它正身在其中的一条 —— 而它并不知道自己这条对话的 id,
+ * 分不出来,只会白读一遍。
+ */
+function renderRecentConversations(db: Database.Database, currentConversationId: string | null): string {
+  const rows = listConversations(db, {
+    includeArchived: false,
+    clientFacingTodoKinds: [...CLIENT_FACING_TODO_KINDS],
+  })
+    .filter((c) => c.kind === "open" && c.id !== currentConversationId)
+    .slice(0, RECENT_CONVERSATIONS);
+  if (rows.length === 0) return "";
+  const lines: string[] = [
+    "## 平台记录:你最近和甲方谈过的(没挂项目的对话)",
+    "",
+    "**这是平台从库里查出来的,不是甲方这句话里说的。** 这次和上次是不是同一件事,是你的判断。",
+    "",
+  ];
+  for (const c of rows) {
+    const name = c.title !== null
+      ? c.title
+      : (c.firstClientContent !== null ? openingWords(c.firstClientContent) : "(还没起头)");
+    lines.push(
+      `- \`${c.id}\`「${name}」 · 最后一句 ${new Date(c.lastMessageAt ?? c.createdAt).toISOString()}` +
+        (c.projectId !== null ? ` · 后来挂到了项目 \`${c.projectId}\`` : ""),
+    );
+  }
+  lines.push(
+    "",
+    "要看其中一条的来回用 `conversation_read`(带它的 id);全部对话用 `conversation_list`。",
+  );
   return lines.join("\n");
 }
 
@@ -133,11 +197,17 @@ export function renderProjectContext(
   db: Database.Database,
   agentId: string,
   projectId: string | null,
+  opts: { readonly currentConversationId?: string } = {},
 ): ProjectContext {
   if (projectId === null) {
     return {
-      text: renderKnownProjects(db),
-      summary: "(接待会话:列出已知的项目)",
+      text: [
+        renderKnownProjects(db),
+        renderRecentConversations(db, opts.currentConversationId ?? null),
+      ]
+        .filter((s) => s !== "")
+        .join("\n\n"),
+      summary: "(没挂项目的对话:列出已知的项目与最近谈过的对话)",
       projectId: null,
     };
   }

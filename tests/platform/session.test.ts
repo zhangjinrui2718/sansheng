@@ -22,9 +22,11 @@ import {
 } from "../../src/platform/storage/repo/projects.js";
 import { SqliteMemory } from "../../src/platform/memory/sqliteMemory.js";
 import { createPlatformSession, type CreateSessionFn } from "../../src/platform/runtime/agentRuntime/pi/session.js";
-import { classifyToolset } from "../../src/platform/runtime/agentRuntime/pi/toolsAdapter.js";
-import { planAgentSession, type RuntimeDeps } from "../../src/platform/runtime/assembly.js";
+import { classifyToolset, paramNames } from "../../src/platform/runtime/agentRuntime/pi/toolsAdapter.js";
+import { expandCapabilities, type ToolName } from "../../src/platform/harness/capability.js";
+import { ROLE_SPECS } from "../../src/platform/identity/role.js";
 import { TOOL_INDEX } from "../../src/platform/tools/registry.js";
+import { planAgentSession, type RuntimeDeps } from "../../src/platform/runtime/assembly.js";
 import type { ProjectRole, Specialization } from "../../src/platform/identity/role.js";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 
@@ -296,23 +298,73 @@ describe("不变式 · 交出去的工具必须都有实现", () => {
 // 现在有一条 `project_id IS NULL` 的接待会话(见 migrations/012),业务经理在
 // 里面与甲方谈诉求,谈拢了由**它**调 project_open 立项。
 
-describe("createPlatformSession · 接待会话(还没有项目)", () => {
-  it("工具面只有 project_open + 记忆,项目内工具一个都进不去", async () => {
+// 领域模型重构批 5(2026-12-06):此前这里断言「工具面只有 project_open + 记忆」。
+// 那条规则让业务经理在没挂项目的对话里连 project_list / project_read 都没有;现在它不收窄,
+// 一次调用挂哪个项目由参数里的 projectId 决定(端到端的用例在 tests/platform/bm-cross-project.test.ts)。
+describe("createPlatformSession · 没挂项目的对话(业务经理的工具面不收窄)", () => {
+  it("业务经理拿到**完整**工具面 —— 项目内工具也在,挂哪个项目由每次调用的 projectId 决定", async () => {
     const cap: Capture = { opts: null };
     const r = await createPlatformSession(deps, ids.bm, null, { ...OPTS, createSession: fakeSdk(cap) });
     if (!r.ok) throw new Error(r.detail);
 
     expect(r.plan.project).toBeNull();
-    expect([...r.wiring.customToolNames].sort()).toEqual([
-      "memory_remember", "memory_search", "project_open",
-    ]);
-    // 沟通工具必须缺席:client_question 是工件,工件要挂 project_id
-    expect(r.wiring.customToolNames).not.toContain("ask_client");
-    expect(r.wiring.customToolNames).not.toContain("tell_client");
+    expect([...r.wiring.customToolNames].sort()).toEqual(
+      [...expandCapabilities(ROLE_SPECS.business_manager.ceiling)].sort(),
+    );
+    expect(r.wiring.customToolNames).toContain("project_list");
+    expect(r.wiring.customToolNames).toContain("ask_client");
+    expect(r.wiring.customToolNames).toContain("conversation_list");
     // 交给 SDK 的名单与求解结果一致(少给 = 声称有实际没有;多给 = 越权)
     expect([...(cap.opts?.tools ?? [])].sort()).toEqual([...r.plan.tools].sort());
-    // 接待模式没有任何 SDK 内置工具(业务经理本来就不持 code.*)
+    // 没有任何 SDK 内置工具(业务经理本来就不持 code.*)
     expect(cap.opts?.tools ?? []).not.toContain("bash");
+  });
+
+  it("交给 SDK 的工具定义统一多了一个可选 `projectId`(自己声明了的不重复);工具表里的原件没动", async () => {
+    const cap: Capture = { opts: null };
+    await createPlatformSession(deps, ids.bm, null, { ...OPTS, createSession: fakeSdk(cap) });
+    const tools = cap.opts?.customTools ?? [];
+    const propsOf = (name: string): Record<string, unknown> => {
+      const t = tools.find((x) => x.name === name);
+      if (t === undefined) throw new Error(`工具 ${name} 不在交给 SDK 的名单里`);
+      return (t.parameters as unknown as { properties: Record<string, unknown> }).properties;
+    };
+    // 被包进去的:ask_client 自己没有这个参数
+    expect(propsOf("ask_client").projectId).toBeDefined();
+    expect(tools.find((t) => t.name === "ask_client")?.promptSnippet).toContain("projectId");
+    // 自己声明了的(board_list 等 16 个「缺省 = 当前项目」)不重复:参数清单里只出现一次
+    expect(tools.find((t) => t.name === "board_list")!.promptSnippet!.split("projectId")).toHaveLength(2);
+    // 被包的定义 = 原来的参数 + 这一个(没有别的被顺带改动)
+    const original = TOOL_INDEX.get("ask_client")!;
+    const originalKeys = Object.keys(
+      (original.parameters as unknown as { properties: Record<string, unknown> }).properties,
+    );
+    expect(Object.keys(propsOf("ask_client")).sort()).toEqual([...originalKeys, "projectId"].sort());
+    // 原件一个字节没动:角色简报 / `GET /api/harness` 的工具表读的是 TOOL_INDEX
+    expect(paramNames(original)).not.toContain("projectId");
+    expect(paramNames(TOOL_INDEX.get("board_list")!)).toContain("projectId");
+  });
+
+  it("其余四个角色一字不改:工具定义里没有被包进 `projectId`", async () => {
+    for (const id of [ids.pm, ids.wk, ids.cw, ids.qa]) {
+      const cap: Capture = { opts: null };
+      await createPlatformSession(deps, id, "p1", { ...OPTS, createSession: fakeSdk(cap) });
+      for (const t of cap.opts?.customTools ?? []) {
+        const original = TOOL_INDEX.get(t.name as ToolName);
+        if (original === undefined) continue; // 内置 bash 的超时包装,不是平台工具
+        const wrapped =
+          (t.parameters as { properties: Record<string, unknown> }).properties.projectId !== undefined;
+        const own = paramNames(original).split(", ").includes("projectId");
+        expect(wrapped, `${id} 的 ${t.name} 不该被包进 projectId`).toBe(own);
+      }
+    }
+  });
+
+  it("其余角色在没有项目的上下文里仍只拿不用项目的那几个(纵深防御,一行没动)", async () => {
+    const r = await createPlatformSession(deps, ids.pm, null, { ...OPTS, createSession: fakeSdk({ opts: null }) });
+    if (!r.ok) throw new Error(r.detail);
+    expect(r.plan.project).toBeNull();
+    expect([...r.wiring.customToolNames].sort()).toEqual(["memory_search"]);
   });
 
   it("接待模式不校验项目与成员,只校验 agent 存在", async () => {

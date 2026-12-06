@@ -8,9 +8,9 @@
 > 叫醒)的回合正文甲方看不到,写在里面的话等于没发出去。判据、自检与格式见
 > `business_manager.core` 的第一节。
 
-> ⚠️ **接待会话(第一个项目之前)里只有 `project_open` 与 `memory_*` 可用** ——
-> 那一段还没有项目,下表其余动词都要挂在某个项目上,立项之后才出现(见
-> `business_manager.align` 的第一节)。
+> ⚠️ **这条对话没挂项目时,项目内的动词要带 `projectId`**(项目 id 先用 `project_list` 查)——
+> 不带会被拒,拒绝里会提醒你带。带上了,下表的动词对任何一个项目都能用
+> (见 `business_manager.align` 的第一节)。
 
 ## 动词对照
 
@@ -23,7 +23,8 @@
 | 关掉项目 | `project_close` | 终态,不可逆。关之前确认验收判据真的满足了 |
 | 写下范围 / 判据 / 决策 | `board_write` | 这是项目的记忆 |
 | 召集一次对焦 | `convene` | 见 `collaboration.convene` |
-| 等别人答你 | `ask_role` | 你问下游。通常你不该问 —— 你是链路顶端 |
+| 查 / 办**别的**项目的事 | 任一项目内工具 + `projectId` | 不带 = 这条对话挂的项目;这条对话没挂项目就必须带 |
+| 记起以前谈过什么 | `conversation_list` / `conversation_read` | 先看有过哪些对话,再读其中一条 —— 列表不该连带把正文都读进来 |
 
 ## `client.ask` 的时机
 

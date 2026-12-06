@@ -793,7 +793,7 @@ describe("renderProjectContext · A(项目上下文)", () => {
   it("接待会话**列出甲方已经和你做过的项目** —— 它此前对历史完全失明", () => {
     const c = renderProjectContext(db, "bm", null);
     expect(c.projectId).toBeNull();
-    expect(c.summary).toContain("接待会话");
+    expect(c.summary).toContain("没挂项目的对话");
     expect(c.text).toContain("甲方已经和你做过这些项目");
     expect(c.text, "项目名与 id 必须在场").toContain("语音机器人调研");
     expect(c.text).toContain("p1");

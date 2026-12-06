@@ -102,7 +102,11 @@ export type Capability =
   // 用户裁决:「交付物一定是要飞书文档……我想项目经理来操作」。只给项目经理 ——
   // 它的 ceiling 里没有 `code.*`(跑不了 lark-cli),所以由平台替它调、核对之后记账。
   // 粒度是工具级:它发的是**一条已定稿的交付物**,不是「往甲方的飞书里写任意文件」。
-  | "deliverable.publish";
+  | "deliverable.publish"
+  // 对话历史(领域模型重构批 5,2026-12-06):翻**自己与甲方**的往来。对话归业务经理,
+  // 项目只是它可以挂的地方 —— 所以「翻对话」不是「读项目」,不挂在 project.read 下:
+  // 挂过去的话,只想要「列项目」的角色会连带拿到「翻甲方的对话」。只给业务经理。
+  | "conversation.read";
 
 /** 闭合集数组形式 —— 遍历/校验用。顺序与设计文档一致。 */
 export const CAPABILITIES = [
@@ -150,6 +154,7 @@ export const CAPABILITIES = [
   "experience.read",
   "experience.write",
   "deliverable.publish",
+  "conversation.read",
 ] as const satisfies readonly Capability[];
 
 /**
@@ -222,6 +227,7 @@ export const CAPABILITY_GROUP: Readonly<Record<Capability, string>> = {
   "experience.read": "经验库",
   "experience.write": "经验库",
   "deliverable.publish": "交付",
+  "conversation.read": "对话",
 };
 
 /** 一个能力的中文分组(界面用)。键是闭合联合,所以这里不会漏项。 */
@@ -259,7 +265,8 @@ export type PlatformToolName =
   | "own_read" | "own_write"
   | "experience_save" | "experience_retire" | "experience_search" | "experience_read"
   | "deliverable_publish"
-  | "deliverable_classify";
+  | "deliverable_classify"
+  | "conversation_list" | "conversation_read";
 
 export type ToolName = SdkToolName | PlatformToolName;
 
@@ -344,6 +351,9 @@ export const CAPABILITY_TOOLS: Readonly<Record<Capability, readonly ToolName[]>>
   // (给谁看),不是正文(正文仍然不可原地改:那条原则守的是正文与它的哈希 / 产出边)。
   // 与「放到飞书」同一族是刻意的:两件都是**交付物这一族的事**,只给项目经理。
   "deliverable.publish": ["deliverable_publish", "deliverable_classify"],
+  // 领域模型重构批 5:对话历史 —— 列表与正文分开(与 knowledge / blackboard 同一条
+  // 「列表不该连带拿到正文」的粒度纪律;正文会吃光提示词预算)。只给业务经理。
+  "conversation.read": ["conversation_list", "conversation_read"],
 };
 
 /** SDK 内置工具名集合。**必须先于 PLATFORM_TOOLS 初始化** —— 后者在模块加载期

@@ -746,18 +746,60 @@ function intakeCtxFor(agentId: string): ToolRunContext {
   return { db, agent, project: null, now: () => clock, newId: (prefix) => `${prefix}_new${++seq}` };
 }
 
-describe("派发器 · 接待会话(project === null)", () => {
-  it("项目内工具被拒,且拒绝信息可读、带合法清单", () => {
+describe("派发器 · 这次调用没有挂项目(project === null)", () => {
+  it("业务经理:没挂项目又没带 projectId 的项目内调用被拒 —— 拒绝信息指路(先 project_list、再带 projectId)", () => {
+    // 领域模型重构批 5(2026-12-06):业务经理在没挂项目的对话里拿得到完整工具面,
+    // 项目内工具靠调用参数里的 projectId 挂到项目上(由会话包装层先解出那个项目)。
+    // 走到这里的「没有项目」= 这条对话没挂项目、这次调用也没带。
     const r = dispatch("project_read", {}, intakeCtxFor(ids.bm!));
     if (r instanceof Promise) throw new Error("project_read 是同步工具");
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.code).toBe("denied");
-      expect(r.message).toContain("接待会话");
-      // 回灌接待模式真正可用的能力 —— 模型的下一步动作靠它
+      expect(r.message).toContain("这条对话没挂项目");
+      expect(r.message).toContain("project_list");
+      expect(r.message).toContain("projectId");
+      // 回灌**不用项目也用得了的工具**(工具级)—— 模型的下一步动作靠它
       expect(r.alternatives).toContain("project_open");
+      expect(r.alternatives).toContain("project_list");
+      expect(r.alternatives).toContain("conversation_list");
       expect(r.alternatives).not.toContain("project_read");
     }
+  });
+
+  it("其余角色一字没动:项目经理在没有项目的上下文里仍是旧说法(接待会话 + 那三项能力)", () => {
+    const r = dispatch("project_read", {}, intakeCtxFor(ids.pm!));
+    if (r instanceof Promise) throw new Error("project_read 是同步工具");
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.code).toBe("denied");
+      expect(r.message).toContain("接待会话");
+      // 回灌的是**他的** ceiling 里那几项,不是业务经理的那份(project_list 不在项目经理的
+      // 接待能力面里:它属于 project.read,按能力放行)
+      expect(r.alternatives).toContain("memory_search");
+      expect(r.alternatives).not.toContain("project_list");
+      expect(r.alternatives).not.toContain("project_read");
+    }
+  });
+
+  it("「不用项目的工具」那份名单只对业务经理生效:项目经理在没有项目的上下文里调 project_list 仍被拒", () => {
+    // 名单是按**工具**登记的(project_list 与 project_read 共用 project.read)。派发器若不分角色地
+    // 看它,项目经理就会在没有项目时拿到 project_list —— 那不是「其余角色一字没改」。
+    const r = dispatch("project_list", {}, intakeCtxFor(ids.pm!));
+    if (r instanceof Promise) throw new Error("project_list 是同步工具");
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.code).toBe("denied");
+      expect(r.message).toContain("接待会话");
+    }
+  });
+
+  it("不用项目也用得了的工具,在没有项目时照常可调:project_list 与对话历史", async () => {
+    const listed = dispatch("project_list", {}, intakeCtxFor(ids.bm!));
+    if (listed instanceof Promise) throw new Error("project_list 是同步工具");
+    expect(listed.ok, "project_list 不读 ctx.project,没有项目时也该能用").toBe(true);
+    const conversations = await dispatch("conversation_list", {}, intakeCtxFor(ids.bm!));
+    expect(conversations.ok, "conversation_list 同上").toBe(true);
   });
 
   it("接待模式下可用的工具照常工作:project_open 能立项", () => {

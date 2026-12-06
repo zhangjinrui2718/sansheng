@@ -19,6 +19,10 @@
   (`hub.runningTurns()`,重启即清零)/ 库里的工作项与 `collectTodos` 的待办 / 落库痕迹。
   `runtime: "unavailable"` 是**读不到**,不是「空闲」—— 前端不许把它渲染成后者。
   工件页的产出图靠 `ArtifactView.workId`(migration 014 的产出边)把工件挂回环节。
+- **业务经理在任何一条对话里都能办任何一个项目的事**(2026-12-06,领域模型重构批 5):对话挂的项目可空
+  (批 2–4),项目内工具按**调用参数里的 `projectId`** 挂到项目上,不带就是这条对话挂的项目;两个新工具
+  `conversation_list` / `conversation_read` 让它翻得到自己与甲方的历史。⚠️ 只对业务经理生效,其余四个角色
+  一字没改(见下面「领域模型重构批 5」一节)。
 - **导航现在是左栏 3 项**:**业务经理**(2026-12-05 起改名,原「对话」—— 2026-12-06 领域模型重构批 4 起那一页是
   **对话历史 + 单条对话**:左栏是对话列表,主区是选中的那一条,见下面「领域模型重构批 4」一节;12-05 到 12-06
   之间那一版「一条跨项目的对话 + 左栏项目列表」是过渡形态,记在「业务经理跨项目对话 + 项目列表」一节)/
@@ -170,12 +174,13 @@
   (`SKILL.md` + 可选脚本 / `mcp.json`),角色自己写、**不经放行**下一轮生效(用户裁决),人只有「停用」这一个刹车
   (成员页角色 harness 卡);经验库按角色隔离、跨项目,每轮开工前把最相关的三条旧经验摆在任务前面。
   同批关掉了 SDK 对项目目录的自动装载(`.pi/`、`AGENTS.md`):**会话里进什么只由平台决定**。
-- 基线:**3549 passed / 3 failed / 194 test files**(2026-12-06 领域模型重构批 4 提交前实测,分支
-  `feat/conversation-model`;此前记的是 3461 / 4 / 190(批 3)、3415 / 4 / 189(批 2)、3386 / 4 / 188(批 1)——
-  批 4 比批 3 多 88 条 —— 明细(新加的七份哨兵、退役的测试)见批 4 一节)。3 条红**全是**
-  model-catalog(工作区里 pi-ai 版本漂移,先于 2026-11-22 批次存在);批 3 记的第 4 条 ——
-  `d1-d4-parallel-projects` 的 ③b(**全量负载下才红,单跑恒绿**)—— 批 4 的两遍全量都是绿的:
-  它是偶发,不是修好了。
+- 基线:**3617 passed / 4 failed / 196 test files**(2026-12-06 领域模型重构批 5 提交前实测,分支
+  `feat/conversation-model`;
+  批 4 是 3549 / 3 / 194、批 3 是 3461 / 4 / 190、批 2 是 3415 / 4 / 189、批 1 是 3386 / 4 / 188 ——
+  各批多出来的是什么,见各批一节;批 5 比批 4 多 69 条)。4 条红里 3 条是 model-catalog(工作区里 pi-ai
+  版本漂移,先于 2026-11-22 批次存在);第 4 条 —— `d1-d4-parallel-projects` 的 ③b(**全量负载下才红,
+  单跑恒绿**;批 5 提交前跑的几遍全量里它都红了,而同一时段对批 4 的提交 `8e93b07` 跑的两遍全量**同样红**
+  ⇒ 与这几批无关,是当时的机器负载;当场单跑 11/11 绿)—— 它是偶发,不是修好了。
 - **角色中文名只有一处**:`src/platform/runtime/org.ts` 的 `ORG`(播种 / `roleDisplayName()` /
   `RoleHarnessView.displayName` / **系统提示里的「# 你的角色:X」**全走它);
   前端兜底表 `web/src/lib/vocab.ts` 的 `ROLE_LABEL` 必须逐项相同,由
@@ -189,8 +194,8 @@
   (把旧写法喂回去,它当场变红)。这是本项目第 3 类静默失败(坏掉的检查返回了看起来正常的答案)的一次复发。
 - 日志只走 stdout:`~/.sansheng/logs/sansheng.log` 恒为 0 字节,别去 tail 它。
 
-## 源码地图(`find src -name '*.ts' | wc -l` = 117 —— 2026-12-06 批 3 核对:多出来的两个是
-`runtime/queuedTask.ts` 与 `runtime/turnScope.ts`;批 2 时是 115,批 1 是 114,此前写着 107)
+## 源码地图(`find src -name '*.ts' | wc -l` = 119 —— 2026-12-06 批 5 核对:多出来的两个是
+`runtime/callProject.ts` 与 `tools/conversations.ts`;批 3 时是 117,批 2 是 115,批 1 是 114,此前写着 107)
 
 ```
 src/cli/                 CLI 入口(index.ts + paths.ts)
@@ -204,13 +209,14 @@ src/platform/runtime/    boot session turn execution assembly promptAssembly pen
                          ownKitContext(每轮拼进任务的「你自己的东西」:相关经验 + 自己的仓库)
                          turnScope(一个回合的**上下文**:忙闩 / 会话池 / 在飞登记表 / 运行态读面共用的键)
                          queuedTask(「带上甲方在忙时排的话」的任务正文:排空器与宿主续跑共用一份)
+                         callProject(一次工具调用挂在哪个项目:工具定义怎么包 / 解出项目 / 被拒后的下一步,纯函数)
 src/platform/runtime/agentRuntime/  AgentRuntime 端口(types.ts:RuntimeSession /
                          RuntimeEvent / RuntimeSessionFactory)+ `pi/` 适配器
                          (session 工厂 / events 翻译 / toolsAdapter / mcpConfig /
                          providers)—— 换运行时 = 在这里加一个适配器目录(见下
                          「AgentRuntime 端口」一节)
-src/platform/tools/      工具层:`ls *.ts` 20 个文件、**54** 个平台工具定义 + registry.ts 的 dispatch()
-                         (2026-12-05 核对;此前写着 19 / 53 —— 038 加了 schedule.ts、041 加了 deliverable_publish)
+src/platform/tools/      工具层:`ls *.ts` 21 个文件、**56** 个平台工具定义 + registry.ts 的 dispatch()
+                         (2026-12-06 批 5 核对;此前写着 20 / 54 —— 批 5 加了 conversations.ts)
 src/platform/mcp/        MCP:server 目录 / secret 存储 / 角色授权 / 求解 / pi 配置转换(见下「MCP」一节)
 src/platform/codeservice/ 代码服务:port.ts(端口)+ git.ts(真实现,盘上核对仓库)
 src/platform/feishu/     飞书文档:port.ts(端口)/ larkCli.ts(进程层)/ docs.ts(真实现:导入·读回核对·健康退避)/
@@ -230,7 +236,7 @@ src/platform/client/     ClientChannel 端口
 shared/types/            跨端协议类型(platform.ts / settings.ts)
 ```
 
-工具表合计 **61 个工具 = 54 平台 + 7 SDK 内置**,能力 **44** 条(2026-12-05 实测)—— 这几个数字由 `check:design`
+工具表合计 **63 个工具 = 56 平台 + 7 SDK 内置**,能力 **45** 条(2026-12-06 批 5 实测)—— 这几个数字由 `check:design`
 (能力/工具)与 `tests/platform/client.test.ts` 的哨兵(已实现工具数)每次核对。
 
 > **不要按「单向分层」的假设推理依赖方向。** 实测 `identity ↔ harness` 之间有**值级 import 环**(`src/platform/identity/role.ts` 从 `src/platform/harness/capability.ts` 取能力表,`src/platform/harness/authorize.ts` 从 `src/platform/identity/role.ts` 取 `ROLE_SPECS`),`transport` 也会向上引 `host`。这是现状,不代表可以随手加新的反向依赖。
@@ -307,6 +313,11 @@ shared/types/            跨端协议类型(platform.ts / settings.ts)
 > **粒度是工具级,不是能力级。** `blackboard.read` 展开成 `board_list` + `board_read`;按能力授权会让「只想看列表」连带拿到「按 id 读任意工件正文」。
 
 真正拦住一次非法调用的还有 `src/platform/tools/registry.ts` 的 `dispatch()`:工具存在吗 → 角色的 ceiling 给过吗(**再判一次**,因为会话可能是旧配置下建的)→ 调用期门 → 执行。
+
+> ⚠️ **2026-12-06(领域模型重构批 5)起,对业务经理「作用域」多一个来源**:调用参数里的 `projectId` 优先,
+> 其次这条对话挂的项目 —— 求解期的规则 0 对它不收窄,调用期按解出来的那个项目把 scope 门**再过一遍**
+> (`runtime/callProject.ts` + `harness/authorize.ts` 的 `scopeGateAtCall`)。其余四个角色一字没改。
+> 见下面「领域模型重构批 5」一节。
 
 > **L2 集合文件现在真的有读者了(批次 19 接线)。** `bootPlatform` 把 `toolSetFor` 交给 `RuntimeDeps`,读盘在 `src/platform/harness/toolSet.ts`:`<dataDir>/harness/tools/{role}.json` 的 `allow` 在上界内**收窄**工具面,`deny` 优先。它**突破不了** `ROLE_SPECS` 的 `ceiling` —— 要放开上界仍然只能改代码。
 >
@@ -2618,6 +2629,133 @@ M4 地址丢项目 id · M5 档位顺序换 · M6 「没有」编一件充数 ·
 M8 工作项列表复活 · M9 页面自己判档位 · M10 卡片不是链接)。
 **基线 2366 passed / 124 files**。
 
+## 领域模型重构批 5:业务经理能办任何一个项目的事 + 翻得到自己的历史(2026-12-06 · 工具 + 提示词)
+
+**批 2–4 让对话归业务经理、挂的项目可空;这一批让它在任何一条对话里都办得了事、也想得起以前谈过什么。**
+在此之前的规则是「没挂项目的对话只给三项能力」(立项 / 两条记忆,`harness/authorize.ts` 的 `INTAKE_CAPABILITIES`)
+⇒ 甲方新开一条对话问「上次那个项目怎么样了」,它连 `project_read` 都调不了,而任务正文里写着「要细节用
+`project_read`」(`runtime/projectContext.ts`;调了就被拒);界面上有对话历史,而它的每条会话只记得自己那一条。
+**这一批只动业务经理;其余四个角色一字没改。**
+
+### 做了什么(每条都能对着代码核出来)
+
+1. **一次调用挂在哪个项目,只有一处判据**(`runtime/callProject.ts`,纯函数):面向甲方的角色(只有业务经理)
+   的调用,参数里的 `projectId` 优先,其次这条对话挂的项目。项目存在不存在、它是不是成员、那个项目还在不在
+   进行中,**都不在这里判** —— 那是 `buildToolContext` 与 `scopeGateAtCall` 的事(各只有一处)。
+   其余四个角色:`clientFacing === false` ⇒ 参数原样透传、项目就是对话挂的那个(`resolveCallProject` 第一行)。
+2. **交给 SDK 的工具定义**(`withCallProjectArg`,只对业务经理的会话):项目内工具统一一个可选 `projectId`。
+   三种情况 —— 原本没有的**多一个**;**自己声明的 15 个**不重复加、只把说明换成同一句(原件写的是「缺省 = 当前项目」,
+   没挂项目的对话里没有「当前项目」,那句话会让它不带);**不用项目的工具原样**(立项 / 列项目 / 记忆 / 翻对话 ——
+   它们没有项目可挂)。⚠️ `TOOL_INDEX` 里的原件一个字节不动:角色简报(`tools/briefs.ts`)与 `GET /api/harness` 读的都是原件。
+3. **会话包装层只接线**(`agentRuntime/pi/session.ts` 的 3.0 那一段):解出项目 → **按那个项目**组装 ctx
+   (不存在 / 不是成员 ⇒ 如实拒,并附下一步)→ **按那个项目把 scope 门再过一遍**(`scopeGateAtCall` ——
+   与求解期是同一个函数,不另写一份)。会话的工具面是按「这条对话挂的项目」算的,被点名的那个项目还在不在
+   进行中,它没算过 —— 不重过的话,从一条进行中的对话就能往一个已收口的项目里写东西。
+4. **求解期的规则 0 换了**(`authorize.ts` 的 `scopeGateAtSolve`):没挂项目时业务经理**不收窄**;其余角色仍只拿
+   不用项目的那三项(它们今天不会在没有项目的上下文里建会话,留着是纵深防御)。**`tools/registry.ts` 的 `dispatch()` 第 2.5 步**:这次调用没有项目时,业务经理看 `isProjectFreeTool` —— **按工具登记**
+   (`PROJECT_FREE_TOOLS`:`project_list` 与 `project_read` 共用 `project.read`,按能力放行会连带放开后者);
+   其余角色仍看 `isIntakeCapability`(能力级)。拒绝说清下一步:先用 `project_list` 查到 id,再带上 `projectId` 重试。
+5. **两个新工具**(`tools/conversations.ts`,能力 `conversation.read`,只给业务经理):`conversation_list`
+   (有过哪些对话:哪一种 / 挂的项目 / 最后一句的时间与开头;可按项目筛,缺省不列归档)与 `conversation_read`
+   (一条对话的来回;分页,游标 `beforeAt` + `beforeId` 成对)。三条纪律:
+   - **列表与正文分开**(与 knowledge / blackboard 同一条粒度纪律);
+   - **读的是「甲方屏上看得到的」行**(`isExchangeRow`,行级纯函数):先用与前端那条流、HTTP 读面
+     `GET /api/conversations/:id/messages` **同一个预筛**取窗口,再逐行过一遍 —— 过程行(`tool` / `thinking`)、
+     行首 `[未播报]` 的工作记录、内部待办叫醒的回合都不算。预筛是前端判据的**超集**:不再过一遍的话,模型会把
+     工具结果读成「我当初跟甲方说的话」。窗口按预筛翻页、攒够为止(一个忙碌的项目对话里头一页滤完可能一句不剩);
+   - **工具层不拼标题**(页头的标题只有 `transport/views.ts` 一处;工具给的是原料:服务端给的标题 / 项目名 /
+     甲方第一句的开头)。
+6. **没挂项目的对话,任务正文里列最近谈过的对话**(`renderProjectContext` 的 `renderRecentConversations`):
+   最多 8 条没挂项目的对话,只摆标题与最后一句的时间(正文要它自己用 `conversation_read` 读);**脚下这条不列**
+   (`runTurn` 把 `sessionId` 交给它 —— 不排掉的话,它会在「你以前谈过的」里读到正身在其中的一条,而它并不知道
+   自己这条对话的 id);一条都没有整段不出现。项目清单那一句从此是真的:`project_read`(参数 projectId 填 `<id>`)
+   —— 在那之前它写着「用 project_read」,而那个工具根本不在没挂项目的对话的工具面上。
+7. **提示词单元三份**(`business_manager.core` / `.align` / `.protocol`):「接待会话」那套说法全部换成「这条对话
+   没挂项目」;写明项目内工具带 `projectId`、id 先用 `project_list` 查、已收口的项目里只剩「读」和「开下一个版本」、
+   翻历史用哪两个工具。⚠️ **提示词单元是落盘的副本**:你的实例要到成员页的角色 harness 卡里「恢复出厂」
+   (三份业务经理单元)才吃得到这一批 —— 平台不会替你改,也没有「出厂有新版」的提示。
+8. **登记与文档**:工具 54 → 56、能力 44 → 45;两份设计文档的联合 / 展开表 / 计数 / 矩阵 / 业务经理 ceiling 与
+   出厂 allow 同步(`design-conformance` 45 条全绿、`check:design` E1–E14)。设计 1 §9.3(「第一个项目之前:接待会话」)
+   顶上加了「已被批 2–5 取代」的更正,正文留到批 6 整体重写。
+
+### 写哨兵时抓到的三处(都是这一批自己写出来的,已修,各有变异钉着)
+
+1. **不用项目的工具也被包了 `projectId`**:统一包装原来不分工具,连 `project_open` 都多出这个参数,而参数说明写着
+   「这条对话没挂项目时**必须带**」⇒ 第一个项目都没建的那条对话里,模型只能去编一个 id(然后被拒)。
+   对着 `project_open(projectId?)` 这个形状看到的(变异 W1)。
+2. **`conversation_read` 分页取错一头**:跨页累计的行没按时间排、又从头切 ⇒ 返回「最旧两条」却写着「还有更早的」。
+   分页那条用例第一遍就红了(变异 C6 / C7)。
+3. **过程行会混进「你说的话」**:预筛是前端判据的超集,甲方触发的回合里 `tool` 行也放行(变异 C1 / C2)。
+
+### 判据(哨兵 + 真跑的变异)
+
+- **新哨兵(平台)**:`tests/platform/call-project.test.ts`(**19** 条,纯函数:工具定义怎么包 / 这次调用挂哪个项目 /
+  被拒后的下一步)· `tests/platform/bm-cross-project.test.ts`(**44** 条,端到端 —— 过**真的会话工厂 + 真的 SDK
+  适配壳 + 真的派发器 + 真的工具**,只有 SDK 那一层是假的):跨项目读与写落在点名的项目上 / 没带被拒并指路 /
+  不存在被拒 / 不是成员被拒 / 已收口与已暂停的项目读在写不在 / 不用项目的六个工具不带参数就能调 /
+  其余四个角色一字没改 / 两个新工具(行级判据的全组合矩阵、分页、忙碌对话、截断、筛选)/ 最近谈过的对话
+  (含 `runTurn` 那条接线)/ 提示词单元与新规则对得上 / 能力表里的每个平台工具都真的登记在注册表里。
+- **老测试随迁(判据一条没丢)**:`authorize`(60,条数没变)· `session`(23 → 26)· `tools`(70 → 73)· `client`(30)· `tool-briefs`(10)·
+  `dispatcher`(71,条数没变)。`dispatch()` 第 2.5 步的三个方向各一条:业务经理的拒绝指路 / 其余角色仍是旧说法 / 「不用项目的工具」
+  名单只对业务经理生效。
+- **变异(2026-12-06 实测)**:新脚本 `.probe/mutation-bm-cross-project.py`(**58 条:58 红** + 1 条等价变异退役(S8);循环内复原、每条点名是哪条测试变红)。
+  **第一遍是 51 红 / 7 条没咬合(W3 / W10 / S1 / A2 / A3 / R1 / K3)** —— 没有一条是「改测试去迎合」:两条是我点名点错了(W3 / A3:变异其实被别的用例抓住了,只是不在我点名的那条上),
+  五条是**判据真的不够**(W10 / S1 / A2 / R1 / K3):其余角色的「下一步」要在「会话建好之后被移出项目」那条路上
+  才观察得到;「project_open 没有 projectId」单独一条抓不到「不包」(要有一个**只有被包才有**的工具);
+  「不用项目的工具原样」是按名单自己循环的,名单少一项它也跟着少(要单独钉「列项目必须在名单上」——
+  否则是个死结:拒绝叫它先用 `project_list` 查,而 `project_list` 自己就被拒);拒绝里只查 `project_list`
+  这个词不够(回灌的名单里本来就有它,要查**正文**里那句指路);注册表 ↔ 能力表原本没有一条「声称的每个平台工具
+  都真的登记了」的哨兵(只有按能力的 `capabilitiesWithoutTools` 与手数的 56)⇒ 补了。补完 7 条逐条重跑全部变红。
+- **旧脚本靶文件被这一批碰到的 48 条重跑**(一条一次进程):`mutation-long-turns` 19 条(R1 / T13 / W1–W11 / S1–S3 /
+  L1–L3 —— `turn.ts` 那一行 `renderProjectContext` 调用与 `session.ts`)· `mutation-own-kit` 23 条(L1–L5 / T1 /
+  F5–F28 的一部分 —— `projectContext.ts` / `turn.ts`)· `mutation-duties` 4 条(K20 / K21 / C1 / C2)·
+  `mutation-multica-borrow` 2 条(M1 / M2):**48/48 实测变红**(19 / 23 / 4 / 2;每条都是 Failed Tests 级的红 ——
+  这四份脚本自己就不认 Transform failed / Failed Suites)。跑完拿 `rsync -rnc` 对着跑之前的快照逐字核对:0 个文件不同。
+  这四份旧脚本仍是「`finally` 里整批复原」的模板 ⇒ **一条一次进程**(每条都从干净的树出发,不留残留)。
+- **审计旧脚本锚点时发现两处失配,先于领域模型重构就存在**(`7b7c9f4` 上同样对不上,不是这几批弄的):
+  `mutation-own-kit.py` 的 F18(`host/serve.ts` 里那一行已经不在)与 `mutation-duties.py` 的 K3
+  (`tools/duty.ts` 里那句出现了两次)—— 没修,记在这里。
+
+### ⚠️ 几处容易读错的地方
+
+- **「带 `projectId`」只对业务经理生效。** 其余四个角色带了也原样透传给工具:`board_list` / `board_write` 自己那道
+  「本次会话属于项目 X,不能往 Y 写」照旧拦;**但另外 13 个自带 `projectId` 的工具没有那道闸**(见下面「还没做的」)。
+- **求解期放行 ≠ 调用期放行。** 没挂项目的对话里业务经理的工具面是完整的;一次调用最后挂在哪个项目、那个项目还在不在
+  进行中,是调用期的事(`scopeGateAtCall`)。
+- **`conversation.read` 不是项目内能力**:它不在任何 project-scoped 前缀里 ⇒ 挂在已收口项目上的对话照样读得到。
+  `conversation_list` 自己声明的那个 `projectId` 是**筛选条件**(「只列挂在这个项目上的对话」),不是「挂在哪个项目上」。
+- **「不用项目的工具」是按工具登记的名单,不是从能力推出来的**:名单上的工具必须真的不读 `ctx.project`
+  (端到端那六个逐个调过)。改名单要同时过 `call-project.test.ts` 的全量不变式。
+- **拒绝里的 `alternatives` 与正文说的是两件事**:正文叫它「带上 projectId 重试」,回灌的名单是「现在不带参数也能用的」。
+
+### 还没做的(如实记)
+
+- **其余四个角色的 `projectId` 没有统一校验(先于这一批存在;这一批按方案「一字不改」没有动)。** 16 个工具自己声明了
+  `projectId`(`conversation_list` 的那个是筛选条件;其余 15 个写的是「缺省 = 当前项目」):`board_list` / `board_write`
+  有「不能往别的项目写」那道闸;**另外 13 个**
+  (`project_read` / `project_update` / `project_close` / `work_create` / `work_list` / `blocker_open` / `blocker_list` /
+  `change_propose` / `change_list` / `ask_list` / `convene` / `wakeup_create` / `wakeup_list`)对非业务经理角色是
+  「参数指向哪个项目就读写哪个项目」,不校验成员。今天五个角色在每个项目里都是成员(`ensureProjectOrg`),
+  所以实际暴露面是「跨项目」而不是「进不去的项目」;要收口的方向是把 `resolveCallProject` 那一套推广到全部角色
+  (按参数解项目 + 成员校验 + 按那个项目过 scope 门),得单独一批、带自己的哨兵 —— 没夹带。
+- **没挂项目的对话里 MCP 仍是零个 server**(`mcp/solve.ts` 的 `solveMcpFor` 在 `project === null` 时按「intake」返回空解 ——
+  它是**按会话**解的,不看每次调用的 `projectId`):从没挂项目的对话里点名一个项目办事,拿得到那个项目的平台工具,
+  拿不到给它那个角色的 MCP 服务(以及自己仓库里的 MCP)。那条「接待阶段不连外部系统」的界线是有意留的,没顺手放开。
+- **没有与真 SDK / 真模型实测**(同批 3 / 批 4):模型看到多出来的 `projectId` 会不会带、被拒之后会不会照着指路自纠、
+  新开一条对话时会不会去翻历史 —— 都只有假会话层面的证据。真模型冒烟开跑前先问用户。
+- **提示词单元要人点「恢复出厂」**:落盘的副本不会自己更新,平台也不提示「出厂有新版」(见上面第 7 条)。
+- **旧词「接待会话」还留在约百处注释、日志标签与纵深防御的文案里**(`requireProject` 的失败说法、`authorize.ts` 给
+  其余角色的拒绝说法、`serve.ts` 的日志称呼):模型实际看得到的说明里已经没有它,批 6 随 `session → conversation`
+  改名一并清。
+- **其余 29 份变异脚本仍然没有补「循环内复原」**(同批 4;这一批只把靶文件被碰到的 48 条一条一次进程重跑了)。
+- **上线不可逆**:同批 3(043 + 044 之后旧构建读不懂新类别 / 新列)—— 重启活实例之前先备份库,且要用户点头。
+  ⚠️ 写这一批时活实例**仍然没有重启**(跑的是批 3 之前的服务端代码,托管的前端是新的)。
+- **基线**:**3617 passed / 4 failed / 196 test files**(批 5 提交前实测;批 4 是 3549 / 3 / 194 —— 多 69 条 =
+  `call-project` 19 + `bm-cross-project` 44 + `session` 3 + `tools` 3,多 2 个测试文件)。4 条红里 3 条是 model-catalog;
+  第 4 条是 `d1-d4-parallel-projects` 的 ③b:提交前跑的几遍全量里它都红了,**同一时段在批 4 的提交 `8e93b07`
+  上跑的两遍全量同样红**(3548 / 4)⇒ 不是这一批弄的;当场单跑 11/11 绿。它断言的是「B 的聊天回合在 A 那段
+  500ms 之内结束」—— 全量并行时这一句不成立。
+
 ## 数据与存储
 
 - 迁移在 `migrations/`:**007–010 建平台表**,**011 把旧系统的 7 张表 DROP**(`blackboards` / `conversations` / `messages` / `fragments` / `user_profile` / `agent_states` / `fragments_vec`),**012 接待会话**(重建 `project_sessions` 放宽 `project_id` 可空,已登记进 `INTENTIONAL_REBUILDS`),**013 排空器状态**(`works.review_state` + `dispatch_events` + `dispatch_attempts`,纯加法),**014 产出边**(`artifacts.work_id` + 一条部分索引,纯加法),**015 放宽 `dispatch_events.kind`**(加 `work_cancelled`;闭集**只能靠重建表**放宽,已登记进 `INTENTIONAL_REBUILDS`),**016 交付物 kind**(重建 `artifacts`),**017 交付会话**(`project_sessions.deliverable_artifact_id` + `channel`,纯加法),**018 `turn_usage` 表**(纯加法),**019 会话消息的封套**(`session_messages.origin_source` + `trigger_kind`,纯加法;两列各有自己的 CHECK),**020 `client_questions` 台账**,**021 `review_verdicts`**,**022 `session_messages.todo_kind`**(纯加法、**不建 CHECK** —— 取值域随 `TODO_KINDS` 变,闭集在读写两侧的 TS 里),**023 项目版本链**(`projects.version` + `parent_project_id`,`ON DELETE SET NULL`),**024 对话一等实体**(`project_sessions.kind` + `title`;`kind` **有** CHECK —— 两值闭集,与 022 相反),**025 交付物类型**(`artifacts.deliverable_type` + 一条部分索引,纯加法),**026 执行角色一分为二 + 交付物类型加 `code_service`**(⚠️ **重建两张表**:`agents` 的 role 闭集 4→5 值并改名 + `artifacts` 的 `deliverable_type` 闭集 1→2 值;两张都登记进 `INTENTIONAL_REBUILDS`),**027 工件正文落文件**(⚠️ **重建 `artifacts`**:`body TEXT` → `body_path` / `body_sha256` / `body_bytes` 三列 NOT NULL + `commit_sha` 可空;登记进 `INTENTIONAL_REBUILDS`。**它故意不走「建 _new → 拷 → 改名」**:没有数据要拷(用户明确「老数据全不要」),而改名法会让「`artifacts` 被多个迁移创建」这条登记**当场过期**;数据安全改由一条会响的前置检查承担 —— `CHECK (n = 0)`,非空库上**响亮失败并整体回滚**,而不是静默清空)。
@@ -2731,7 +2869,9 @@ cron 与条件唤醒如实不做)。
   与「它自己写的段落」长得一样。**任何声称「已识别外部内容」的字段都是假话。**
 - **可见性(2026-11-14 已收口一半)**:**工具面按调用者所在项目隔离**(`tools/knowledge.ts`
   的 search/read 都传 `ctx.project`;接待会话在授权层就被拒 —— `knowledge.read` 不进
-  `INTAKE_CAPABILITIES`,工具内的 null 守卫是第二道)。**人的读面保持全局**
+  `INTAKE_CAPABILITIES`,工具内的 null 守卫是第二道;⚠️ 2026-12-06 批 5:那份名单此后只管其余四个角色 ——
+  业务经理在没挂项目的对话里拿得到 `knowledge_*`,不带 `projectId` 时由派发器第 2.5 步拒并指路,不是在授权层
+  收窄)。**人的读面保持全局**
   (记忆页是单一甲方的观测面,by design)。**scope 列决定不建**:`project_id` 就是 scope,
   而「global」没有写入口(闭集每值须有真写入口,025 纪律);`tainted` 也没有写入口
   (平台判不了外部内容,§7.1)⇒ 同样不建 —— 已改为 KNOWN_GAPS 新条目。
@@ -3500,6 +3640,11 @@ providers),全仓 grep `@earendil-works` 在 `src/` 里**只命中这个目录**
 > 对话挂的项目(没挂项目 = 这条对话自己)。这一页**前端一个字没改**,仍发 `send { projectId }`:服务端在
 > `transport/hub.ts` 的 `resolveSend` 里翻译(过渡形状,批 4 随这一页重做一起删)。立项之后**那条对话自己
 > 变成项目对话**,不再把接待段的消息搬走 —— 下面几段里「接待会话的消息被搬进新项目」的说法从此是历史。
+>
+> ⚠️ **2026-12-06 更正(领域模型重构批 5)**:工具层**已经**跟上 —— 业务经理在任何一条对话里都能办任何一个
+> 项目的事(调用参数里的 `projectId`)。上面「25 个工具的入口门 `requireProject`」「业务经理必须是项目成员才
+> 拿得到工具面」两句对它不再是约束的全部:工具面不收窄,**每次调用**按点名的那个项目校验存在与成员。
+> 见「领域模型重构批 5」一节。
 
 ### 批 1.0:判据收口(已完成)
 

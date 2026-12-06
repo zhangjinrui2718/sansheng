@@ -80,7 +80,8 @@ describe("每个工具都有 brief(名称 / 来源 / 能力 / 分组 / 作用)",
     // (experience_*,040)。
     // 59 → 60:2026-11-29 的把文档交付物放到飞书一条(deliverable_publish,041)。
     // 60 → 61:2026-11-30 的给已有交付物改分类一条(deliverable_classify,042)。
-    expect(ALL_TOOLS.length).toBe(61);
+    // 61 → 63:2026-12-06 领域模型重构批 5 的对话历史两条(conversation_list / conversation_read)。
+    expect(ALL_TOOLS.length).toBe(63);
   });
 
   it("**平台工具的作用 === 注册表里的 description**(不是这里另抄的一份)", () => {
@@ -90,7 +91,8 @@ describe("每个工具都有 brief(名称 / 来源 / 能力 / 分组 / 作用)",
     // 正样本:注册表本身非空,否则上面那圈是空转
     // 38 → 41 → 44(038 唤醒三条)→ 46(039 职责功课两条)→ 52(040 自己的仓库两条 +
     // 经验库四条)→ 53(041 放到飞书一条):同上。**手工数** —— 它是「有没有人偷偷加工具」的哨兵。
-    expect(TOOL_INDEX.size).toBe(54);
+    // 54 → 56(2026-12-06,领域模型重构批 5:对话历史两条)。
+    expect(TOOL_INDEX.size).toBe(56);
   });
 
   it("SDK 内置 7 个:各有一句**中文**说明(照抄英文描述不算补)", () => {

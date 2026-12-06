@@ -227,6 +227,12 @@ const TARGETED_CAPS: ReadonlySet<Capability> = new Set<Capability>([
  *   - `code.*` —— 业务经理的 ceiling 里没有它,而接待会话的 agent 固定是业务经理
  *     (宿主接线),所以这一族不在接待模式的实际工具面上。
  */
+/**
+ * ⚠️ **领域模型重构批 5(2026-12-06)起,这份名单只管其余四个角色。** 面向甲方的角色(只有业务经理)
+ * 在没挂项目的对话里**工具面不收窄**(见 `scopeGateAtSolve` 的规则 0):它管着很多项目,
+ * 「这条对话没挂项目」只说明项目内工具得在调用参数里带上 `projectId`,不说明它只能立项和记事。
+ * 四个执行 / 管理角色今天不会在没有项目的上下文里建会话 —— 这条规则留着是纵深防御,不是常态路径。
+ */
 const INTAKE_CAPABILITIES: ReadonlySet<Capability> = new Set<Capability>([
   "project.open",
   "memory.read",
@@ -246,6 +252,34 @@ export function isIntakeCapability(cap: Capability): boolean {
 /** 接待模式的能力面(报告 / 报错文案用;顺序稳定,便于断言)。 */
 export function intakeCapabilities(): readonly Capability[] {
   return CAPABILITIES.filter((c) => INTAKE_CAPABILITIES.has(c));
+}
+
+/**
+ * **不读 `ctx.project` 的工具**(没有项目也用得了)。按**工具**登记,不按能力 ——
+ * 与求解期「粒度是工具级」同一条纪律:`project_list` 与 `project_read` 共用 `project.read`,
+ * 按能力放行会连带放开后者(`project_read` 没有项目可读)。
+ *
+ * 谁在用:调用期(`tools/registry.ts` 的 `dispatch`)判「这次调用没有挂项目时还许不许调」。
+ * 面向甲方的角色看这份名单;其余角色仍看 `INTAKE_CAPABILITIES`(它们那份是能力级,一行没动)。
+ *
+ * ⚠️ 名单上的工具必须真的不读 `ctx.project`(立项 / 列项目 / 记忆 / 对话历史)——
+ * 一个读项目却登记成「不用项目」的工具,会在没项目的调用里拿到 `ctx.project === null` 然后崩在半路。
+ */
+const PROJECT_FREE_TOOLS: ReadonlySet<ToolName> = new Set<ToolName>([
+  ...expandCapabilities(["project.open", "memory.read", "memory.write"]),
+  "project_list",
+  "conversation_list",
+  "conversation_read",
+]);
+
+/** 这个工具没有项目也用得了(见 `PROJECT_FREE_TOOLS`)。 */
+export function isProjectFreeTool(tool: ToolName): boolean {
+  return PROJECT_FREE_TOOLS.has(tool);
+}
+
+/** 不用项目也用得了的工具名(拒绝时回灌给模型用;顺序稳定)。 */
+export function projectFreeTools(): ToolName[] {
+  return [...PROJECT_FREE_TOOLS];
 }
 
 // ── 工具 → 能力 反查 ─────────────────────────────────────────────
@@ -382,9 +416,14 @@ function scopeGateAtSolve(
 ): CallVerdict {
   const spec = ROLE_SPECS[agent.role];
 
-  // 规则 0:**接待模式**(还没有项目)。
-  // 只放行项目无关的能力 —— 名单与理由见 INTAKE_CAPABILITIES。
+  // 规则 0:**这条会话没有挂项目**(`project === null`)。
+  //   · 面向甲方的角色(只有业务经理):**不收窄**(领域模型重构批 5,2026-12-06)。它管着很多项目;
+  //     「这条对话没挂项目」只说明项目内工具得在调用参数里带上 `projectId` —— 调用期由会话包装层
+  //     解出这次调用挂哪个项目,再按那个项目重过本门(`scopeGateAtCall`)。
+  //     ⚠️ 这里放行的是**求解期**;一次调用最后挂在哪个项目、那个项目还在不在进行中,是调用期的事。
+  //   · 其余角色:只放行项目无关的能力 —— 名单与理由见 INTAKE_CAPABILITIES。
   if (project === null) {
+    if (spec.clientFacing) return { ok: true };
     if (INTAKE_CAPABILITIES.has(cap)) return { ok: true };
     if (cap === "client.ask" || cap === "client.message") {
       return {
@@ -444,6 +483,19 @@ function scopeGateAtSolve(
 }
 
 // ── 调用期 ───────────────────────────────────────────────────────
+
+/**
+ * **调用期**再过一遍求解期的 scope 门 —— 给「一次调用可以挂在别的项目上」的那条路用
+ * (领域模型重构批 5:`runtime/agentRuntime/pi/session.ts` 的逐调用包装)。
+ *
+ * 求解期的门是会话建立时按**那条对话挂的项目**算的;业务经理在一次调用里点名了另一个项目,
+ * 那个项目的状态(进行中 / 已暂停 / 已收口)它没算过。这里按**这次调用实际挂的项目**重算:
+ * 项目已收口 ⇒ 只有「说话」那三类还行(与 `DIALOGUE_SURVIVES_CLOSURE` 同一份名单)。
+ * 只收不依赖调用参数的规则 —— 与求解期是同一个函数,不另写一份。
+ */
+export function scopeGateAtCall(cap: Capability, agent: Agent, project: Project | null): CallVerdict {
+  return scopeGateAtSolve(cap, agent, project);
+}
 
 export interface CallContext {
   readonly agent: Agent;

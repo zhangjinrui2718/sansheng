@@ -165,7 +165,8 @@ describe("能力面已完整(BC5 接线前置)", () => {
     // (experience_save / experience_retire / experience_search / experience_read,040)。
     // 52 → 53:2026-11-29 的把文档交付物放到飞书一条(deliverable_publish,041)。
     // 53 → 54:2026-11-30 的给已有交付物改分类一条(deliverable_classify,042)。
-    expect(registrySnapshot().implemented).toBe(54);
+    // 54 → 56:2026-12-06 领域模型重构批 5 的对话历史两条(conversation_list / conversation_read)。
+    expect(registrySnapshot().implemented).toBe(56);
   });
 
   it("client 工具已注册", () => {

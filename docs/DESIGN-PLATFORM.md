@@ -1258,6 +1258,10 @@ export type Capability =
   // 读回核对之后记账;发的只能是一条已定稿的文档交付物,不是任意文件(见本文件
   // 「交付物放到飞书」一节)。
   | "deliverable.publish" // deliverable_publish:导入飞书 + 读回核对 + 记账
+  // 对话历史(领域模型重构批 5,2026-12-06):对话归业务经理、挂的项目可空(迁移 043)。
+  // 它管着很多项目,而在此之前它自己翻不到自己的历史 —— 界面左栏有对话列表,模型的每条会话
+  // 只记得自己那一条。只给业务经理:这是它与甲方的往来,别的角色没有理由读。
+  | "conversation.read" // conversation_list / conversation_read:翻对话列表与一条对话的来回
 ```
 
 > **2026-10-03 补录**:上表在首版里漏了 8 条,全部属于同一类缺陷 —— **有动词却无法发现动词的输入**。最严重的两条是 `collab.meeting.respond` / `collab.meeting.conclude`:§5.4 描述了完整的会议流程并引用了这两个动词,但联合里没有定义,意味着**会议一旦发起就永远无法表态、无法收尾**。另外 `collab.read` 是修这一批时发现的同类问题:`collab.answer` 要 `askId`,但没有任何能力能**发现**待答的提问。
@@ -1313,8 +1317,9 @@ export type Capability =
 | `experience.write` | `experience_save`, `experience_retire` | `experience_save`: kind(lesson\|research), title, content, source?, noteId?, sourceProjectId? · `experience_retire`: noteId, reason | 新建或改写一条(research 必带 source;在用上限 500 条)/ 把一条标成退休(不再被检索到,读得到、改得活) |
 | `duty.run` | `duty_run_open`, `duty_run_close` | `duty_run_open`: steps[]（title, criterion, 1–3 步）· `duty_run_close`: done, notDone, nextChange, gaps, learned, cause?, steps[]（done, note?） | 功课记录:开工写下这一轮的功课、收工写自省(有失败时 `cause` 必填)。只给业务经理(039) |
 | `deliverable.publish` | `deliverable_publish`, `deliverable_classify` | `deliverable_publish`: artifactId, file?(项目仓里的 Markdown 成稿,相对路径), retryIncomplete? · `deliverable_classify`: artifactId, audience | 飞书文档的地址(平台导入、读回核对过是完整的、记了账);「导入不完整」如实报并给出处置 / 改了分类的确认。只给项目经理(041、042) |
+| `conversation.read` | `conversation_list`, `conversation_read` | `conversation_list`: projectId?, limit?, includeArchived? · `conversation_read`: conversationId, limit?, beforeAt?+beforeId? | 对话列表(id / 哪一种对话 / 挂的项目 / 最后一句的时间与开头)/ 一条对话里能上甲方屏的来回(单条超长截断;还有更早的给出游标)。只给业务经理(2026-12-06,领域模型重构批 5) |
 
-**44 条 capability 展开成 61 个工具。**
+**45 条 capability 展开成 63 个工具。**
 
 > 2026-10-16:35 → 37 条(MCP 的 `mcp.read` / `mcp.grant`)、45 → **48** 个工具
 > (新增 `mcp_list` / `mcp_grant` / `mcp_revoke` 三条 —— **是三条不是两条**,
@@ -1331,6 +1336,9 @@ export type Capability =
 > (`deliverable_publish` —— 把文档交付物放到飞书,只给项目经理)。
 > 2026-11-30(042):44 条不变、60 → **61** 个工具(`deliverable_classify` —— 给**已有**的
 > 交付物改分类;挂在 `blackboard.write` 下,因为它改的是一条工件的**分类标签**而不是正文)。
+> 2026-12-06(领域模型重构批 5):44 → **45** 条(`conversation.read`)、61 → **63** 个工具
+> (`conversation_list` / `conversation_read` —— 业务经理翻自己与甲方的历史)。同批还改了授权的一条规则:
+> 面向甲方的角色在**没挂项目的对话**里工具面不收窄,项目内工具按调用参数里的 `projectId` 挂到具体项目上(§4.3)。
 
 ### 3.3 角色解析:工具收角色,存储存 agent
 
@@ -1475,6 +1483,9 @@ effective = Solve(agent, project, userToolSet)
 ── 调用期(模型真正发起调用时)──────────────────────────────────
   6. WriteKindGate(cap, params.kind, spec)          ← 第三维,见 §4.4
   7. 目标门(collab.ask / collab.escalate 的 target 须在本项目内)
+  7.5 面向甲方的角色:这次调用挂哪个项目 = params.projectId ?? 对话挂的项目
+      (runtime/callProject.ts)→ 按**那个项目**重过 ScopeGate(scopeGateAtCall;2026-12-06)
+      —— 没挂项目又没带 ⇒ 拒绝,并告诉它先用 project_list 查
 ```
 
 **粒度是工具级,不是能力级。** 集合文件列的是工具名,而 `blackboard.read` 这类能力展开成多个工具(`board_list` + `board_read`)。若按能力粒度授权,用户只写 `allow: ["board_list"]`(只想让它看列表)就会连带拿到 `board_read`(按 id 读任意工件正文)—— **那是用户没要的权限**。所以有效工具面是工具的集合,能力集只是由它反推出来的**报告字段**。
@@ -1501,8 +1512,18 @@ function WriteKindGate(cap: Capability, spec: RoleSpec, call: ToolCall): GateRes
 ### 4.3 ScopeGate —— 本设计的关键规则
 
 ```ts
-function ScopeGate(cap: Capability, agent: Agent, project: Project): GateResult {
+function ScopeGate(cap: Capability, agent: Agent, project: Project | null): GateResult {
   const spec = ROLE_SPECS[agent.role];
+  // 规则 0:这条对话没有挂项目(project === null)
+  //   · 面向甲方的角色(clientFacing,只有业务经理):**不收窄**(2026-12-06,领域模型重构批 5)。
+  //     它管着很多项目 —— 项目内工具在调用期按参数里的 projectId 挂到具体项目上,
+  //     再按**那个项目**重过本门(上面第 7.5 步)。这里放行的只是求解期。
+  //   · 其余角色:只放行项目无关的能力(project.open / memory.read / memory.write)
+  if (project === null) {
+    if (spec.clientFacing) return GRANT;
+    if (INTAKE_CAPABILITIES.has(cap)) return GRANT;
+    return DENY("这条对话没有挂项目");
+  }
   // 规则 1:client.* 是本角色固有的属性,与项目无关
   if (cap === "client.ask" || cap === "client.message") {
     return spec.clientFacing ? GRANT : DENY(`角色 ${spec.role} 不是客户接口`);
@@ -1530,6 +1551,21 @@ function ScopeGate(cap: Capability, agent: Agent, project: Project): GateResult 
 连上 —— 那一次连接要 spawn 进程 / 出网,比多给一个工具贵得多。
 
 **规则 1 就是「甲方只与业务经理交互」的机器表达。** 判定依据是 `ROLE_SPECS[agent.role].clientFacing` —— **代码内常量,全局,不可变**。即便用户往 `planner.json` 里手写 `"client.message"`,求解器也会在 scope 这一步拒掉,并把原因落到 `blockedByScope` 里对用户可见 —— 沿用 7-E/7-O 的 fail-closed + 可见性纪律。
+
+**规则 0 对业务经理的例外(2026-12-06,领域模型重构批 5)**:对话归业务经理、挂的项目可空之后,
+「这条对话没挂项目」不再等于「只能立项和记事」。求解期对它不收窄;调用期由会话包装层
+(`runtime/agentRuntime/pi/session.ts`)先解出**这次调用挂哪个项目**(`runtime/callProject.ts`,纯函数):
+
+1. 调用参数里的 `projectId` 优先(项目内工具的入参在交给模型之前统一多这一个可选项;本来就声明的 16 个不重复加);
+2. 没带 ⇒ 这条对话挂的项目;
+3. 两者都没有 ⇒ 拒绝这次调用,并告诉它先用 `project_list` 查到 id 再带上;带了但项目不存在、或它不是那个项目的成员
+   ⇒ 同样拒绝(与「工具每次调用按『这个角色在这个项目里』重算权限」是同一处,没有第二条路);
+4. 解出项目之后按**那个项目**把本门再过一遍(`scopeGateAtCall` —— 与求解期是同一个函数,不另写一份):
+   已收口 / 已暂停的项目里只剩「说话」那几项(`DIALOGUE_SURVIVES_CLOSURE`),求解期没算过那个项目的状态。
+
+**与项目无关的工具按工具登记,不按能力**(`authorize.ts` 的 `PROJECT_FREE_TOOLS`):立项、列项目、记忆、翻对话历史。
+`project_list` 与 `project_read` 共用 `project.read` —— 按能力放行会连带放开后者(它没有项目可读),
+与上面「粒度是工具级」是同一条纪律。其余四个角色一字没改(它们的会话今天不会建在没有项目的上下文里)。
 
 比原设计更强的一点:因为 `clientFacing` 不再是运行时数据,它**不存在被数据篡改的路径**。原先「项目成员表里给项目经理加个 clientFacing」这种误配置,现在在结构上就不可能发生。
 
@@ -2176,6 +2212,13 @@ AgentRuntime
 **一处实话**:这个组织图里没有画「项目经理向 worker 分派」的箭头细节 —— 分派是通过 `work.create(assignee)` 落成数据,不是一次通信。分派之后 worker 若有疑问,走的是横向 `ask_role` 回来。
 
 ### 9.3 第一个项目之前:接待会话
+
+> ⚠️ **2026-12-06(领域模型重构批 2–5):这一节记的是 2026-10-04 的形态,其中三处已被取代,整体重写排在批 6。**
+> ① 「全局唯一一条」不再成立 —— 对话是一等实体(`project_sessions.kind ∈ open | project | delivery`,
+> 挂的项目可空,迁移 043),没挂项目的对话可以有很多条;② 第 2、3 点的能力面只对其余四个角色还成立:
+> 业务经理在没挂项目的对话里工具面不收窄,项目内工具按调用参数里的 `projectId` 挂到项目上(§4.3 规则 0);
+> ③ 第 4 点的「把接待会话的消息迁进新项目、丢掉接待会话」不再发生 —— 立项时**所在的那条对话直接变成
+> 这个项目的项目对话**,消息一条不搬(批 3)。
 
 **§9.2 画的是一个项目内部的拓扑,它没有回答更前面的那个问题:项目还不存在时,甲方与谁说话?**
 

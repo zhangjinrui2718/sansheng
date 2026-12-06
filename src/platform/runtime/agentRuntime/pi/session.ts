@@ -58,6 +58,9 @@ import {
 import { classifyToolset, toSdkTools } from "./toolsAdapter.js";
 import { composeSystemPrompt } from "../../promptAssembly.js";
 import { dispatch } from "../../../tools/registry.js";
+import { scopeGateAtCall } from "../../../harness/authorize.js";
+import { ROLE_SPECS } from "../../../identity/role.js";
+import { callProjectHint, declaresProjectId, resolveCallProject, withCallProjectArg } from "../../callProject.js";
 import { toLoadedMcpConfig } from "./mcpConfig.js";
 import { armRuntimeApiKey, platformModelRuntime } from "./providers.js";
 import { log } from "../../../../shared/log.js";
@@ -347,9 +350,11 @@ export async function reloadSessionResources(loader: ResourceLoader): Promise<vo
 /**
  * 为一个 agent 在某个项目里建立会话。
  *
- * `projectId === null` = **接待会话**(第一个项目之前,见 migrations/012):
- * 工具面由 `planAgentSession(deps, agentId, null)` 决定 —— 只有
- * `project_open` / `memory_*`,项目内工具根本进不了 SDK 的名单。
+ * `projectId === null` = **这条对话没有挂项目**(新诉求、随口聊;领域模型重构批 2 起
+ * 对话挂的项目可空)。工具面由 `planAgentSession(deps, agentId, null)` 决定:
+ *   · 业务经理(唯一面向甲方的角色)**不收窄** —— 它管着很多项目,项目内工具靠调用参数里的
+ *     `projectId` 挂到项目上(下面 3.0 那一层;批 5,2026-12-06);
+ *   · 其余角色只拿不用项目的那几个(它们今天不会在这种上下文里建会话,留着是纵深防御)。
  *
  * **失败一律显式返回**,不抛异常 —— 会话建立是启动路径,异常会以栈回溯的形式
  * 出现,而调用方本可以给出一句可读的原因。
@@ -385,19 +390,56 @@ export async function createPlatformSession(
   }
 
   // 3. 包壳。上下文由 dispatchOne 每次调用现取(见上),
-  //    所以这一层壳里没有任何逻辑 —— 它只搬元数据。
-  const customTools = toSdkTools(split.platformTools, (tool, args) => {
-    const c = buildToolContext(deps, agentId, projectId);
+  //    所以这一层壳里没有任何逻辑 —— 它只搬元数据;下面 3.0 那一段的判断
+  //    也都在纯函数里(`runtime/callProject.ts` / `harness/authorize.ts`),这里只接线。
+  //
+  // 3.0 领域模型重构批 5(2026-12-06):面向甲方的角色(只有业务经理)的调用可以挂在
+  //     **别的项目**上 —— 参数里的 `projectId` 优先,其次这条对话挂的项目。
+  //     · 交给 SDK 的那一份工具定义统一多包一个可选 `projectId`(没挂项目的对话里,
+  //       模型得看得见这个参数才会带);
+  //     · 每次调用按**解出来的那个项目**组装 ctx(项目不存在 / 不是成员 ⇒ `buildToolContext`
+  //       如实拒,并附下一步),再按那个项目**重过一遍 scope 门**(`scopeGateAtCall`):
+  //       会话的工具面是按「这条对话挂的项目」算的,被点名的那一个项目还在不在进行中,
+  //       它没算过 —— 不重过的话,从一条进行中的对话就能往一个已收口的项目里写东西;
+  //     · 其余四个角色:参数原样、项目就是对话挂的那个,一个字不改(`resolveCallProject` 的第一行)。
+  const clientFacing = ROLE_SPECS[plan.agent.role].clientFacing;
+  const callTools = clientFacing ? withCallProjectArg(split.platformTools) : split.platformTools;
+  const customTools = toSdkTools(callTools, (tool, args) => {
+    const call = resolveCallProject({
+      args,
+      conversationProjectId: projectId,
+      clientFacing,
+      toolDeclaresProjectId: declaresProjectId(tool),
+    });
+    if (!call.ok) {
+      return { ok: false as const, code: "invalid_args" as const, message: call.message };
+    }
+    const c = buildToolContext(deps, agentId, call.projectId);
     if (!c.ok) {
       // 逐调用重新校验 —— 项目可能在会话中途被关闭,或把该 agent 移出;
-      // 接待会话则可能在同一条会话里刚被 project_open 建出了项目。
+      // 没挂项目的对话则可能在同一条会话里刚被 project_open 建出了项目;
+      // 面向甲方的角色还可能点名了一个不存在、或者不属于自己的项目。
       return {
         ok: false as const,
         code: "denied" as const,
-        message: `工具调用被拒:${c.detail}`,
+        message: `工具调用被拒:${c.detail}${callProjectHint(clientFacing, c.reason)}`,
       };
     }
-    return dispatch(tool.name, args, c.ctx);
+    if (clientFacing) {
+      const gate = scopeGateAtCall(tool.capability, c.ctx.agent, c.project);
+      if (!gate.ok) {
+        return {
+          ok: false as const,
+          code: "denied" as const,
+          message:
+            `工具调用被拒:${gate.denial.reason}` +
+            (gate.denial.alternatives !== undefined && gate.denial.alternatives.length > 0
+              ? `\n合法取值:${gate.denial.alternatives.join(" | ")}`
+              : ""),
+        };
+      }
+    }
+    return dispatch(tool.name, call.args, c.ctx);
   });
 
   // 3.1 内置 `bash` 的默认超时与封顶(2026-11-25)—— 只有拿得到 `bash` 的角色才包。

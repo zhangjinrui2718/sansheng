@@ -245,6 +245,9 @@ export const ROLE_SPECS: Readonly<Record<ProjectRole, RoleSpec>> = {
       // ⚠️ 职责的**建与改**不在这里:那是甲方在设置页做的事(HTTP `/api/duties`),
       // 做成工具就等于让模型替甲方预先授权。
       "duty.run",
+      // 领域模型重构批 5(2026-12-06):翻自己与甲方的对话历史 —— 对话归业务经理,
+      // 新开一条对话的它得知道以前谈过什么。只给业务经理(别的角色没有「翻它」这件事)。
+      "conversation.read",
     ],
     writeKinds: ["project_brief", "decision", "note"],
     promptUnits: [

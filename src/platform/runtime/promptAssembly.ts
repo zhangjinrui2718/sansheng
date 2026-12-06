@@ -148,6 +148,8 @@ const CAPABILITY_LABEL: Readonly<Record<Capability, string>> = {
   "work.review_verdict": "给出审查结论(通过 / 不通过)",
   "schedule.manage": "排一个到点的自我提醒",
   "deliverable.publish": "把一份定稿的文档交付物放到飞书",
+  // 领域模型重构批 5(2026-12-06):只给业务经理。
+  "conversation.read": "翻你与甲方的对话历史",
 };
 
 /*

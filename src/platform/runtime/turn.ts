@@ -930,8 +930,8 @@ export async function runTurn(opts: RunTurnOptions): Promise<TurnResult> {
   // ── 项目上下文注入(A)──
   // **与待办同一个位置、同一条理由**:都是「每回合现算的现场」。拼进系统提示
   // 会把建立那一刻的快照当成永久事实(理由全文见 projectContext.ts 文件头)。
-  // 接待会话返回空串,这里无脑拼接 —— 那条路径的行为与改动前完全一致。
-  const ctx = renderProjectContext(opts.db, opts.agentId, pid);
+  // 没挂项目的对话列出已知的项目与最近谈过的对话(脚下这条不列),这里无脑拼接。
+  const ctx = renderProjectContext(opts.db, opts.agentId, pid, { currentConversationId: opts.sessionId });
   // 「你自己的东西」(经验库 + 自己的仓库,040):与项目上下文同一个位置、同一条理由 ——
   // 每回合现算的现场。没有这组能力的角色拿到空串,拼出来的文本逐字不变。
   const ownKit = renderOwnKit(opts.db, opts.agentId, {
