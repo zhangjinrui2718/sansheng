@@ -31,6 +31,7 @@ import { insertProject } from "../../src/platform/storage/repo/projects.js";
 import { insertWork, getWork } from "../../src/platform/storage/repo/works.js";
 import { listPendingDispatchEvents } from "../../src/platform/storage/repo/dispatch.js";
 import type { CreateSessionFn } from "../../src/platform/runtime/agentRuntime/pi/session.js";
+import { projectConversationId } from "./_conversations.js";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -271,7 +272,7 @@ describe("宿主 · 看门狗接进了两条执行路径", () => {
   it("② 聊天路径:无进展到点 ⇒ 业务经理那条会话被 abort,并广播 turn_timeout", async () => {
     await startHost({ turnIdleMs: 40 });
     seedProject(null);
-    ws!.send(JSON.stringify({ type: "send", projectId: "p1", content: "在吗" }));
+    ws!.send(JSON.stringify({ type: "send", conversationId: projectConversationId(host!.booted.deps.db, "p1"), content: "在吗" }));
     expect(await until(() => errorEvents("turn_timeout").length > 0), "甲方必须被告知这一轮超时收尾").toBe(true);
     expect(h.abortedRoles).toContain("business_manager");
   });

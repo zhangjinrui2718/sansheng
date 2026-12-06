@@ -20,8 +20,8 @@ import { DataState, remoteListOf } from "@/components/ui/DataState";
 import { EmptyState, PageHeader, Pill, toneColor } from "@/components/ui/primitives";
 import { groupProjects } from "@/entities/projectGroups";
 import { excerpt, fmtTime, projectStatusLabel, projectStatusTone } from "@/lib/vocab";
-import { toHash } from "@/app/router";
-import { useChatStore } from "@/stores/chat";
+import { toHash, toProjectConversation } from "@/app/router";
+import { useProjectsStore } from "@/stores/projects";
 import { listErrorOf, type ListError } from "./screen";
 import type { ProjectSummary } from "@shared/types/platform";
 
@@ -35,9 +35,9 @@ export function ProjectListPage({
   onNew: () => void;
 }) {
   // App 统一取列表(它在所有路由下都挂着,且按 projectsRevision 重拉)—— 这里只读。
-  const projects = useChatStore((s) => s.projects);
-  const loading = useChatStore((s) => s.projectsLoading);
-  const error = useChatStore((s) => s.error);
+  const projects = useProjectsStore((s) => s.projects);
+  const loading = useProjectsStore((s) => s.projectsLoading);
+  const error = useProjectsStore((s) => s.error);
   return <ProjectList projects={projects} loading={loading} error={error} onPick={onPick} onNew={onNew} />;
 }
 
@@ -148,11 +148,11 @@ function ProjectRow({ project: p, onPick }: { project: ProjectSummary; onPick: (
           </span>
         </button>
         <a
-          href={toHash({ route: "chat", params: { project: p.id } })}
+          href={toHash(toProjectConversation(p))}
           className="ss-meta flex-none"
           data-role="project-row-chat"
           style={{ color: "var(--cyan)", textDecoration: "underline dotted", textUnderlineOffset: 3 }}
-          title="去业务经理的对话,只看这个项目说过的"
+          title="去这个项目和业务经理的对话"
         >
           对话
         </a>

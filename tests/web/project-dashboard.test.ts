@@ -165,8 +165,24 @@ describe("「现在最要紧的一件事」:档位顺序", () => {
       }),
     );
     expect(t.key).toBe("next_waiting_client");
-    // 对话页的范围地址自带项目(不带范围就落不到这个项目的提问上)
+    // 还不知道这个项目的项目对话是哪一条(`conversationId` 可省)⇒ 按项目的旧地址,
+    // 它自带项目(不带就落不到这个项目的提问上);由地址助手对齐到那条项目对话
     expect(t.to).toEqual({ route: "chat", params: { project: "p_1" } });
+  });
+
+  it("③' 知道这个项目的项目对话是哪一条 ⇒ 直接给那一条的地址,不再绕旧地址(批 4)", () => {
+    const t = nextThing(
+      facts({
+        conversationId: "c_1",
+        pendingQuestions: { count: 2, loading: false, error: null },
+      }),
+    );
+    expect(t.to).toEqual({ route: "chat", params: { conversation: "c_1" } });
+    expect(toHash(t.to!)).toBe("#/chat?conversation=c_1");
+    // ⚠️ 负样本自检:没带 `conversationId` 时不会凭空长出一个对话 id
+    expect(nextThing(facts({ pendingQuestions: { count: 2, loading: false, error: null } })).to).not.toEqual(
+      t.to,
+    );
   });
 
   it("④ 等甲方验收 ⇒ 落到项目详情的「交付物」分段,地址自带项目", () => {
@@ -270,6 +286,23 @@ describe("计数卡", () => {
     for (const c of cards) expect(toHash(c.to!), `${c.key} 没跟着入参换项目`).toContain("project=p_9");
   });
 
+  it("⚠️ 计数卡(「待答」)知道是哪一条 ⇒ 直接给那一条的地址,不绕旧地址(批 4);其余五张照旧带项目分段", () => {
+    const facts: Parameters<typeof countCards>[0] = {
+      works: 1, openWorks: 1, artifacts: 1, pendingQuestions: 1, openBlockers: 1, pendingAcceptance: 1,
+    };
+    const cards = countCards(facts, "p_1", "c_1");
+    const questions = cards.find((c) => c.key === "questions");
+    expect(questions?.to).toEqual({ route: "chat", params: { conversation: "c_1" } });
+    expect(toHash(questions!.to!)).toBe("#/chat?conversation=c_1");
+    for (const c of cards) {
+      if (c.key === "questions") continue;
+      expect(toHash(c.to!), `${c.key} 这张卡`).toContain("project=p_1");
+    }
+    // 不知道是哪一条 ⇒ 仍是自带项目的旧地址(由地址对齐那一处落到它的项目对话);不凭空长出一个对话 id
+    const legacy = countCards(facts, "p_1").find((c) => c.key === "questions");
+    expect(legacy?.to).toEqual({ route: "chat", params: { project: "p_1" } });
+  });
+
   it("⚠️ 阻塞那张卡带项目 id —— 阻塞只存在于某一个项目里", () => {
     const cards = countCards(
       {
@@ -295,7 +328,22 @@ describe("计数卡", () => {
     expect(sectionOfCard("artifacts")).toBe("artifacts");
     expect(sectionOfCard("blockers")).toBe("records");
     expect(sectionOfCard("acceptance")).toBe("deliverables");
+    // 「待答」去对话页:不知道那条项目对话时是按项目的旧地址
     expect(cards.find((c) => c.key === "questions")?.to).toEqual({ route: "chat", params: { project: "p_1" } });
+    // 知道时直接给那一条(批 4:项目列表带着 `conversationId`,不用绕重定向)
+    const known = countCards(
+      {
+        works: 0,
+        openWorks: 0,
+        artifacts: 0,
+        pendingQuestions: 1,
+        openBlockers: 0,
+        pendingAcceptance: 0,
+      },
+      "p_1",
+      "c_1",
+    );
+    expect(known.find((c) => c.key === "questions")?.to).toEqual({ route: "chat", params: { conversation: "c_1" } });
   });
 });
 
@@ -375,9 +423,15 @@ describe("接线:项目详情的概览分段 = 仪表盘", () => {
     expect(page).toContain("<DashboardCards cards={cards} next={next} />");
     expect(page).not.toMatch(/useChatStore\(\(s\) => s\.projectId\)/);
     expect(page).not.toMatch(/selectProject\(/);
+    expect(page).not.toMatch(/useConversationsStore\(/);
     // `facts.projectId` 必须真被用上(写死一个常量项目 = 所有项目的卡都指到同一个地方)
-    expect(page).toMatch(/projectId,\s+works:\s*\{/);
-    expect(page).toMatch(/countCards\([\s\S]*\},\s*projectId,\s*\)/);
+    expect(page).toMatch(/projectId,\s+conversationId,\s+works:\s*\{/);
+    expect(page).toMatch(/countCards\([\s\S]*\},\s+projectId,\s+conversationId,\s*\)/);
+    // 批 4:「等你答」的地址靠**这个项目**的项目对话 —— 从项目列表里按当前项目找,
+    // 不是「此刻打开的那条对话」(那可能是别的项目的,或者一条没挂项目的)
+    expect(page).toMatch(
+      /useProjectsStore\(\(s\) => s\.projects\.find\(\(p\) => p\.id === projectId\)\?\.conversationId\)/,
+    );
   });
 });
 

@@ -25,7 +25,7 @@ TESTS = [
     "tests/platform/session-threads.test.ts",
     "tests/platform/main-session-routing.test.ts",
     "tests/platform/deliverable-session.test.ts",
-    "tests/platform/session-index-http.test.ts",
+    "tests/platform/project-sessions-http.test.ts",
     "tests/platform/collab.test.ts",
 ]
 
@@ -231,15 +231,17 @@ MUTATIONS = [
 
     # ── transport/views.ts ──
     ("V1", V,
-     "        ? (projectName ?? c.title)",
-     "        ? (c.title)",
+     "  if (c.kind === \"project\") return projectName ?? c.title;",
+     "  if (c.kind === \"project\") return c.title;",
      [W_HLIST],
-     "项目对话的标题不取项目名"),
+     "项目对话的标题不取项目名(`conversationTitleOf` 里 kind='project' 那一支 —— "
+     "标题判据在批 4 收进这一个函数)"),
     ("V2", V,
-     "      ? (c.deliverableArtifactId !== null ? (getArtifact(db, c.deliverableArtifactId)?.title ?? c.title) : c.title)",
-     "      ? c.title",
+     "    return c.deliverableArtifactId !== null ? (getArtifact(db, c.deliverableArtifactId)?.title ?? c.title) : c.title;",
+     "    return c.title;",
      [W_HLIST],
-     "交付对话的标题不取交付物(库里那条的 title 是空 ⇒ 列表上一排无名对话)"),
+     "交付对话的标题不取交付物(库里那条的 title 是空 ⇒ 列表上一排无名对话;"
+     "`conversationTitleOf` 里 kind='delivery' 那一支)"),
     ("V3", V,
      "  return flat.length > CONVERSATION_PREVIEW_CHARS\n    ? `${flat.slice(0, CONVERSATION_PREVIEW_CHARS)}…`\n    : flat;\n",
      "  return flat;\n",

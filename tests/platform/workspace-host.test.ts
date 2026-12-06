@@ -33,6 +33,7 @@ import { getArtifact, insertArtifact } from "../../src/platform/storage/repo/art
 import { createGitWorkspace } from "../../src/platform/workspace/git.js";
 import { listProviders } from "../../src/platform/runtime/agentRuntime/pi/providers.js";
 import type { ServerEvent } from "../../shared/types/platform.js";
+import { projectConversationId } from "./_conversations.js";
 
 // ── 夹具:一个只记录「拿到什么提示词 / 什么 cwd」的假会话 ──────────
 
@@ -235,7 +236,7 @@ describe("① project_open ⇒ 目录 + 仓 + 首次提交", () => {
     const client = attachFakeClient(started.hub);
     h.openProject = { name: "量化系统", client: "甲方", goal: "把回测跑起来", criteria: ["把回测跑起来"] };
 
-    client.send({ type: "send", projectId: null, content: "我想做一个量化系统" });
+    client.send({ type: "send", conversationId: null, content: "我想做一个量化系统" });
 
     expect(await until(() => h.turns.length >= 1)).toBe(true);
     const row = await until(() =>
@@ -356,7 +357,7 @@ describe("③ 工作区坏掉 ⇒ 可见的失败(不是静默)", () => {
         .map((r) => r.content)
         .filter((c) => c.startsWith("⚠️ 工作区"));
 
-    client.send({ type: "send", projectId: "pA", content: "在吗" });
+    client.send({ type: "send", conversationId: projectConversationId(db, "pA"), content: "在吗" });
     expect(await until(() => h.turns.some((t) => t.prompt.includes("在吗")))).toBe(true);
     expect(await until(() => notices().length === 1)).toBe(true);
 
@@ -368,7 +369,7 @@ describe("③ 工作区坏掉 ⇒ 可见的失败(不是静默)", () => {
     expect(msg).toContain("没有进版本库");
 
     // 第二条消息:问题一模一样 ⇒ **不再播报**(每回合一条会把「组织运行态」淹掉)
-    client.send({ type: "send", projectId: "pA", content: "还在吗" });
+    client.send({ type: "send", conversationId: projectConversationId(db, "pA"), content: "还在吗" });
     expect(await until(() => h.turns.some((t) => t.prompt.includes("还在吗")))).toBe(true);
     await sleep(50); // 别抢在同步的 housekeeping 之前
     expect(notices()).toHaveLength(1);
@@ -380,7 +381,7 @@ describe("③ 工作区坏掉 ⇒ 可见的失败(不是静默)", () => {
     const client = attachFakeClient(started.hub);
     seedProject(db, "pA", null);
 
-    client.send({ type: "send", projectId: "pA", content: "在吗" });
+    client.send({ type: "send", conversationId: projectConversationId(db, "pA"), content: "在吗" });
     expect(await until(() => h.turns.some((t) => t.prompt.includes("在吗")))).toBe(true);
     await sleep(50);
     // ⚠️ 只筛**工作区**通知:这条链路上还有别的合法生产者(`announceDrain` 在

@@ -21,7 +21,7 @@
  *
  * ── 一条纪律:刷新靠 store 的 revision,不靠轮询 ────────────────────
  *
- * WS 事件只递增 `projectRevision` / `projectsRevision`(见 stores/chat.ts),
+ * WS 事件只递增 `projectRevision` / `projectsRevision`(见 `stores/events.ts`),
  * 页面依赖它重新回查后端拿权威数据 —— 前端不留第二份会漂移的真相。
  * `pollMs` 只给右侧摘要栏做**慢速兜底**(WS 断流时它要能收敛),页面一律不轮询。
  */
@@ -62,7 +62,11 @@ import * as api from "./api";
 import { errorMessage } from "./api";
 import { memberLocation, projectLocation } from "./entityMeta";
 import { toHash, toProjectSection } from "../app/router";
-import { useChatStore, type ChatStatus, type Turn } from "../stores/chat";
+// 四个「去查一下」的 revision 住在项目域;`ChatStatus` / `Turn` 是对话域的类型
+// (2026-12-06 起原来的 `stores/chat.ts` 拆成三个域)。
+import { useProjectsStore } from "../stores/projects";
+import type { ChatStatus } from "../stores/conversations";
+import type { Turn } from "../entities/turn";
 // ⚠️ **type-only**:只要「连接状态」这个类型,不要传输层本身
 // (`lib/ws.ts` 会在浏览器里 new WebSocket,而 `lib/data.ts` 被 node 里的测试直接引用)。
 import type { SocketStatus } from "./ws";
@@ -118,7 +122,7 @@ export function useArtifacts(options?: {
   pollMs?: number;
 }): Loaded<ArtifactView[]> {
   const projectId = options?.projectId ?? null;
-  const revision = useChatStore((s) => s.projectRevision);
+  const revision = useProjectsStore((s) => s.projectRevision);
   const r = useLoad(
     // 工件**总是属于某个项目** —— 没有项目时返回空,不去打一个不存在的平级接口。
     // (契约里刻意没有 `/api/artifacts`:跨项目的同类列表等于邀请调用方绕过
@@ -148,7 +152,7 @@ export function useArtifactContent(
   artifactId: string | null,
   at?: string | null,
 ): Loaded<ArtifactContentView | null> {
-  const revision = useChatStore((s) => s.projectRevision);
+  const revision = useProjectsStore((s) => s.projectRevision);
   const r = useLoad<ArtifactContentView | null>(
     () =>
       artifactId === null
@@ -169,8 +173,8 @@ export function useProjectDeliverables(
   projectId: string | null,
   options?: { pollMs?: number },
 ): Loaded<ProjectDeliverablesView | null> {
-  const revision = useChatStore((s) => s.projectRevision);
-  const projectsRevision = useChatStore((s) => s.projectsRevision);
+  const revision = useProjectsStore((s) => s.projectRevision);
+  const projectsRevision = useProjectsStore((s) => s.projectsRevision);
   return useLoad<ProjectDeliverablesView | null>(
     () =>
       projectId === null
@@ -183,7 +187,7 @@ export function useProjectDeliverables(
 
 /** 飞书文档的现状(041)—— 设置页那一节。没有项目维度,只随设置重拉。 */
 export function useFeishuStatus(): Loaded<FeishuStatusView | null> {
-  const settingsRevision = useChatStore((s) => s.projectsRevision);
+  const settingsRevision = useProjectsStore((s) => s.projectsRevision);
   return useLoad<FeishuStatusView | null>(
     () => api.getFeishuStatus().then((r) => r.feishu),
     [settingsRevision],
@@ -191,7 +195,7 @@ export function useFeishuStatus(): Loaded<FeishuStatusView | null> {
 }
 
 export function useWorks(projectId?: string | null): Loaded<WorkView[]> {
-  const revision = useChatStore((s) => s.projectRevision);
+  const revision = useProjectsStore((s) => s.projectRevision);
   const r = useLoad(
     () =>
       projectId
@@ -214,7 +218,7 @@ export function useWorks(projectId?: string | null): Loaded<WorkView[]> {
  * 两者都**不是**「没有」)。
  */
 export function useBlockers(projectId?: string | null): Loaded<BlockerView[]> {
-  const revision = useChatStore((s) => s.projectRevision);
+  const revision = useProjectsStore((s) => s.projectRevision);
   const r = useLoad(
     () =>
       projectId
@@ -233,7 +237,7 @@ export function useBlockers(projectId?: string | null): Loaded<BlockerView[]> {
  * 「下次几点开工」那一行不靠轮询:它印的是绝对时刻,到没到点每半分钟就地重算一次。
  */
 export function useDuties(extra = 0): Loaded<DutyView[]> {
-  const revision = useChatStore((s) => s.projectRevision);
+  const revision = useProjectsStore((s) => s.projectRevision);
   const r = useLoad(() => api.listDuties(), [revision, extra]);
   return { data: r.data?.duties ?? [], loading: r.loading, error: r.error };
 }
@@ -251,7 +255,7 @@ export function useAgentsDirectory(): Loaded<AgentDirectoryEntry[]> {
 
 /** 本项目成员(四个固定职能)。 */
 export function useProjectMembers(projectId: string | null): Loaded<MemberView[]> {
-  const revision = useChatStore((s) => s.projectRevision);
+  const revision = useProjectsStore((s) => s.projectRevision);
   const r = useLoad(
     () =>
       projectId
@@ -292,7 +296,7 @@ export function useProjectLive(
   projectId: string | null,
   options?: { pollMs?: number },
 ): Loaded<ProjectLiveView | null> & { fetchedAt: number | null } {
-  const revision = useChatStore((s) => s.activityRevision);
+  const revision = useProjectsStore((s) => s.activityRevision);
   const pollMs = options?.pollMs ?? LIVE_POLL_MS;
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
 
@@ -408,7 +412,7 @@ export function useProjectDetail(
   projectId: string | null,
   options?: { pollMs?: number },
 ): ProjectDetailState {
-  const revision = useChatStore((s) => s.projectRevision);
+  const revision = useProjectsStore((s) => s.projectRevision);
   const pollMs = options?.pollMs ?? 0;
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [blockers, setBlockers] = useState<BlockerView[]>([]);
@@ -467,7 +471,7 @@ export function useProjectDetail(
  * (与 `useClientQuestions` 同一个敲门砖)。
  */
 export function useBmActions(): Loaded<BmProjectActions[]> {
-  const revision = useChatStore((s) => s.projectsRevision);
+  const revision = useProjectsStore((s) => s.projectsRevision);
   const r = useLoad(() => api.getBmActions(), [revision]);
   return { data: r.data ?? [], loading: r.loading, error: r.error };
 }
@@ -487,7 +491,7 @@ export function useClientQuestions(): Loaded<ClientQuestionView[]> & {
   /** 已答复行(v5,塌缩事实来源;含 consumedAt,「整理中 / 已落工件」由它区分)。 */
   answered: AnsweredClientQuestionView[];
 } {
-  const revision = useChatStore((s) => s.projectsRevision);
+  const revision = useProjectsStore((s) => s.projectsRevision);
   const r = useLoad(() => api.listClientQuestions(), [revision]);
   return {
     data: r.data?.questions ?? [],
@@ -508,7 +512,7 @@ export function useClientQuestions(): Loaded<ClientQuestionView[]> & {
  * 以为自己欠了 20 个回答。
  */
 export function useProjectAsks(projectId: string | null): Loaded<AskView[]> {
-  const revision = useChatStore((s) => s.projectRevision);
+  const revision = useProjectsStore((s) => s.projectRevision);
   const r = useLoad(
     () => (projectId ? api.listProjectAsks(projectId) : Promise.resolve({ asks: [] as AskView[] })),
     [projectId, revision],
@@ -526,7 +530,7 @@ export function useProjectAsks(projectId: string | null): Loaded<AskView[]> {
  * (`index` 现在只剩 `{ paths: number }` —— 分期的 `not_migrated` 兜底已作废。)
  */
 export function useProjectWorkspace(projectId: string | null): Loaded<WorkspaceView | null> {
-  const revision = useChatStore((s) => s.projectRevision);
+  const revision = useProjectsStore((s) => s.projectRevision);
   const r = useLoad<WorkspaceView | null>(
     () =>
       projectId === null
@@ -539,7 +543,7 @@ export function useProjectWorkspace(projectId: string | null): Loaded<WorkspaceV
 
 /** 本项目的变更记录(提议 → 评审 → 接受/实施)。 */
 export function useProjectChanges(projectId: string | null): Loaded<ChangeView[]> {
-  const revision = useChatStore((s) => s.projectRevision);
+  const revision = useProjectsStore((s) => s.projectRevision);
   const r = useLoad(
     () =>
       projectId
@@ -557,7 +561,7 @@ export function useProjectChanges(projectId: string | null): Loaded<ChangeView[]
  * 客户端分组:那条读函数每条会话只取最早的 200 条,消息一多,数出来的条数会静默少数。
  */
 export function useMemberConversations(projectId: string | null): Loaded<MemberConversationView[]> {
-  const revision = useChatStore((s) => s.projectRevision);
+  const revision = useProjectsStore((s) => s.projectRevision);
   const r = useLoad(
     () =>
       projectId
@@ -587,7 +591,7 @@ export function useAgentConversations(
   agentId: string | null,
   sessionId?: string | null,
 ): Loaded<AgentConversationsResponse | null> {
-  const revision = useChatStore((s) => s.projectRevision);
+  const revision = useProjectsStore((s) => s.projectRevision);
   const r = useLoad(
     () =>
       projectId !== null && agentId !== null
@@ -616,8 +620,8 @@ export function useAgentTurnEvents(
   projectId: string | null,
   agentId: string | null,
 ): Loaded<AgentTurnEventsResponse | null> {
-  const revision = useChatStore((s) => s.projectRevision);
-  const turnLogRevision = useChatStore((s) => s.turnLogRevision);
+  const revision = useProjectsStore((s) => s.projectRevision);
+  const turnLogRevision = useProjectsStore((s) => s.turnLogRevision);
   const r = useLoad(
     () =>
       projectId !== null && agentId !== null
@@ -647,7 +651,7 @@ export function useAgentTurnEvents(
  * 要显示条数只许用前者(理由见上一段注释),这条只用来取正文。
  */
 export function useProjectMessages(projectId: string | null): Loaded<SessionMessageView[]> {
-  const revision = useChatStore((s) => s.projectRevision);
+  const revision = useProjectsStore((s) => s.projectRevision);
   const r = useLoad<MessagesResponse | null>(
     () => (projectId ? api.getProjectMessages(projectId) : Promise.resolve(null)),
     [projectId, revision],
@@ -662,9 +666,8 @@ export function useProjectMessages(projectId: string | null): Loaded<SessionMess
  *
  * ── 三条与这个页面直接相关的决定 ──────────────────────────────────
  *
- *   ① `projectId === null` **不发空结果,而是读接待会话那条端点**
- *      (`GET /api/intake/usage`)。接待会话是产品里**第一个花钱的回合**,
- *      把它显示成「还没有数据」等于把一笔真花掉的钱藏起来。
+ *   ① `projectId === null` **交 `null`**(不适用)—— 这一层的读者只有项目详情的
+ *      两个分段,它们的项目都从地址来。没挂项目的对话花的钱在顶栏 Σ 里(连接域)。
  *   ② `days` **必须由调用方传**:「今日」与「最近 7 天」是两个不同的问题,
  *      而窗口一旦写死在这一层,页面就再也问不了「总共花了多少」
  *      (那个数在 `allTime` 里,不受窗口影响)。
@@ -682,16 +685,18 @@ export function useProjectUsage(
   projectId: string | null,
   options?: { days?: number; limit?: number },
 ): Loaded<ProjectUsageView | null> {
-  const revision = useChatStore((s) => s.projectRevision);
+  const revision = useProjectsStore((s) => s.projectRevision);
   const days = options?.days;
   const limit = options?.limit;
-  const r = useLoad<ProjectUsageResponse>(
+  const r = useLoad<ProjectUsageResponse | null>(
     () => {
       const opts = {
         ...(days !== undefined ? { days } : {}),
         ...(limit !== undefined ? { limit } : {}),
       };
-      return projectId !== null ? api.getProjectUsage(projectId, opts) : api.getIntakeUsage(opts);
+      // ⚠️ 没有项目就没有「这个项目的用量」这一说 ⇒ 交 `null`(「还没查过 / 不适用」),
+      // 不去打接待会话那条端点(它已随 `/api/intake/*` 一起退役)。
+      return projectId !== null ? api.getProjectUsage(projectId, opts) : Promise.resolve(null);
     },
     [projectId, revision, days, limit],
   );
@@ -938,7 +943,7 @@ export function channelOf(turn: Turn, ctx: ChannelContext): TurnChannel {
  * 这一轮**有没有可能**进甲方通道 —— `channelOf` 的**超集**判据(2026-12-05)。
  *
  * `channelOf` 答「进不进」;这里只答「有没有可能」,而且**故意不看说话人是谁**:那一跳
- * 要查全局角色目录,而调用它的地方(`stores/chat.ts` 在回合收口时决定哪些轮落进
+ * 要查全局角色目录,而调用它的地方(`stores/events.ts` 在回合收口时决定哪些轮落进
  * 业务经理那条流)手上只有轮本身。它只会**多留**,不会少留 —— 多留下的轮渲染时照样
  * 过 `channelOf`(判据只有一处),被滤掉的照常计入「内部回合 N」。
  *
@@ -1116,8 +1121,8 @@ export function channelNoteText(input: {
 // ── 运行态也按通道派生:输入框的禁用判据(bug A,2026-10-05)──────────────
 //
 // 「有人在跑」不等于「你不能说话」。传输级的 `ChatState.status` 是前者:
-// 任何角色的 `message_start` / `delta` 都无条件把它置成 `"streaming"`
-// (`stores/chat.ts` 的两处),而排空器会让四个角色在**同一个项目**里背靠背地跑
+// 任何角色的 `message_start` / `delta` 都会把它置成 `"streaming"`
+// (`stores/events.ts` 的那两处),而排空器会让四个角色在**同一个项目**里背靠背地跑
 // (真机 2026-10-05:01:11–01:29 的 8 个回合 = pm → bm → pm → wk → wk → wk → qa → bm)。
 // ⇒ 只要**任一**内部角色在跑,顶部就是「推演中」、输入框就被禁用 ——
 // 而用户只是在等 worker 干活,他本来该能随时跟业务经理说话。
@@ -1207,12 +1212,13 @@ export function surfaceStatusOf(
   raw: ChatStatus,
   activity: ChannelActivity,
   /**
-   * **服务端说这个上下文有回合在跑**(`GET /live` / `GET /api/intake/live`)。
+   * **服务端说这个上下文有回合在跑**(`GET /live` / `GET /api/conversations/:id/live`)。
    *
    * ── 为什么它是必需的(2026-10-07 真机)────────────────────────
    *
-   * 上面那两行只看得见**本地在飞的轮**,而 WS **没有回放**、`selectProject` 又会清
-   * `inFlight` ⇒ **刷新页面**或**切走再切回来**时,一个还在跑的回合在屏幕上变成
+   * 上面那两行只看得见**本地在飞的轮**,而 WS **没有回放**、刷新 / 重置之后手上就没有在飞的轮
+   * (2026-10-07 的现场里切走再切回来也会清 —— 那时是 `selectProject`;2026-12-06 起换一条对话
+   * **不清**在飞的轮,只按对话 id 认领)⇒ **刷新页面**时,一个还在跑的回合在屏幕上变成
    * 「就绪」。甲方以为它没动,其实它正在动 —— 与 `liveForDisplay` 防的那个方向
    * 相反,但同样是「界面说的不是此刻」。
    *
@@ -1237,7 +1243,7 @@ export function surfaceStatusOf(
  *
  * 中断按钮此前的可见性只数**本地在飞的轮**(`liveCount`),而:
  *
- *   · `selectProject` / `selectSession` / 刷新页面都会清 `inFlight`(WS 没有回放);
+ *   · 刷新页面 / 重置之后手上没有在飞的轮(WS 没有回放;2026-10-07 时换项目 `selectProject` 也会清);
  *   · 于是「刷新时正好有一轮在跑」⇒ **按钮不见了**,`ChatComposer` 的 Esc 也不武装
  *     (它的条件是 `disabled && reason === "streaming"`,而输入框此时**没被禁用**),
  *     而顶部那盏灯**照样显示「推演中」**(它读的是服务端那份运行态)。
@@ -1250,7 +1256,7 @@ export function surfaceStatusOf(
  * ── 判据(两个来源,本地优先)────────────────────────────────────
  *
  *   ① 本地在飞的轮(这一屏看得见的)⇒ 一定能停;
- *   ② 否则看服务端那份(`GET /live` / `GET /api/intake/live`)⇒ 它说有 ⇒ 能停。
+ *   ② 否则看服务端那份(`GET /live` / `GET /api/conversations/:id/live`)⇒ 它说有 ⇒ 能停。
  *
  * ⚠️ `remote === null` = **读不到**(取数失败 / 运行态没接上)⇒ **不给入口**:
  * 「读不到」既不是「没在跑」也不是「在跑」—— 摆一个按下去必然无效的按钮,
@@ -1296,7 +1302,7 @@ export function interruptAvailableOf(
  * 本地那张轮表永远留着它 ⇒ ① 输入框**永久禁用**(它读的是本地那张表),
  * ② 屏幕上挂着一个永远不收口的气泡。
  *
- * ⇒ 重连之后按**服务端那份**(`GET /live` / `/api/intake/live`)对账:
+ * ⇒ 重连之后按**服务端那份**(`GET /live` / `GET /api/conversations/:id/live`)对账:
  * 服务端说「这个 agent 现在没在跑」⇒ 本地那条就是**过期**的。
  *
  * ── 判据的粒度 = 服务端忙闩的粒度 ──────────────────────────────
@@ -1324,7 +1330,7 @@ export function staleTurnIds(
  *
  * ── 为什么要补问(快照会过期)────────────────────────────────────
  *
- * `remoteRunning` 是一份**快照**(`GET /live` / `GET /api/intake/live` 那一刻的样子),
+ * `remoteRunning` 是一份**快照**(`GET /live` / `GET /api/conversations/:id/live` 那一刻的样子),
  * 而 WS **没有回放**:回合结束时那条 `agent_end` 若因为断线没送来,
  * 这份快照就会**永远**说「在跑」⇒ 那盏灯与「■ 中断」按钮一直亮着,
  * 而按下去服务端只会幂等忽略(`onInterrupt` 的日志写着「没有正在跑的回合」)——

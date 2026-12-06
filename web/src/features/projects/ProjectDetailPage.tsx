@@ -14,8 +14,11 @@
  * 缺省那一面(概览)不写进地址(`toProjectSection`)。
  */
 import type { AppLocation } from "@/app/router";
-import { paramOf, PROJECT_SECTIONS, toHash, toProjectSection, type ProjectSection } from "@/app/router";
+import {
+  paramOf, PROJECT_SECTIONS, toHash, toProjectConversation, toProjectSection, type ProjectSection,
+} from "@/app/router";
 import type { ProjectDetailState } from "@/lib/data";
+import { useProjectsStore } from "@/stores/projects";
 import { Pill } from "@/components/ui/primitives";
 import { projectStatusLabel, projectStatusTone } from "@/lib/vocab";
 import { SECTION_LABELS } from "./sections";
@@ -39,6 +42,10 @@ export function ProjectDetailPage({
   detailState: ProjectDetailState;
 }) {
   const project = detailState.detail;
+  /** 这个项目的项目对话是哪一条(项目列表带的;还没有那条对话时不出 ⇒ 地址助手退到按项目的旧地址)。 */
+  const conversationId = useProjectsStore(
+    (s) => s.projects.find((p) => p.id === projectId)?.conversationId,
+  );
   /** 地址里点名的阻塞(`…&blocker=<id>`):「记录」分段据此定位 + 高亮。 */
   const pickedBlocker = paramOf(loc, "blocker");
   /**
@@ -70,12 +77,12 @@ export function ProjectDetailPage({
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           {project?.client ? <span className="ss-note">甲方 {project.client}</span> : null}
-          {/* 去业务经理的对话里**只看这个项目说过的**(那一页暂时仍按项目定范围)。 */}
+          {/* 去这个项目和业务经理的对话(每个项目恰一条项目对话;地址由助手给)。 */}
           <a
-            href={toHash({ route: "chat", params: { project: projectId } })}
+            href={toHash(toProjectConversation({ id: projectId, conversationId }))}
             className="sansheng-button"
             style={{ padding: "2px 8px", fontSize: 11 }}
-            title="去业务经理的对话,只看这个项目说过的"
+            title="去这个项目和业务经理的对话"
             data-role="project-to-chat"
           >
             对话

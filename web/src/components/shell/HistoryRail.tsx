@@ -1,18 +1,18 @@
 /**
  * 项目左栏 —— **一份项目列表**(紧凑形态)。
  *
- * ── 它在哪些页面出现(2026-12-05,领域模型重构批 1)────────────────
+ * ── 它在哪些页面出现(2026-12-06,领域模型重构批 4 起)──────────────
  * 业务经理独立于项目:与他的对话和项目是两样东西,项目是**一份列表**
  * (「业务经理管着非常多的项目,项目作为一个列表,而不是和业务经理的对话有关系」)。
- * 这份紧凑列表在两处当导航用:
- *   · **对话页**:点一个项目 = 在对话里**只看这个项目的对话**(地址 `#/chat?project=X`);
- *     「谈新项目」= 去对话页、不指定项目(`onNew`);
+ * 这份紧凑列表现在只在一处当导航用:
  *   · **项目页**:左栏就是这份列表,点一个项目 = 右侧换成它的详情
  *     (`#/projects?project=X&section=…`)。
- * 别的页面(记忆)左栏只有导航。
+ * 业务经理页的左栏自批 4 起是**对话历史**(`features/chat/ConversationRail`)——
+ * 2026-12-05 到 12-06 之间那里放的是这份列表(点项目 = 只看那个项目的对话),随
+ * 「一条跨项目的流」一起退场。别的页面(记忆)左栏只有导航。
  *
- * ⚠️ **它不持有「当前项目」** —— 高亮哪一个由调用方给(`activeProjectId`:对话页是
- * 说话对象那个项目,项目页是地址里的项目),点行只转发意图;改地址的事归调用方。
+ * ⚠️ **它不持有「当前项目」** —— 高亮哪一个由调用方给(`activeProjectId` = 地址里的项目),
+ * 点行只转发意图;改地址的事归调用方。
  *
  * ── 三条纪律(不变)─────────────────────────────────────────────
  * · **「待你回答 N 个问题」按项目分组**:`counts.pendingQuestions` 那个字段就是
@@ -21,7 +21,7 @@
  * · 数据源:`projects`(`GET /api/projects`),随 `projectsRevision` 重拉。
  */
 import { useMemo } from "react";
-import { useChatStore } from "@/stores/chat";
+import { useProjectsStore } from "@/stores/projects";
 import { Pill, toneColor } from "@/components/ui/primitives";
 import { projectStatusLabel, projectStatusTone } from "@/lib/vocab";
 import { groupProjects } from "@/entities/projectGroups";
@@ -30,14 +30,12 @@ import type { ProjectSummary } from "@shared/types/platform";
 export function HistoryRail(props: {
   /** 此刻高亮的项目(对话页 = 说话对象那个项目;项目页 = 地址里的项目)。 */
   activeProjectId: string | null;
-  /** 点一个项目。对话页 = 只看这个项目的对话;项目页 = 换成它的详情。 */
+  /** 点一个项目 = 右侧换成它的详情。 */
   onPick: (projectId: string) => void;
-  /** 「谈新项目」:去对话页、不指定项目。不给 = 按钮不出现。 */
-  onNew?: () => void;
 }) {
-  const projects = useChatStore((s) => s.projects);
-  const loading = useChatStore((s) => s.projectsLoading);
-  const error = useChatStore((s) => s.error);
+  const projects = useProjectsStore((s) => s.projects);
+  const loading = useProjectsStore((s) => s.projectsLoading);
+  const error = useProjectsStore((s) => s.error);
 
   /** D1:状态分组(判据见 `entities/projectGroups.ts`)。 */
   const groups = useMemo(() => groupProjects(projects), [projects]);
@@ -53,17 +51,6 @@ export function HistoryRail(props: {
         style={{ borderBottom: "1px solid var(--ink-3)" }}
       >
         <span style={{ fontSize: 12, color: "var(--bone-dim)" }}>项目</span>
-        {props.onNew !== undefined && (
-          <button
-            className="sansheng-button"
-            style={{ padding: "2px 8px", fontSize: 11 }}
-            onClick={props.onNew}
-            title="谈一个新项目 —— 对齐诉求,你只需要说想要什么"
-            data-role="rail-new"
-          >
-            + 谈新项目
-          </button>
-        )}
       </div>
 
       <div className="flex-1 overflow-y-auto p-1.5 flex flex-col gap-1">

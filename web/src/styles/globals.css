@@ -1040,35 +1040,6 @@
     color: var(--brand);
     text-decoration: underline;
   }
-  /* 跨项目:塌缩事实前面的项目名 */
-  .ss-fact-scope {
-    margin-right: 6px;
-    padding: 0 5px;
-    border-radius: var(--radius-s);
-    background: var(--surface-hover);
-    color: var(--text-2);
-  }
-  /* 跨项目:每换一个项目 / 一条线插一行小标题 ── 项目名 ── */
-  .ss-stream-group {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin: 4px 0;
-  }
-  .ss-stream-group-rule {
-    flex: 1;
-    height: 1px;
-    background: var(--surface-border);
-  }
-  .ss-stream-group-label {
-    flex: none;
-    max-width: 70%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 11px;
-    color: var(--text-3);
-  }
   /* 往回翻 */
   .ss-load-older {
     background: none;

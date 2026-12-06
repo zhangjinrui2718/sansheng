@@ -9,7 +9,7 @@
 这一批的新判据,按文件分组:
   R*  `app/router.ts`         —— 旧地址重定向 / 换项目不带选中态 / 缺省分段不进地址 / 地址归一
   S*  外壳(Sidebar / HistoryRail)—— 导航恒 3 项;项目页左栏换的是详情;左栏不读「当前项目」
-  D*  `app/deepLink.ts` 等     —— 坐标机制在项目页停用;项目页不碰 store;页面不手拼地址;地址助手先项目
+  D*  `app/conversationAddress.ts` 等 —— 旧地址只在对话页读(批 4 起坐标机制退场);项目页不碰 store;页面不手拼地址;地址助手先项目
   E*  地址与判据(entityMeta / relations / dashboard)—— 地址里的项目取自实体自己;拿不到不编
   P*  `features/projects/`    —— 三种屏 / 找不到只听 not_found / 列表四态 / 徽标非零才出 / 详情只取一次
   V*  交付物分段的徽标
@@ -27,7 +27,10 @@ ROOT = str(Path(__file__).resolve().parent.parent)
 R = "web/src/app/router.ts"
 SIDEBAR = "web/src/app/Sidebar.tsx"
 RAIL = "web/src/components/shell/HistoryRail.tsx"
-DEEP = "web/src/app/deepLink.ts"
+# (2026-12-06 批 4:`app/deepLink.ts` 那套「项目坐标」已删;地址对齐在
+#  `app/conversationAddress.ts`(`useConversationAddress` / `decideConversationAddress`),
+#  旧地址 `#/chat?project=X` 只在对话页的路由上读。)
+ADDR = "web/src/app/conversationAddress.ts"
 META = "web/src/lib/entityMeta.ts"
 REL = "web/src/lib/relations.ts"
 DASH = "web/src/lib/dashboard.ts"
@@ -77,19 +80,25 @@ CASES = [
     ("S2 项目页左栏点项目 = 去对话(而不是换右侧详情)", SIDEBAR,
      '<HistoryRail activeProjectId={props.projectInAddress} onPick={props.onPickProject} />',
      '<HistoryRail activeProjectId={props.projectInAddress} onPick={props.onOpenChat} />', T_SHELL),
-    ("S3 左栏自己读 store 的「当前项目」来高亮(地址与 store 会来回抢)", RAIL,
-     '  const error = useChatStore((s) => s.error);\n\n  /** D1:状态分组',
-     '  const error = useChatStore((s) => s.error);\n  const storeProjectId = useChatStore((s) => s.projectId);\n\n  /** D1:状态分组', T_SHELL),
-    # ── D · 坐标机制 / 不碰 store / 不手拼地址 ────────────────────
-    ("D1 坐标机制把项目页的 `?project=` 当坐标(会把它从地址里清掉,项目页当场丢项目)", DEEP,
-     '  const wanted = loc.route === "projects" ? null : paramOf(loc, "project");',
-     '  const wanted = paramOf(loc, "project");', T_DEEP + T_WIRE[:1]),
+    ("S3 左栏自己读 store 的指针来高亮(地址与 store 会来回抢)", RAIL,
+     # (2026-12-06 批 4 重定锚:「当前项目」的指针已经没有了;左栏不许读 store 的
+     #  「当前对话」来高亮 —— 高亮与点行都只认 props(地址来的),哨兵在 bm-page。)
+     '  const error = useProjectsStore((s) => s.error);\n\n  /** D1:状态分组',
+     '  const error = useProjectsStore((s) => s.error);\n  const storeProjectId = useConversationsStore((s) => s.conversationId);\n\n  /** D1:状态分组', T_SHELL),
+    # ── D · 地址对齐 / 不碰 store / 不手拼地址 ────────────────────
+    ("D1 旧的 `#/chat?project=X` 不再只在对话页读(项目页的 `?project=` 被当成坐标)", ADDR,
+     # (2026-12-06 批 4 重定锚:`deepLink.ts` 已删;「只在对话页读」的那道闸在
+     #  `useConversationAddress` 的 `legacyProject` 上 —— 去掉闸就是原来那一句,deep-link 红。)
+     '  const legacyProject = onChat ? paramOf(loc, "project") : null;',
+     '  const legacyProject = paramOf(loc, "project");', T_DEEP),
     ("D2 项目页又去切 store 的「当前项目」", f"{PROJ}/ProjectsPage.tsx",
      '  const detailState = useProjectDetail(projectId);',
      '  const detailState = useProjectDetail(projectId);\n  const selectProject = useChatStore((s) => s.selectProject);', T_PAGE),
-    ("D3 页面手拼带 `?` 的项目内地址(id 不经编码、分段名靠记)", f"{PROJ}/ProjectListPage.tsx",
-     '          href={toHash({ route: "chat", params: { project: p.id } })}',
-     '          href={"#/projects?project=" + p.id}', T_DEEP),
+    ("D3 页面手拼带 `?` 的对话地址(id 不经编码、绕过地址助手)", f"{PROJ}/ProjectListPage.tsx",
+     # (2026-12-06 批 4 重定锚:行尾「对话」经 `toHash(toProjectConversation(p))` ——
+     #  知道项目对话 id 时直接给那一条;手拼就是退回按项目的重定向地址,两处哨兵都红。)
+     '          href={toHash(toProjectConversation(p))}',
+     '          href={"#/chat?project=" + p.id}', T_DEEP),
     ("D4 地址助手的参数顺序换了(先实体后项目 ⇒ 调用方全错位)", META,
      'export const memberLocation = (projectId: string, agentId: string): AppLocation => ({',
      'export const memberLocation = (agentId: string, projectId: string): AppLocation => ({', T_EMB),

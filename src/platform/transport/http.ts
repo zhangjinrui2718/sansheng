@@ -18,7 +18,7 @@
  * `conversationId`(那个项目的项目对话)。表名 `project_sessions` 与「项目为中心」的
  * 运行时(回合按 `projectId | null` 跑)留到批 3 / 批 6 再换。
  * ⚠️ 「哪些行可能上甲方屏」的预筛只有一处(`repo/sessions.ts` 的 `clientSurfaceFilter`):
- * `/api/bm/messages`、对话列表、单条对话的消息三个读面共用。
+ * 对话列表(未读 / 最后一条)、单条对话的消息两个读面共用。
  *
  * ── 与旧 http.ts 的关系 ─────────────────────────────────────────
  *
@@ -69,8 +69,8 @@ import { ROLE_SPECS, PROJECT_ROLES, isProjectRole, type ProjectRole } from "../i
 import { getAgent, listAgents } from "../storage/repo/agents.js";
 import {
   listAllClientQuestions,
-  BM_STREAM_PAGE, listClientFacingMessages,
-  conversationMessagesOf, listConversationSummaries, toConversationSummaryView,
+  BM_STREAM_PAGE,
+  conversationMessagesOf, conversationTitleOf, listConversationSummaries, toConversationSummaryView,
   type BmMessagesQuery,
   listBmActions,
   findOpenCloseProposal,
@@ -78,7 +78,7 @@ import {
   listProjectChanges, toProjectDetail, listProjectMembers,
   isTerminalProjectStatus,
   listProjectMessages, listProjectSummaries, toArtifactView, toProjectLiveView,
-  toConversationLiveView, toIntakeLiveView,
+  toConversationLiveView,
   toProjectSummary,
   toProjectDeliverables,
   toMessageView, toProjectUsageView,
@@ -98,12 +98,14 @@ import {
 import { listTurnEventsByAgent } from "../storage/repo/turnEvents.js";
 import { ensureMainSession } from "../transport/hub.js";
 import {
-  getSession, insertSession, listAllSessions, listSessions, listSessionMessages,
+  getSession, listSessions, listSessionMessages,
   countAgentSessionLines, listAgentSessionMessages,
   isSessionMessageKind, isSessionMessageSource, isSessionMessageTodoKind, isSessionMessageTriggerKind,
 } from "../storage/repo/sessions.js";
 import type { SessionMessageKind, SessionMessageRow, SessionRow } from "../storage/repo/sessions.js";
-import { markConversationRead, setConversationArchived } from "../storage/repo/conversations.js";
+import {
+  firstClientMessageOf, markConversationRead, setConversationArchived,
+} from "../storage/repo/conversations.js";
 import type {
   ArtifactContentView,
   AgentConversationLineView, AgentConversationsResponse,
@@ -112,7 +114,7 @@ import type {
   DutyView,
   HarnessView, MemberConversationView, MemberConversationsResponse,
   KnowledgeChunkView,
-  PromptUnitView, RepoCommitsView, RoleHarnessView, SessionIndexEntry,
+  PromptUnitView, RepoCommitsView, RoleHarnessView,
   SessionMessageView, SessionSummaryView, WorkspaceView,
 } from "@shared/types/platform.js";
 import type { ResetReport } from "../host/reset.js";
@@ -313,38 +315,32 @@ const errWith = (
  * 「索引还没落地」把「机制缺一半」与「项目还没产出」说成同一件事。
  */
 /**
- * 一行会话 → 读面摘要。**两个端点共用这一份** ——
- * `GET /api/projects/:id/sessions`(对话页)与 `GET /api/sessions`(左栏二级目录)。
+ * 一行会话 → 读面摘要(`SessionSummaryView`)。两个读者:`GET /api/projects/:id/sessions`
+ * 与成员页「他说了什么」的线头(`agentConversations`)。
  *
- * ⚠️ 共用是刻意的:这两处的 `title` 兜底**必须**是同一个答案 —— 交付会话的名字
- * 来自它交付的那份工件(`deliverableArtifactId` → 工件标题)。写成两处,它们
- * 就会在工件被改名 / 某天少写一个字段时**当场漂开**,而左栏与对话页显示不同的
- * 线程名,看起来像「有两个同名的东西」。
+ * ⚠️ 标题**不在这里拼**:走 `views.ts` 的 `conversationTitleOf`(与对话列表、单条读面
+ * 同一个判据)—— 交付对话的名字来自它交付的那份工件,这一点此前在这里、在上面那条端点、
+ * 在对话列表里各写了一份,工件改名那天它们就会当场漂开。
  *
- * 次序也在这里定(主对话在前,其余按最近活跃度)—— 前端不重排,免得两处读面
+ * 次序也在这里定(项目对话在前,其余按最近活跃度)—— 读面不重排,免得两处读面
  * 对同一条线给出不同的位置。
  */
 function sessionSummariesOf(db: Database.Database, rows: SessionRow[]): SessionSummaryView[] {
+  const projectNames = new Map(listProjects(db).map((p) => [p.id, p.name] as const));
   return rows
     .map((s) => {
       const last = listSessionMessages(db, s.id, 1);
       const lastAt = last.length > 0 ? last[0]!.createdAt : s.createdAt;
-      // ⚠️ **交付会话的名字来自它交付的那份工件**(`handover` 开出来的那条)。
-      //
-      // 真机实测:一个跑完的项目底下有 **8 条**会话 —— 7 场交付各一条 + 1 条
-      // 项目内部会话(C4 的设计:交付一条线,不让「哪条对话是哪场交付开的」
-      // 变成猜的)。024 之后它们都叫 `main` 且没有 title,于是页签上会是
-      // **8 个一模一样的「主对话」** —— 那不是信息,是噪音。
-      //
-      // 这里**不重写库里的 title**,只在读面兜底:工件的标题是**真数据**
-      // (不是编的),而存量行改写 title 属于「为了好看去改事实」。
-      const deliverable = s.deliverableArtifactId === null
-        ? null
-        : getArtifact(db, s.deliverableArtifactId);
       return {
         id: s.id,
         kind: s.kind,
-        title: s.title ?? deliverable?.title ?? null,
+        title: conversationTitleOf(db, {
+          kind: s.kind,
+          projectId: s.projectId,
+          title: s.title,
+          deliverableArtifactId: s.deliverableArtifactId,
+          firstClientContent: s.kind === "open" && s.title === null ? firstClientMessageOf(db, s.id) : null,
+        }, s.projectId === null ? null : (projectNames.get(s.projectId) ?? null)),
         channel: s.channel,
         deliverableArtifactId: s.deliverableArtifactId,
         createdAt: s.createdAt,
@@ -428,7 +424,7 @@ export function createPlatformApp(deps: HttpDeps): Hono {
    * `now` 取 `deps.now()`(注入的时钟)—— 窗口与「今日」都以它为准,所以
    * 测试能穷举跨零点这类边界,而不必等真实的午夜。
    */
-  function usageView(projectId: string | null, daysRaw: string | undefined, limitRaw: string | undefined) {
+  function usageView(projectId: string, daysRaw: string | undefined, limitRaw: string | undefined) {
     const days = normalizeUsageDays(Number(daysRaw));
     const dayLimit = normalizeUsageDayLimit(Number(limitRaw), days);
     const agg = aggregateProjectUsage(db, projectId, { now: deps.now(), days, dayLimit });
@@ -463,31 +459,17 @@ export function createPlatformApp(deps: HttpDeps): Hono {
 
   app.get("/api/providers", (c) => c.json({ providers: deps.settings.providers() }));
 
-  /**
-   * 业务经理的跨项目对话流(2026-12-04 · 批 1.1;2026-12-05 改成全局窗口 + 游标):
-   *
-   *   `?project=<id>`                  只看这个项目(缺省 = 全部,含接待会话)
-   *   `?limit=<n>`                     这一页多少条(全局窗口;缺省 200)
-   *   `?beforeAt=<ms>&beforeId=<id>`   游标:只取比它更早的(手上最旧那条的坐标)
-   *   `?afterAt=<ms>&afterId=<id>`     游标的另一个方向:只取比它更新的
-   *                                    (手上最新那条的坐标 —— 前端增量取回新落库的行)
-   *
-   * ⚠️ **解析不了的值一律退回缺省,不退回「0 条」**:参数写错被显示成「一条消息都
-   * 没有」,而两者在屏幕上长得一样。游标只给一半同理(不是一个有效坐标)⇒ 当第一页。
-   */
-  app.get("/api/bm/messages", (c) => {
-    return c.json(listClientFacingMessages(db, streamQueryOf(c.req.query())));
-  });
-
   /** 跨项目的表态事实(行动区 / 塌缩事实的数据源;判据仍在前端 `entities/streamCards.ts`)。 */
   app.get("/api/bm/actions", (c) => c.json({ projects: listBmActions(db) }));
 
   // ── 对话(一等实体,migration 043 · 2026-12-05 领域模型重构批 2)──────────
   //
-  // 这一批**只加不改**:运行时还按 `projectId | null` 说话(批 3 才换成按对话),
-  // 所以这几条读面此刻没有前端读者 —— 批 4 的业务经理页(对话历史 + 单条对话)读它们。
-  // 先立读面是为了让「对话」这一层的判据(列表数哪些行 / 未读怎么算 / 归档改哪一列)
-  // 在运行时换键**之前**就有一组可变异的测试钉着。
+  // 对话归甲方与业务经理:列表(业务经理页左栏那份历史)、一条对话的消息(主区)、
+  // 归档、标已读、运行态。先立读面、后换运行时(批 3)是为了让「对话」这一层的判据
+  // (列表数哪些行 / 未读怎么算 / 归档改哪一列)在换键**之前**就有一组可变异的测试钉着;
+  // 前端读者是批 4(2026-12-06)接上的 —— 同一批里退役了它们的前身:
+  // `GET /api/bm/messages`(跨项目流)、`/api/intake/*`(「接待会话」那一条)、
+  // `GET /api/sessions`、`POST /api/projects/:id/sessions`(「另开一条」由新对话取代)。
 
   function intParam(raw: string | undefined, fallback: number): number {
     // ⚠️ 空串要单独挡:`Number("")` 是 **0**。
@@ -501,13 +483,12 @@ export function createPlatformApp(deps: HttpDeps): Hono {
    * `?limit / beforeAt / beforeId / afterAt / afterId` → 查询参数。
    * ⚠️ **解析不了的值一律退回缺省,不退回「0 条」**:参数写错被显示成「一条消息都没有」,
    * 而两者在屏幕上长得一样。游标只给一半同理(不是一个有效坐标)⇒ 当第一页。
-   * `/api/bm/messages` 与 `/api/conversations/:id/messages` 共用这一份解析。
+   * (`?project=` 是那条跨项目流的筛选,随它一起删了 —— 一条对话由 `:id` 指名,不再按项目筛。)
    */
   function streamQueryOf(q: Record<string, string | undefined>): BmMessagesQuery {
     const beforeAt = intParam(q["beforeAt"], Number.NaN);
     const afterAt = intParam(q["afterAt"], Number.NaN);
     return {
-      projectId: q["project"] ?? null,
       limit: intParam(q["limit"], BM_STREAM_PAGE),
       beforeAt: Number.isFinite(beforeAt) ? beforeAt : null,
       beforeId: cursorHalf(q["beforeId"]),
@@ -536,7 +517,10 @@ export function createPlatformApp(deps: HttpDeps): Hono {
   app.get("/api/conversations", (c) =>
     c.json({ conversations: listConversationSummaries(db, { includeArchived: c.req.query("archived") === "1" }) }));
 
-  /** 一条对话的消息(游标同 `/api/bm/messages`)。对话不存在 ⇒ 404,**不是空列表**。 */
+  /**
+   * 一条对话的消息(`?limit / beforeAt / beforeId / afterAt / afterId` 的游标解析见 `streamQueryOf`;
+   * `conversation.title` 与列表同一个判据)。对话不存在 ⇒ 404,**不是空列表**。
+   */
   app.get("/api/conversations/:id/messages", (c) => {
     const out = conversationMessagesOf(db, c.req.param("id"), streamQueryOf(c.req.query()));
     if (out === null) return c.json(err("not_found", "对话不存在", 404).body, 404);
@@ -562,12 +546,15 @@ export function createPlatformApp(deps: HttpDeps): Hono {
     const row = setConversationArchived(db, id, body.archived ? deps.now() : null);
     if (row === null) return c.json(err("not_found", "对话不存在", 404).body, 404);
     const card = listConversationSummaries(db, { includeArchived: true }).find((v) => v.id === id);
-    // 对话一条消息都没有时它不在列表里 ⇒ 现读一份卡(标题兜底同一条判据),不编一个空壳。
+    // 对话一条消息都没有时它不在列表里 ⇒ 现读一份卡(标题同一条判据;甲方的第一句话可能
+    // 还没上甲方屏的预筛 —— 所以这里照样回头找,`firstClientContent` 不硬写 null),不编一个空壳。
     return c.json(card ?? toConversationSummaryView(db, {
       id: row.id, kind: row.kind, projectId: row.projectId, title: row.title,
       deliverableArtifactId: row.deliverableArtifactId, createdAt: row.createdAt,
       archivedAt: row.archivedAt, lastReadAt: row.lastReadAt,
-      lastMessageAt: null, preview: null, unread: 0,
+      lastMessageAt: null, preview: null,
+      firstClientContent: row.kind === "open" && row.title === null ? firstClientMessageOf(db, id) : null,
+      unread: 0,
     }, new Map(listProjects(db).map((p) => [p.id, p.name] as const))));
   });
 
@@ -1027,142 +1014,24 @@ export function createPlatformApp(deps: HttpDeps): Hono {
   });
 
   /**
-   * **这个项目下面有哪几条对话线**(migration 024)。
+   * **这个项目下面有哪几条对话**(migration 024;对话的三种身份见 043)。
    *
-   * ⚠️ 对话页的「我在看哪条线」是**单指针**,而项目底下现在可以有多条 ——
-   * 所以前端必须有地方知道「有哪些」。`kind='project'` 那条排在最前(043 之前写作
-   * `main`):它是排空器
-   * 触发的回合落的地方(待办是项目级的),也是不指定时的默认落点。
+   * ⚠️ 前端已经没有读者(2026-12-06 批 4):业务经理页读的是 `GET /api/conversations`
+   * (它按对话给,项目从那一行上读)。这条端点**留着**给 API / 测试 —— 三十多个平台测试
+   * 靠它查出「这个项目的项目对话是哪一条」;删它省不了任何维护,只会让那些测试各写一份 SQL。
+   *
+   * ⚠️ **保证项目对话存在**(`ensureMainSession` 的语义,幂等、按 `kind` 认)。不做这一步,
+   * 一个**刚立项、还没说过一句话**的项目会返回空列表 —— 读它的人正是靠这个列表认出
+   * 「这个项目的对话是哪条」,空列表 ⇒ 查不出来。
+   * 为什么一个 GET 会有副作用:`ensureMainSession` **本来就**是幂等的惰性建对话。
+   * ⚠️ 批 3 之前这里是 `ensureSession(…, "client")` —— 取**最新的交付线**(没有就取
+   * 最新的内部线),项目里一旦有交付对话,「保证存在」的就不再是项目对话那条。
    */
-  /**
-   * **左栏二级目录的数据源**:一次取齐**所有项目**的对话线,按项目分组由前端做。
-   *
-   * ⚠️ 为什么不逐个项目问 `GET /api/projects/:id/sessions`:左栏在**所有路由**下
-   * 都挂着,那个 N+1 会一直付 —— 而项目数与线数都随使用增长。
-   *
-   * ⚠️ **不含接待会话**(它是 `project_id IS NULL`,而接待在左栏里是独立入口)。
-   * ⚠️ 这里**不** `ensureSession`:那是 `GET /api/projects/:id/sessions` 的语义
-   * —— 「至少有主对话这一条」是那条端点的责任(前端拿它决定看哪条线)。本端点
-   * 是纯读面:一个**还没说过一句话**的项目在左栏里该显示成「0 条线」,而不是
-   * 因为被读了一次就凭空多出一条主对话。
-   */
-  app.get("/api/sessions", (c) => {
-    // 先按项目分组,**再**逐组过摘要函数 —— 次序(主对话在前)在组内定,
-    // 而分组依据只存在于 `SessionRow` 上,摘要行里没有 `projectId` 这一列。
-    const owner = new Map<string, string>();
-    const byProject = new Map<string, SessionRow[]>();
-    for (const s of listAllSessions(db)) {
-      // `listAllSessions` 已过滤 `project_id IS NULL` —— 这里点破的是**类型**
-      // 仍然可空(SQL 的 WHERE 不进类型),不是重复过滤。
-      if (s.projectId === null) continue;
-      owner.set(s.id, s.projectId);
-      const bucket = byProject.get(s.projectId);
-      if (bucket === undefined) byProject.set(s.projectId, [s]);
-      else bucket.push(s);
-    }
-    const sessions: SessionIndexEntry[] = [];
-    for (const rows of byProject.values()) {
-      for (const s of sessionSummariesOf(db, rows)) {
-        const projectId = owner.get(s.id);
-        if (projectId === undefined) continue;
-        sessions.push({ ...s, projectId });
-      }
-    }
-    return c.json({ sessions });
-  });
-
-  app.get("/api/projects/:id/sessions", (c) => {
+    app.get("/api/projects/:id/sessions", (c) => {
     const id = c.req.param("id");
     if (getProjectRow(db, id) === null) return c.json(err("not_found", "项目不存在", 404).body, 404);
-    // ⚠️ **保证项目对话存在**(`ensureMainSession` 的语义,幂等、按 `kind` 认)。不做这一步,
-    // 一个**刚立项、还没说过一句话**的项目会返回空列表 —— 而前端的对话页正是靠
-    // 这个列表决定「我在看哪条线」的,空列表 ⇒ 没有线可看 ⇒ **既没有历史也
-    // 发不出消息**(那条项目看上去像坏了)。
-    //
-    // 为什么一个 GET 会有副作用:`ensureMainSession` **本来就**是幂等的惰性建对话,
-    // 而它的返回值在旧路径里是**必然有**的(前端从不问「有哪些会话」)。
-    // 现在前端问了,就得有人回答「至少有项目对话这一条」。
-    // ⚠️ 批 3 之前这里是 `ensureSession(…, "client")` —— 取**最新的交付线**(没有就取
-    // 最新的内部线),项目里一旦有交付对话,「保证存在」的就不再是项目对话那条。
     ensureMainSession(db, id, deps.now(), deps.newId);
-    const rows = listSessions(db, id)
-      .map((s) => {
-        const last = listSessionMessages(db, s.id, 1);
-        const lastAt = last.length > 0 ? last[0]!.createdAt : s.createdAt;
-        // ⚠️ **交付会话的名字来自它交付的那份工件**(`handover` 开出来的那条)。
-        //
-        // 真机实测:一个跑完的项目底下有 **8 条**会话 —— 7 场交付各一条 + 1 条
-        // 项目内部会话(C4 的设计:交付一条线,不让「哪条对话是哪场交付开的」
-        // 变成猜的)。024 之后它们都叫 `main` 且没有 title,于是页签上会是
-        // **8 个一模一样的「主对话」** —— 那不是信息,是噪音。
-        //
-        // 这里**不重写库里的 title**,只在读面兜底:工件的标题是**真数据**
-        // (不是编的),而存量行改写 title 属于「为了好看去改事实」。
-        const deliverable = s.deliverableArtifactId === null
-          ? null
-          : getArtifact(db, s.deliverableArtifactId);
-        return {
-          id: s.id,
-          kind: s.kind,
-          title: s.title ?? deliverable?.title ?? null,
-          channel: s.channel,
-          deliverableArtifactId: s.deliverableArtifactId,
-          createdAt: s.createdAt,
-          lastMessageAt: lastAt,
-        };
-      })
-      // 主对话在前,其余按最近活跃度
-      .sort((a, b) =>
-        (a.kind === "project" ? 0 : 1) - (b.kind === "project" ? 0 : 1) || b.lastMessageAt - a.lastMessageAt,
-      );
-    return c.json({ projectId: id, sessions: rows });
-  });
-
-  /**
-   * **另开一条对话线**。
-   *
-   * ⚠️ **谁起名由调用点决定,但平台不猜**:不传 `title` 就是 `null`,读面显示
-   * 「对话」—— 编一个「对话 2」出来会让人以为甲方真的这么叫过。
-   *
-   * ⚠️ 开线是**可逆**的(没有「删线」之前它只增不减),所以这里没有确认门;
-   * 而**关项目**不可逆,那一条才需要确认(见 `project_close`)。
-   */
-  app.post("/api/projects/:id/sessions", async (c) => {
-    const id = c.req.param("id");
-    if (getProjectRow(db, id) === null) return c.json(err("not_found", "项目不存在", 404).body, 404);
-    let body: { title?: unknown } = {};
-    try {
-      body = (await c.req.json()) as { title?: unknown };
-    } catch {
-      body = {};
-    }
-    // ⚠️ **query 也认**(两种传法都试过,body 优先)。写这一行是因为**实测踩过**:
-    // 前端 `createProjectSession` 当时把 title 放在 query 上,而这里只读 body ——
-    // 开出来的线**永远没有名字**,而界面上它看起来只是「没起名」,不像接线断了。
-    // 两种都收的成本是一行,而漏一种的代价是「功能看起来正常、实际不工作」。
-    const qTitle = c.req.query("title");
-    if (body.title === undefined && qTitle !== undefined) body.title = qTitle;
-    if (body.title !== undefined && typeof body.title !== "string") {
-      return c.json(err("invalid_args", "title 必须是字符串", 400).body, 400);
-    }
-    const title = typeof body.title === "string" && body.title.trim() !== ""
-      ? body.title.trim()
-      : null;
-    const sid = deps.newId("s");
-    insertSession(db, {
-      id: sid,
-      projectId: id,
-      createdAt: deps.now(),
-      // ⚠️ **`channel` 用 `internal`,不是 `client`** —— 与 `ensureSession` 的
-      // 惰性建会话同一条纪律:甲方通道的会话只由平台在 `handover` 成功后开。
-      // 在这里造一条 `client` 会话,会让「哪条对话是哪场交付开的」重新变成猜的。
-      channel: "internal",
-      // ⚠️ 043 之后「甲方另开的线」就是一条 `open` 对话(挂着这个项目)—— 与迁移给存量线
-      // 做的是同一条判据。这个端点在批 4 退役(「另开一条」由新对话取代)。
-      kind: "open",
-      title,
-    });
-    return c.json({ sessionId: sid, projectId: id, kind: "open", title }, 201);
+    return c.json({ projectId: id, sessions: sessionSummariesOf(db, listSessions(db, id)) });
   });
 
   /**
@@ -1202,7 +1071,7 @@ export function createPlatformApp(deps: HttpDeps): Hono {
    * 交付线上只有别人的记录)是**一个真实的答案**,照常 200 + 空的
    * `lines` / `messages` —— 把它报成 404,成员页会把它渲染成「读不到」
    * 的红块,而那是在把「他还没说过话」说成「这一次请求失败了」。
-   * (空与读不到的分界与 `/api/intake/messages` 同一条纪律。)
+   * (空与读不到的分界与 `/api/conversations/:id/messages` 同一条纪律。)
    */
   app.get("/api/projects/:id/agents/:agentId/conversations", (c) => {
     const id = c.req.param("id");
@@ -1250,28 +1119,13 @@ export function createPlatformApp(deps: HttpDeps): Hono {
     return c.json(agentTurnEvents(db, id, agentId, limit));
   });
 
-  // ── 接待会话(第一个项目之前)──────────────────────────────────
-  //
-  // 与 `/api/projects/:id/messages` **同一个读函数**,只是 projectId 传 null。
-  // 接待会话没有项目可挂,所以它不能走上面那条带 :id 的路由;但它也不是
-  // 「对话可以脱离项目独立存在」的翻案 —— 全局只有一条接待会话,项目一立起来
-  // 它就结束(消息迁进新项目)。
-  //
-  // 没有接待会话时返回空列表而不是 404:那正是「还没聊过」的如实回答,
-  // 而 404 会让前端把首屏显示成一次错误。
-  app.get("/api/intake/messages", (c) =>
-    c.json({ projectId: null, messages: listProjectMessages(db, null) }),
-  );
-
   // ── 用量(回合烧了多少 token;migration 018 的 turn_usage)────────
   //
-  // 两条端点,**同一个读函数**:项目 (`:id`) 与接待会话 (`null`)。
-  // ⚠️ 接待会话那一条不是对称强迫症 —— 它是**产品里第一个花钱的回合**
-  // (新用户第一次与业务经理说话)。只写不读等于「数据在手边却没有读者」,
-  // 而那正是 018 文件头记着的那类缺陷。
-  //
-  // 没有接待会话时返回全零视图而不是 404(与 `/intake/messages` 同一条理由:
-  // 404 会让首屏显示成一次错误,而「还没花过钱」是一个正常的答案)。
+  // ⚠️ **已知缺口(2026-12-06 批 4,如实记)**:`GET /api/intake/usage`(没挂项目的对话
+  // 那笔账,`project_id` 为 NULL)随 `/api/intake/*` 退役,而按对话读用量的端点**还没有**。
+  // 那些回合照样记账(`turn_usage`),只是此刻没有读者 —— 它是产品里第一个花钱的回合,
+  // 「只写不读」正是 018 文件头记着的那类缺陷。补法是 `GET /api/conversations/:id/usage`
+  // (同一个 `aggregateProjectUsage`,按对话挂的项目 / 这条对话自己筛),**不夹带在退役里做**。
   app.get("/api/projects/:id/usage", (c) => {
     const id = c.req.param("id");
     if (getProjectRow(db, id) === null) {
@@ -1279,10 +1133,6 @@ export function createPlatformApp(deps: HttpDeps): Hono {
     }
     return c.json({ usage: usageView(id, c.req.query("days"), c.req.query("limit")) });
   });
-
-  app.get("/api/intake/usage", (c) =>
-    c.json({ usage: usageView(null, c.req.query("days"), c.req.query("limit")) }),
-  );
 
   app.get("/api/projects/:id/asks", (c) => {
     const id = c.req.param("id");
@@ -1332,16 +1182,6 @@ export function createPlatformApp(deps: HttpDeps): Hono {
     const collect: LiveCollectOptions = deps.live?.collect ?? {};
     return c.json({ live: toProjectLiveView(db, row, deps.now(), liveRuntimeOf(), collect) });
   });
-
-  /**
-   * ⚠️ **过渡期的旧入口,批 4 删**(对话的运行态按对话读:`/api/conversations/:id/live`)。
-   * 旧的接待流把所有没挂项目的对话并成一条,所以这里报的是**全部**没挂项目的对话里在跑的回合。
-   *
-   * 与 `/api/intake/messages` 同一条理由:**没有这样的对话时返回「读得到但没人跑」,
-   * 不是 404** —— 404 会让前端把首屏显示成一次错误。
-   */
-  app.get("/api/intake/live", (c) =>
-    c.json({ live: toIntakeLiveView(deps.now(), liveRuntimeOf()) }));
 
   // ── 工件 ──────────────────────────────────────────────────────
 
@@ -2940,9 +2780,9 @@ export function agentConversations(
 ): AgentConversationsResponse {
   // ── ① 线头:哪些线上有他的话、每条线几条(SQL `GROUP BY` 的真值)────
   const counts = countAgentSessionLines(db, projectId, agentId);
-  // ── ② 线名:**复用 `sessionSummariesOf`**(与 `/sessions`、`/api/sessions`
-  //    同一个来源)—— 线的名字(尤其是交付会话的名字 = 交付物标题)**不许**
-  //    在三处各写一份,它们会当场漂开(见那个函数的注释)。
+  // ── ② 线名:**复用 `sessionSummariesOf`**(与 `GET /api/projects/:id/sessions`
+  //    同一个来源;标题本身来自 `views.ts` 的 `conversationTitleOf`)—— 线的名字
+  //    **不许**各写一份,它们会当场漂开(见那个函数的注释)。
   const summaries = new Map(
     sessionSummariesOf(db, listSessions(db, projectId)).map((s) => [s.id, s] as const),
   );

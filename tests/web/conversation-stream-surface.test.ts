@@ -1,9 +1,11 @@
 /**
- * 跨边界哨兵:服务端的预筛**不许**比前端那份通道判据更严(2026-12-05 · 批 1.2)
+ * 跨边界哨兵:服务端的预筛**不许**比前端那份通道判据更严(2026-12-05 · 批 1.2;
+ * 2026-12-06 领域模型重构批 4 起窗口 = **单条对话**)
  *
  * ── 为什么必须是「跨边界对照」─────────────────────────────────────
  *
- * 业务经理那条流的窗口在服务端先筛一遍(`repo/sessions.ts` 的 `listBmStreamRows`):
+ * 业务经理页读的那份消息窗口在服务端先筛一遍(`repo/sessions.ts` 的 `listBmStreamRows`,
+ * 读面 `transport/views.ts` 的 `conversationMessagesOf`):
  * 内部待办叫醒的回合不进窗口 —— 不然窗口几乎全是内部推演。而「这一轮上不上得了
  * 甲方通道」的**判据只有一处**:前端的 `channelOf`(`web/src/lib/data.ts`)。
  * 两处分处两个编译单元,没有任何类型系统能保证它们一致。
@@ -34,10 +36,10 @@ import { insertAgent } from "../../src/platform/storage/repo/agents.js";
 import { insertProject, addMember } from "../../src/platform/storage/repo/projects.js";
 import { appendSessionMessage, insertSession, toSessionMessageRow } from "../../src/platform/storage/repo/sessions.js";
 import {
-  listClientFacingMessages, messageOriginOf, toMessageView,
+  conversationMessagesOf, messageOriginOf, toMessageView,
 } from "../../src/platform/transport/views.js";
 import { channelContextOf, channelOf } from "@/lib/data";
-import type { Turn } from "@/stores/chat";
+import type { Turn } from "@/stores/conversations";
 
 let db: ReturnType<typeof openPlatformMemoryDb>;
 const T = 1_700_000_000_000;
@@ -48,7 +50,7 @@ beforeEach(() => {
   db = openPlatformMemoryDb();
   insertAgent(db, { id: "bm", role: "business_manager", specialization: null, displayName: "业务经理", createdAt: 1 });
   insertAgent(db, { id: "cw", role: "coding_worker", specialization: null, displayName: "工程师", createdAt: 1 });
-  insertProject(db, { id: "p1", name: "甲项目", client: "甲方", goal: "g", status: "active", createdAt: 1 });
+  insertProject(db, { id: "p1", name: "甲项目", client: "甲方", goal: "g", acceptanceCriteria: [], status: "active", createdAt: 1 });
   addMember(db, "p1", "bm", 1);
   addMember(db, "p1", "cw", 1);
   insertSession(db, { id: S_PROJECT, projectId: "p1", createdAt: T, kind: "project" });
@@ -108,10 +110,26 @@ function seedMatrix(): string[] {
   return ids;
 }
 
-describe("服务端预筛 ⊆ 前端通道判据(业务经理那条流的窗口)", () => {
+/** 一条对话里预筛交出来的**全部**行(按游标翻到头 —— 矩阵比一页大,不许只看最新一页)。 */
+function allIncluded(conversationId: string): string[] {
+  const out: string[] = [];
+  let before: { beforeAt: number; beforeId: string } | undefined;
+  for (let guard = 0; guard < 50; guard++) {
+    const page = conversationMessagesOf(db, conversationId, { limit: 500, ...(before ?? {}) });
+    if (page === null) throw new Error(`夹具里的对话不存在:${conversationId}`);
+    out.push(...page.messages.map((m) => m.id));
+    if (!page.more || page.messages.length === 0) return out;
+    const first = page.messages[0]!;
+    before = { beforeAt: first.createdAt, beforeId: first.id };
+  }
+  throw new Error("翻页没有尽头(游标不动)");
+}
+
+describe("服务端预筛 ⊆ 前端通道判据(单条对话的消息窗口)", () => {
   it("★ 服务端没交出来的每一行,前端 channelOf 对它也必须判 internal", () => {
     const all = seedMatrix();
-    const included = new Set(listClientFacingMessages(db, { limit: 2000 }).messages.map((m) => m.id));
+    // 窗口按对话切:两条对话(项目对话 / 没挂项目的对话)各读各的,合起来才是「服务端交出来的全部」
+    const included = new Set([...allIncluded(S_PROJECT), ...allIncluded(S_INTAKE)]);
     const raws = db
       .prepare(`SELECT * FROM session_messages ORDER BY created_at, id`)
       .all() as RawMessage[];
@@ -176,8 +194,10 @@ describe("服务端预筛 ⊆ 前端通道判据(业务经理那条流的窗口)
       content: "[未播报] 判断过,不值得打扰", createdAt: T + 2,
       originSource: "turn", triggerKind: "todo", todoKind: "handover",
     });
-    const included = listClientFacingMessages(db).messages.map((m) => m.id);
+    const included = conversationMessagesOf(db, S_PROJECT)!.messages.map((m) => m.id);
     expect(included).toEqual(["cw_handover", "bm_worklog"]);
+    // 窗口按对话切:这两行只在项目对话的窗口里,别的对话读不到它们
+    expect(conversationMessagesOf(db, S_INTAKE)!.messages).toEqual([]);
 
     const ctx = channelContextOf({
       agents: [{ id: "bm", role: "business_manager" }, { id: "cw", role: "coding_worker" }],

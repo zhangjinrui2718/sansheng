@@ -38,6 +38,7 @@ interface RawCard {
   last_read_at: number | null;
   last_message_at: number | null;
   preview: string | null;
+  first_client_content: string | null;
   unread: number;
 }
 
@@ -58,8 +59,21 @@ export interface ConversationCard {
   readonly lastMessageAt: number | null;
   /** 那一条的正文原样(截短是读面的事;`null` 同上)。 */
   readonly preview: string | null;
+  /**
+   * 这条对话里**甲方说的第一句话**,原样(`null` = 甲方还没说过话)。
+   * 没挂项目的对话的标题从这里来(截短是读面的事:`views.ts` 的 `conversationTitleOf`)——
+   * 取「第一句」而不是「最后一句」是为了**稳定**:标题不随每一轮对话往后变。
+   */
+  readonly firstClientContent: string | null;
   readonly unread: number;
 }
+
+/**
+ * 「甲方说的第一句话」的判据**只有这一处**(SQL 片段;`m` 是 `session_messages` 的别名):
+ * 甲方的话 = 说话人为空的 `user` 行。列表那个子查询与 `firstClientMessageOf` 都拼它 ——
+ * 两处各写一份谓词,「哪一句算第一句」迟早有两个答案。
+ */
+const CLIENT_FIRST_WORDS = "m.kind = 'user' AND m.agent_id IS NULL";
 
 export interface ConversationListOptions {
   /** 归档的要不要列出来(缺省不带)。 */
@@ -98,6 +112,9 @@ export function listConversations(
        SELECT s.id, s.kind, s.project_id, s.title, s.deliverable_artifact_id, s.created_at,
               s.archived_at, s.last_read_at,
               l.created_at AS last_message_at, l.content AS preview,
+              (SELECT m.content FROM session_messages m
+                WHERE m.session_id = s.id AND ${CLIENT_FIRST_WORDS}
+                ORDER BY m.created_at, m.id LIMIT 1) AS first_client_content,
               (SELECT COUNT(*) FROM surf f
                 WHERE f.session_id = s.id AND f.agent_id IS NOT NULL
                   AND f.created_at > COALESCE(s.last_read_at, -1)) AS unread
@@ -120,6 +137,7 @@ export function listConversations(
     lastReadAt: r.last_read_at,
     lastMessageAt: r.last_message_at,
     preview: r.preview,
+    firstClientContent: r.first_client_content,
     unread: r.unread,
   }));
 }
@@ -227,18 +245,19 @@ export function attachConversationToProject(
 }
 
 /**
- * 最近的一条**没挂项目的对话**(没归档的);一条都没有 ⇒ `null`。
+ * 这条对话里**甲方说的第一句话**(原样;没有 ⇒ `null`)。
  *
- * 只有过渡期的旧指令形状(`send { projectId: null }`)用它 —— 旧的「接待」说的是哪条对话。
- * 新形状按 `conversationId` 说话,不需要猜。
+ * 单条读面用它(`views.ts` 的 `conversationMessagesOf` 给页头拼标题):页头的名字
+ * 不该依赖「这一条恰好在列表里」—— 一条消息都还没有的交付对话不进列表,页头照样
+ * 该叫它交付物的名字。谓词与列表那个子查询同一个常量(`CLIENT_FIRST_WORDS`)。
  */
-export function latestOpenConversation(db: Database.Database): SessionRow | null {
+export function firstClientMessageOf(db: Database.Database, conversationId: string): string | null {
   const row = db
     .prepare(
-      `SELECT id FROM project_sessions
-        WHERE project_id IS NULL AND archived_at IS NULL
-        ORDER BY created_at DESC, id DESC LIMIT 1`,
+      `SELECT m.content FROM session_messages m
+        WHERE m.session_id = ? AND ${CLIENT_FIRST_WORDS}
+        ORDER BY m.created_at, m.id LIMIT 1`,
     )
-    .get() as { id: string } | undefined;
-  return row === undefined ? null : getSession(db, row.id);
+    .get(conversationId) as { content: string } | undefined;
+  return row === undefined ? null : row.content;
 }

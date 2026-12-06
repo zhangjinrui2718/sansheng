@@ -16,8 +16,17 @@
  *   ① `tool_end`(且**只有** `tool_end`)敲那一下 —— `tool_start` 不敲:
  *      那时行还没写,拉回来的是旧数据;
  *   ② 本地轮表里有没有那一轮都敲(刷新之后轮表是空的,轨迹照样在长);
- *   ③ 重连对账时**无条件**敲 —— 哪怕运行态读不到(`/live` 为 null);
+ *   ③ 重连对账时**无条件**敲 —— 哪怕运行态读不到(`/live` 为 unavailable);
  *   ④ 界面:没收口的回合有标记,已收口的没有(负样本不许一起亮)。
+ *
+ * ── 2026-12-06(领域模型重构批 4):这次迁移换了什么键 ─────────────
+ * `stores/chat.ts` 拆成三域:`turnLogRevision` 现在在**项目域**
+ * (`stores/projects.ts`);敲它的分派在 `stores/events.ts`(`applyEvent` 的导出
+ * 函数,不再是 store 上的方法)。闸门也换了一维:只敲「事件的项目 = **打开的
+ * 那条对话挂的项目**」的那些(打开哪条对话由 `openFixtureConversation` 摆)。
+ * 运行态「读不到」从「`/live` 为 null」变成 `runtime: "unavailable"`(两者
+ * 都是 `liveTurnsOfContext` 交出 null 的那条路)。没挂项目的对话的 `/live`
+ * 端点(`getIntakeLive`)随「接待会话」一起退场。
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -27,17 +36,22 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AgentTurnView, ProjectLiveView, ServerEvent } from "@shared/types/platform";
 import { AgentTurnLogBody } from "@/components/members/AgentTurnLog";
-import { useChatStore } from "@/stores/chat";
+import { applyEvent, resyncAfterReconnect } from "../../web/src/stores/events.js";
+import { useConversationsStore } from "../../web/src/stores/conversations.js";
+import { useProjectsStore } from "../../web/src/stores/projects.js";
 import * as api from "@/lib/api";
+import { openFixtureConversation, resetStores } from "./_store";
 
-// 重连对账会问运行态(`refreshRunning` 走 `@/lib/api`)—— 必须 mock,
+// 重连对账会问运行态(`refreshRunning` / 整页重取走 `@/lib/api`)—— 必须 mock,
 // 否则测试会真的去发 HTTP 请求。
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return {
     ...actual,
     getProjectLive: vi.fn(),
-    getIntakeLive: vi.fn(),
+    getConversationLive: vi.fn(),
+    getConversationMessages: vi.fn(),
+    listConversations: vi.fn(),
   };
 });
 
@@ -51,6 +65,8 @@ const visible = (html: string): string =>
 // ── 夹具 ────────────────────────────────────────────────────────
 
 const P = "p1";
+/** 此刻打开的这条对话(挂在 P 上)。事件夹具的 `sessionId` 说的就是它。 */
+const C = "s1";
 
 function turnView(over: Partial<AgentTurnView> = {}): AgentTurnView {
   return {
@@ -78,61 +94,65 @@ const liveNobodyRunning = (): ProjectLiveView => ({
 });
 
 const toolEnd = (projectId: string): ServerEvent => ({
-  type: "tool_end", projectId, sessionId: "s1", messageId: "m-ghost",
+  type: "tool_end", projectId, sessionId: C, messageId: "m-ghost",
   tool: { id: "t1", name: "board_list", result: { content: [] }, isError: false },
 });
 
-const rev = (): number => useChatStore.getState().turnLogRevision;
+const rev = (): number => useProjectsStore.getState().turnLogRevision;
 
 beforeEach(() => {
   vi.mocked(api.getProjectLive).mockReset();
-  vi.mocked(api.getIntakeLive).mockReset();
-  useChatStore.setState({
-    projectId: P,
-    intakeActive: false,
-    sessionId: "s1",
-    turns: [],
-    // ⚠️ 轮表**故意是空的**:「刷新页面之后」就是这个形状 —— 轨迹照样要能长。
-    inFlight: {},
-    inFlightOrder: [],
-    currentTurn: null,
-    remoteRunning: null,
-    turnLogRevision: 0,
+  vi.mocked(api.getConversationLive).mockReset();
+  vi.mocked(api.getConversationMessages).mockReset();
+  vi.mocked(api.listConversations).mockReset();
+  // 重连对账收尾的整页重取 / 历史重拉(void 发起,不 await)—— 给它们合法的空答,
+  // 免得这些「顺手」的取回把无关的失败带进用例。
+  vi.mocked(api.getConversationMessages).mockResolvedValue({
+    conversation: { id: C, kind: "project", projectId: P, archivedAt: null, title: null },
+    messages: [],
+    more: false,
   });
+  vi.mocked(api.listConversations).mockResolvedValue([]);
+  resetStores();
+  openFixtureConversation({ id: C, projectId: P });
+  // ⚠️ 轮表**故意是空的**(openFixtureConversation 清掉了它):「刷新页面之后」
+  // 就是这个形状 —— 轨迹照样要能长。
 });
 
 // ── ① ② ③ store ────────────────────────────────────────────────
 
 describe("turnLogRevision · 什么时候敲这一下", () => {
   it("① 正样本:`tool_end` 敲一下 —— 本地轮表里**没有**那一轮也敲(刷新之后就是这种形状)", () => {
-    useChatStore.getState().applyEvent(toolEnd(P));
+    applyEvent(toolEnd(P));
     expect(rev()).toBe(1);
-    // 轮表没被这次事件建出一轮来(找不到就丢 —— 那条纪律没变)。
-    expect(useChatStore.getState().inFlight).toEqual({});
+    // 轮表没被这次事件建出一轮来(找不到就丢 —— 那条纪律没变;表本身在对话域)。
+    expect(useConversationsStore.getState().inFlight).toEqual({});
   });
 
   it("① 负样本:`tool_start` **不**敲 —— 那时行还没写,拉回来的是旧数据", () => {
-    useChatStore.getState().applyEvent({
-      type: "tool_start", projectId: P, sessionId: "s1", messageId: "m-ghost",
+    applyEvent({
+      type: "tool_start", projectId: P, sessionId: C, messageId: "m-ghost",
       agentId: "wk", tool: { id: "t1", name: "board_list", args: {} },
     });
     expect(rev()).toBe(0);
   });
 
   it("① 负样本:别的项目的 `tool_end` 不敲 —— 成员面板只显示当前项目的人", () => {
-    useChatStore.getState().applyEvent(toolEnd("p-other"));
+    applyEvent(toolEnd("p-other"));
     expect(rev()).toBe(0);
   });
 
-  it("③ 重连对账时敲一下 —— 运行态**读不到**(`/live` 为 null)也照敲:轨迹是库里的行", async () => {
-    vi.mocked(api.getProjectLive).mockResolvedValue(null);
-    await useChatStore.getState().resyncAfterReconnect();
+  it("③ 重连对账时敲一下 —— 运行态**读不到**(`runtime: \"unavailable\"`)也照敲:轨迹是库里的行", async () => {
+    vi.mocked(api.getProjectLive).mockResolvedValue({
+      live: { ...liveNobodyRunning(), runtime: "unavailable" },
+    });
+    await resyncAfterReconnect();
     expect(rev()).toBe(1);
   });
 
-  it("③ 重连对账时敲一下 —— 没有过期轮(提前 return 的那条路)也照敲", async () => {
-    vi.mocked(api.getProjectLive).mockResolvedValue(liveNobodyRunning());
-    await useChatStore.getState().resyncAfterReconnect();
+  it("③ 重连对账时敲一下 —— 没有过期轮(运行态答了、但没有要收的轮)也照敲", async () => {
+    vi.mocked(api.getProjectLive).mockResolvedValue({ live: liveNobodyRunning() });
+    await resyncAfterReconnect();
     expect(rev()).toBe(1);
   });
 });
@@ -148,8 +168,8 @@ describe("接线 · 取数钩子读的是这一位", () => {
     expect(body).toMatch(/\[projectId, agentId, revision, turnLogRevision\]/);
   });
 
-  it("store 在 `tool_end` 分支里**先敲再判轮表**(顺序写反 = 刷新之后永远不敲)", () => {
-    const src = read("web/src/stores/chat.ts");
+  it("事件分派在 `tool_end` 分支里**先敲再判轮表**(顺序写反 = 刷新之后永远不敲)", () => {
+    const src = read("web/src/stores/events.ts");
     const branch = src.slice(src.indexOf('case "tool_end": {'), src.indexOf('case "message_end": {'));
     const bumpAt = branch.indexOf("turnLogRevision:");
     const earlyReturnAt = branch.indexOf("if (!cur) return;");

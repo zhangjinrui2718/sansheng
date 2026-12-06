@@ -32,6 +32,16 @@
  *   - **刷新之后同样成立** —— 见下面 `REST 回填` 那一段的两组样本:
  *     ① 带封套的行(019 之后)按判据分流;② **不带封套的行(019 之前的存量行)**
  *     仍是 `unknown`,回退判据对它们继续有效(那是**旧数据的兜底**,不是主判据)。
+ *
+ * ── 2026-12-06(领域模型重构批 4):这次迁移换了什么键 ────────────────
+ *
+ * `stores/chat.ts` 拆成三域,本文件换的是键,判据一条没动:
+ *   - 事件夹具全部补上 `sessionId`(= 对话 id;消息类事件必填,缺了 `sessionOfEvent` 抛);
+ *   - 「当前上下文」从「当前项目指针」换成**打开的那条对话**(`openFixtureConversation`);
+ *     `channelActivityOf` 的调用随之带上对话 id 作线过滤(与 ChatSurface 同形);
+ *   - store 换域:`applyEvent` 在 `stores/events.ts`,轮表在 `useConversationsStore`;
+ *   - REST 回填那条路从已删的 `loadBmStream(P)`(跨项目一条流)换成单条对话的
+ *     `loadConversation({ full: true })`(`GET /api/conversations/:id/messages`)。
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
@@ -51,23 +61,27 @@ import {
   INTERNAL_PROCESS_DEFAULT_OPEN,
   layerBlocks,
 } from "@/features/chat/MessageList";
-import { inFlightTurns, useChatStore, type Turn } from "@/stores/chat";
+import { applyEvent } from "../../web/src/stores/events.js";
+import { inFlightTurns, useConversationsStore, type Turn } from "../../web/src/stores/conversations.js";
+import { openFixtureConversation, resetStores } from "./_store";
 
 const P = "p-w2";
+/** 此刻打开的这条对话(挂在 P 上)—— 消息类事件的 `sessionId` 说的是它。 */
+const C = "c-w2";
 const BM = "bm";
 const WK = "wk";
 
 const MEMBERS: MemberView[] = [
   { id: "bm", role: "business_manager", displayName: "业务经理", specialization: null },
   { id: "pm", role: "project_manager", displayName: "项目经理", specialization: null },
-  { id: "wk", role: "worker", displayName: "工程师", specialization: "engineering" },
+  { id: "wk", role: "coding_worker", displayName: "工程师", specialization: "engineering" },
   { id: "qa", role: "quality_reviewer", displayName: "质检", specialization: null },
 ];
 
 const ROLES: Array<{ role: ProjectRole; clientFacing: boolean }> = [
   { role: "business_manager", clientFacing: true },
   { role: "project_manager", clientFacing: false },
-  { role: "worker", clientFacing: false },
+  { role: "coding_worker", clientFacing: false },
   { role: "quality_reviewer", clientFacing: false },
 ];
 
@@ -78,23 +92,11 @@ const TOOL_NAME = "blocker_read";
 const BODY = "收到,我看了一遍。";
 
 beforeEach(() => {
-  // `reset()` 把那条流的取数状态一起归零(游标 / 已载入标记)—— 否则下一条用例的
-  // `loadBmStream` 会按「增量」去取,手上却是空的。
-  useChatStore.getState().reset();
-  useChatStore.setState({
-    projectId: P,
-    intakeActive: false,
-    turns: [],
-    inFlight: {},
-    inFlightOrder: [],
-    currentTurn: null,
-    lastUserEchoId: null,
-    currentUsage: { input: 0, output: 0 },
-    status: "idle",
-  });
+  resetStores();
+  openFixtureConversation({ id: C, projectId: P });
 });
 
-const s = () => useChatStore.getState();
+const s = () => useConversationsStore.getState();
 const landed = (): Turn[] => s().turns;
 
 /**
@@ -110,28 +112,28 @@ function runTurn(
   envelope: Envelope,
   opts: { reasoning?: string; tool?: string; text?: string } = {},
 ): void {
-  s().applyEvent({
+  applyEvent({
     // fixture-lint: allow —— `source` / `trigger` 由 `...envelope`(上面那个
     // `Envelope` 联合)**展开**进来,源码扫描看不见;它们确实在(runTurn 的每个
     // 调用点都必须给出其中一支)。
-    type: "message_start", projectId: P, messageId, role: "assistant", agentId,
+    type: "message_start", projectId: P, sessionId: C, messageId, role: "assistant", agentId,
     ...envelope,
   });
   if (opts.reasoning !== undefined) {
-    s().applyEvent({ type: "thinking_delta", projectId: P, messageId, text: opts.reasoning });
+    applyEvent({ type: "thinking_delta", projectId: P, sessionId: C, messageId, text: opts.reasoning });
   }
   if (opts.tool !== undefined) {
-    s().applyEvent({
-      type: "tool_start", projectId: P, messageId, agentId,
+    applyEvent({
+      type: "tool_start", projectId: P, sessionId: C, messageId, agentId,
       tool: { id: `${messageId}-t1`, name: opts.tool },
     });
-    s().applyEvent({
-      type: "tool_end", projectId: P, messageId,
+    applyEvent({
+      type: "tool_end", projectId: P, sessionId: C, messageId,
       tool: { id: `${messageId}-t1`, name: opts.tool, result: "ok" },
     });
   }
   if (opts.text !== undefined) {
-    s().applyEvent({ type: "delta", projectId: P, messageId, text: opts.text });
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId, text: opts.text });
   }
 }
 
@@ -144,6 +146,9 @@ function renderTimeline(turns: readonly Turn[]): string {
     createElement(ConversationStream, { history: items, streaming: [], hiddenNote: null }),
   );
 }
+
+/** 与 ChatSurface 同形的「当前上下文」:对话挂的项目 + 打开的那条对话(线过滤)。 */
+const activityOf = (turns: readonly Turn[]) => channelActivityOf(turns, CTX, P, C);
 
 // ── ① 工件触发的业务经理回合:正文 + 工具卡 + 思考块,**都不进** ──────────
 describe("① 工件 / 待办触发的业务经理回合不进甲方时间线(作者不再是判据)", () => {
@@ -171,7 +176,7 @@ describe("① 工件 / 待办触发的业务经理回合不进甲方时间线(�
 
     // 收口(2026-12-05):纯内部的轮**不落进**业务经理那条流(`turnMayReachClient`)——
     // 判据还是那一处,只是这一类在收口那一刻就出表了。
-    s().applyEvent({ type: "agent_end", projectId: P, ts: 1 });
+    applyEvent({ type: "agent_end", projectId: P, sessionId: C, ts: 1 });
     expect(landed()).toEqual([]);
   });
 
@@ -179,7 +184,7 @@ describe("① 工件 / 待办触发的业务经理回合不进甲方时间线(�
     runTurn("m-user", BM, { source: "turn", trigger: { kind: "user" } }, {
       reasoning: REASONING, tool: TOOL_NAME, text: BODY,
     });
-    s().applyEvent({ type: "agent_end", projectId: P, ts: 1 });
+    applyEvent({ type: "agent_end", projectId: P, sessionId: C, ts: 1 });
     const { timeline, hidden } = partitionTurns(landed(), CTX);
     expect(hidden).toBe(0);
     expect(timeline.map((x) => x.turn.id)).toEqual(["m-user"]);
@@ -210,7 +215,7 @@ describe("② `tell_client` 的播报无条件进(负样本方向:不许一刀�
     expect(html).not.toContain(REASONING);
 
     // 收口:播报落进流;同一次 agent_end 里那条内部轮不落(2026-12-05)
-    s().applyEvent({ type: "agent_end", projectId: P, ts: 1 });
+    applyEvent({ type: "agent_end", projectId: P, sessionId: C, ts: 1 });
     expect(landed().map((t) => t.id)).toEqual(["m-broadcast"]);
   });
 });
@@ -219,14 +224,14 @@ describe("② `tell_client` 的播报无条件进(负样本方向:不许一刀�
 describe("③ 用户触发的通道进(甲方消息 + user 触发的助手正文)", () => {
   it("甲方自己的消息进(server 回显那条 + 乐观上屏那条),且助手正文跟着进", () => {
     // server 对用户消息也发一整套信封(协议是统一信封)
-    s().applyEvent({
-      type: "message_start", projectId: P, messageId: "m-echo", role: "user", agentId: null,
+    applyEvent({
+      type: "message_start", projectId: P, sessionId: C, messageId: "m-echo", role: "user", agentId: null,
       source: "turn", trigger: { kind: "user" },
     });
-    s().applyEvent({ type: "delta", projectId: P, messageId: "m-echo", text: "把登录做出来" });
-    s().applyEvent({ type: "message_end", projectId: P, messageId: "m-echo" });
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m-echo", text: "把登录做出来" });
+    applyEvent({ type: "message_end", projectId: P, sessionId: C, messageId: "m-echo" });
     runTurn("m-reply", BM, { source: "turn", trigger: { kind: "user" } }, { reasoning: REASONING, text: "好,我来拆。" });
-    s().applyEvent({ type: "agent_end", projectId: P, ts: 1 });
+    applyEvent({ type: "agent_end", projectId: P, sessionId: C, ts: 1 });
 
     const { timeline, hidden } = partitionTurns(landed(), CTX);
     expect(hidden).toBe(0);
@@ -243,7 +248,7 @@ describe("④ 块级过滤:折叠一行可展开,证据一个都不丢", () => {
     runTurn("m-tools", BM, { source: "turn", trigger: { kind: "user" } }, {
       reasoning: REASONING, tool: TOOL_NAME, text: BODY,
     });
-    s().applyEvent({ type: "agent_end", projectId: P, ts: 1 });
+    applyEvent({ type: "agent_end", projectId: P, sessionId: C, ts: 1 });
     const turn = landed()[0]!;
 
     // 折叠行默认收起(常量可断言),正文照旧
@@ -275,7 +280,7 @@ describe("⑤ `surfaceStatusOf` / 输入框禁用不许给出第二个答案", (
   /** 在飞的轮逐个对照:客户端活动那一侧 ⟺ `channelOf === "client"`。 */
   function assertSameCriterion(): void {
     const live = inFlightTurns(s());
-    const act = channelActivityOf(live, CTX, P);
+    const act = activityOf(live);
     const byCriterion = live.filter((t) => channelOf(t, CTX) === "client").map((t) => t.id);
     expect(act.client.map((t) => t.id), "输入框判据必须与显示判据逐轮一致").toEqual(byCriterion);
     // 两个方向的另一侧:internal 那一摞也与判据一致
@@ -287,7 +292,7 @@ describe("⑤ `surfaceStatusOf` / 输入框禁用不许给出第二个答案", (
   it("工件触发的业务经理在跑 ⇒ 顶部 `internal`(输入框可用),而它在屏幕上也不显示", () => {
     runTurn("m-todo", BM, { source: "turn", trigger: { kind: "todo", todoKind: "close_project" } }, { text: BODY });
     assertSameCriterion();
-    const act = channelActivityOf(inFlightTurns(s()), CTX, P);
+    const act = activityOf(inFlightTurns(s()));
     expect(surfaceStatusOf(s().status, act)).toBe("internal");
     expect(act.client).toEqual([]);
     // 屏幕上确实没有它 —— 两个答案一致
@@ -297,7 +302,7 @@ describe("⑤ `surfaceStatusOf` / 输入框禁用不许给出第二个答案", (
   it("用户触发那一轮在跑 ⇒ 顶部 `streaming`(输入框禁用),而它在屏幕上显示", () => {
     runTurn("m-user", BM, { source: "turn", trigger: { kind: "user" } }, { text: BODY });
     assertSameCriterion();
-    const act = channelActivityOf(inFlightTurns(s()), CTX, P);
+    const act = activityOf(inFlightTurns(s()));
     expect(surfaceStatusOf(s().status, act)).toBe("streaming");
     expect(renderTimeline(inFlightTurns(s()))).toContain(BODY);
   });
@@ -306,7 +311,7 @@ describe("⑤ `surfaceStatusOf` / 输入框禁用不许给出第二个答案", (
     runTurn("m-todo", BM, { source: "turn", trigger: { kind: "todo", todoKind: "close_project" } }, { text: "内部交代不许出现" });
     runTurn("m-bc", BM, { source: "broadcast" }, { text: "对甲方说的话" });
     assertSameCriterion();
-    const act = channelActivityOf(inFlightTurns(s()), CTX, P);
+    const act = activityOf(inFlightTurns(s()));
     expect(act.client.map((t) => t.id), "只有播报那一轮算甲方通道").toEqual(["m-bc"]);
     expect(surfaceStatusOf(s().status, act)).toBe("streaming");
     const html = renderTimeline(inFlightTurns(s()));
@@ -314,12 +319,13 @@ describe("⑤ `surfaceStatusOf` / 输入框禁用不许给出第二个答案", (
     expect(html, "同轮工件触发的内部正文不许跟着进来").not.toContain("内部交代不许出现");
   });
 
-  it("别的项目里在跑的业务经理不许锁住这里的输入框(上下文仍然是恒等比较)", () => {
-    s().applyEvent({
-      type: "message_start", projectId: "p-other", messageId: "x", role: "assistant", agentId: BM,
+  it("别的对话(别的项目)里在跑的业务经理不许锁住这里的输入框(两个键都是恒等比较)", () => {
+    applyEvent({
+      type: "message_start", projectId: "p-other", sessionId: "c-other", messageId: "x",
+      role: "assistant", agentId: BM,
       source: "turn", trigger: { kind: "todo", todoKind: "close_project" },
     });
-    const act = channelActivityOf(inFlightTurns(s()), CTX, P);
+    const act = activityOf(inFlightTurns(s()));
     expect(act.client).toEqual([]);
     expect(surfaceStatusOf(s().status, act)).toBe("idle");
   });
@@ -333,9 +339,9 @@ describe("契约守卫:`message_start` 漏填 source / trigger ⇒ 抛,不静默
 
   it("漏 `trigger` 的回合封套抛错,且错误信息说清缺了什么", () => {
     expect(() =>
-      s().applyEvent(malformed({
+      applyEvent(malformed({
         // fixture-lint: allow —— 这一条**故意**喂不合法封套(它守的就是 store 的抛)
-        type: "message_start", projectId: P, messageId: "m-bad", role: "assistant", agentId: BM,
+        type: "message_start", projectId: P, sessionId: C, messageId: "m-bad", role: "assistant", agentId: BM,
         source: "turn",
       })),
     ).toThrow(/缺 source \/ trigger/);
@@ -344,9 +350,9 @@ describe("契约守卫:`message_start` 漏填 source / trigger ⇒ 抛,不静默
 
   it("漏 `source`(旧夹具的形状)同样抛 —— 不许猜成 `turn`", () => {
     expect(() =>
-      s().applyEvent(malformed({
+      applyEvent(malformed({
         // fixture-lint: allow —— 同上:旧夹具的形状(缺 source)就是要喂的东西
-        type: "message_start", projectId: P, messageId: "m-old", role: "assistant", agentId: BM,
+        type: "message_start", projectId: P, sessionId: C, messageId: "m-old", role: "assistant", agentId: BM,
         trigger: { kind: "user" },
       })),
     ).toThrow(/缺 source \/ trigger/);
@@ -354,8 +360,8 @@ describe("契约守卫:`message_start` 漏填 source / trigger ⇒ 抛,不静默
 
   it("**负样本**:播报封套(`source: \"broadcast\"`)本来就不带 trigger,不许抛", () => {
     expect(() =>
-      s().applyEvent(malformed({
-        type: "message_start", projectId: P, messageId: "m-bc", role: "assistant", agentId: BM,
+      applyEvent(malformed({
+        type: "message_start", projectId: P, sessionId: C, messageId: "m-bc", role: "assistant", agentId: BM,
         source: "broadcast",
       })),
     ).not.toThrow();
@@ -367,29 +373,35 @@ describe("契约守卫:`message_start` 漏填 source / trigger ⇒ 抛,不静默
 //
 // 这一组是**这次改动的验收判据**:REST 回填出来的轮,`origin` 必须**照抄**
 // `SessionMessageView.origin`,与流式那条路同形。两组样本:
-// (2026-12-05 起走业务经理那条流的读面 `loadBmStream`;夹具里的行**不经过**服务端预筛 ——
+// (2026-12-06 批 4 起走单条对话的读面 `loadConversation({ full: true })`
+// —— `GET /api/conversations/:id/messages`;夹具里的行**不经过**服务端预筛 ——
 //  这里验的是前端这一份判据,预筛那一半在 `tests/platform/bm-read-faces.test.ts`。)
 //
 //   ① 带封套的行(migration 019 之后写的)⇒ 判据与流式**逐条一致**
 //      ——「工件触发的业务经理回合」刷新后**不再**出现在对话页;
 //   ② 不带封套的行(019 之前的存量行)⇒ `unknown` ⇒ 回退判据照旧。
 describe("REST 回填:封套随行回来 ⇒ 刷新与流式同一条判据(W3-①)", () => {
-  /** 把 `GET /api/bm/messages?project=…` 的响应钉死,然后走一遍 `loadBmStream`。 */
+  /** 把 `GET /api/conversations/:id/messages` 的响应钉死,然后整页重取当前这条对话。 */
   async function loadWithMessages(
     messages: Array<Record<string, unknown>>,
   ): Promise<Turn[]> {
     vi.stubGlobal("fetch", async (url: string) => {
       const path = String(url).replace("/api", "").split("?")[0];
-      const body = path === "/bm/messages"
-        // 流读面的每一行比 `SessionMessageView` 多三样:项目名、线名、线种类
-        ? { messages: messages.map((m) => ({
-            sessionId: "s_main", projectName: "甲项目", sessionLabel: "主对话", sessionKind: "main", ...m,
-          })), more: false }
+      const body = path === `/conversations/${C}/messages`
+        // 单条对话的读面:对话头(坐标)+ 每一行比 `SessionMessageView` 多三样
+        // (项目名、对话名、对话种类)—— 见 `BmMessageView`。
+        ? {
+            conversation: { id: C, kind: "project", projectId: P, archivedAt: null, title: "甲项目" },
+            messages: messages.map((m) => ({
+              sessionId: C, projectName: "甲项目", sessionLabel: "项目对话", sessionKind: "project", ...m,
+            })),
+            more: false,
+          }
         : {};
       return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) };
     });
     try {
-      await s().loadBmStream(P);
+      await s().loadConversation({ full: true });
     } finally {
       vi.unstubAllGlobals();
     }
@@ -399,23 +411,23 @@ describe("REST 回填:封套随行回来 ⇒ 刷新与流式同一条判据(W3-�
   it("① **工件触发的业务经理回合刷新后不再出现** —— 缺口闭合的正样本", async () => {
     const turns = await loadWithMessages([
       {
-        id: "h-bm-todo", projectId: P, agentId: BM, agentName: "业务经理",
+        id: "h-bm-todo", projectId: P, sessionId: C, agentId: BM, agentName: "业务经理",
         kind: "assistant", content: "工件触发的内部交代(不该给甲方看)", createdAt: 1,
         origin: { source: "turn", trigger: { kind: "todo" } },
       },
       {
-        id: "h-bm-user", projectId: P, agentId: BM, agentName: "业务经理",
+        id: "h-bm-user", projectId: P, sessionId: C, agentId: BM, agentName: "业务经理",
         kind: "assistant", content: "甲方亲口问的那一轮回答", createdAt: 2,
         origin: { source: "turn", trigger: { kind: "user" } },
       },
       {
-        id: "h-bc", projectId: P, agentId: BM, agentName: "业务经理",
+        id: "h-bc", projectId: P, sessionId: C, agentId: BM, agentName: "业务经理",
         kind: "assistant", content: "播报:第三条路线已交付", createdAt: 3,
         origin: { source: "broadcast" },
       },
       {
-        id: "h-wk", projectId: P, agentId: WK, agentName: "工程师",
-        kind: "assistant", content: "worker 的内部产出", createdAt: 4,
+        id: "h-wk", projectId: P, sessionId: C, agentId: WK, agentName: "工程师",
+        kind: "assistant", content: "工程师的内部产出", createdAt: 4,
         origin: { source: "turn", trigger: { kind: "todo" } },
       },
     ]);
@@ -438,19 +450,19 @@ describe("REST 回填:封套随行回来 ⇒ 刷新与流式同一条判据(W3-�
   it("② **019 之前的存量行仍是 `unknown`** ⇒ 回退判据对旧数据继续有效", async () => {
     const turns = await loadWithMessages([
       {
-        id: "h-bm", projectId: P, agentId: BM, agentName: "业务经理",
+        id: "h-bm", projectId: P, sessionId: C, agentId: BM, agentName: "业务经理",
         kind: "assistant", content: "刷新后仍在", createdAt: 1,
         origin: { source: "unknown" },
       },
       {
-        id: "h-wk", projectId: P, agentId: WK, agentName: "工程师",
-        kind: "assistant", content: "worker 的产出", createdAt: 2,
+        id: "h-wk", projectId: P, sessionId: C, agentId: WK, agentName: "工程师",
+        kind: "assistant", content: "工程师的产出", createdAt: 2,
         origin: { source: "unknown" },
       },
     ]);
     expect(turns.map((t) => t.origin)).toEqual([{ source: "unknown" }, { source: "unknown" }]);
     const { timeline, hidden } = partitionTurns(turns, CTX);
-    // 回退判据认的是角色:业务经理(clientFacing)放行,worker 滤掉。
+    // 回退判据认的是角色:业务经理(clientFacing)放行,工程师滤掉。
     // **这是旧数据的兜底** —— 它保住了「刷新之后与业务经理的对话还在」,
     // 代价是旧数据分不出「工件触发的那一轮」(那条信息当时根本没被记录)。
     expect(timeline.map((x) => x.turn.id)).toEqual(["h-bm"]);

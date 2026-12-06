@@ -34,6 +34,9 @@ import { attachHub } from "../../src/platform/transport/hub.js";
 import { listProviders } from "../../src/platform/runtime/agentRuntime/pi/providers.js";
 import { factoryToolset, type ProjectRole } from "../../src/platform/identity/role.js";
 import type { CreateSessionFn } from "../../src/platform/runtime/agentRuntime/pi/session.js";
+import type Database from "better-sqlite3";
+import { createConversation } from "../../src/platform/storage/repo/conversations.js";
+import { projectConversationId } from "./_conversations.js";
 
 let dataDir: string;
 let host: PlatformHost | undefined;
@@ -269,17 +272,23 @@ async function waitFor(label: string, pred: () => boolean, timeoutMs = 5000): Pr
  * 没挂项目的对话上」⇔ 那一条忙。
  */
 const intakeBusy = (): boolean => host!.hub.runningTurns().some((t) => t.projectId === null);
+const db = (): Database.Database => host!.booted.deps.db;
+/**
+ * 这些用例里那条没挂项目的对话。批 4(2026-12-06)起协议只认 `conversationId` ——
+ * 以前写的 `projectId: null` 说的是「接待会话」那一条,现在由夹具自己建、按 id 发。
+ */
+const openConversation = (): string => createConversation(db(), { id: "s_open_interrupt", createdAt: 1 }).id;
 
 describe("中断 · onInterrupt 真的会 abort 那个会话", () => {
   it("send → 建会话 → interrupt → 假会话的 abort() 被调到,且回合收尾", async () => {
     const { fakes, send } = await startHost();
-    // 接待会话 = projectId null(见 migrations/012)
-    send({ type: "interrupt", projectId: null });
+    const convId = openConversation();
+    send({ type: "interrupt", conversationId: convId });
     await new Promise((r) => setTimeout(r, 50));
     // 还没有任何回合在跑 → 中断是幂等的 no-op(不许崩,也不许误 abort)
     expect(fakes[0]?.state.abortCalls ?? 0).toBe(0);
 
-    send({ type: "send", projectId: null, content: "你好" });
+    send({ type: "send", conversationId: convId, content: "你好" });
     await waitFor("回合真的开始跑(prompt 被调用)", () => (fakes[0]?.state.promptCalls ?? 0) >= 1);
     const fake = fakes[0]!;
     // 这一条同时证明「登记发生在 await 之前」:能跑到这里说明 prompt 已经在了,
@@ -287,24 +296,25 @@ describe("中断 · onInterrupt 真的会 abort 那个会话", () => {
     expect(intakeBusy()).toBe(true);
     expect(fake.state.abortCalls).toBe(0);
 
-    send({ type: "interrupt", projectId: null });
+    send({ type: "interrupt", conversationId: convId });
     await waitFor("abort() 真的被调到", () => fake.state.abortCalls === 1);
 
     // 回合收尾:busy 清掉、登记表清空
     await waitFor("回合收尾(busy=false)", () => intakeBusy() === false);
 
     // 再点一次(用户连点 / 回合刚好结束)→ 仍然幂等
-    send({ type: "interrupt", projectId: null });
+    send({ type: "interrupt", conversationId: convId });
     await new Promise((r) => setTimeout(r, 50));
     expect(fake.state.abortCalls).toBe(1);
   });
 
   it("中断**不会**被当成回合故障(前端不该弹 turn_failed)", async () => {
     const { fakes, send } = await startHost();
-    send({ type: "send", projectId: null, content: "你好" });
+    const convId = openConversation();
+    send({ type: "send", conversationId: convId, content: "你好" });
     await waitFor("prompt 被调用", () => (fakes[0]?.state.promptCalls ?? 0) >= 1);
     const fake = fakes[0]!;
-    send({ type: "interrupt", projectId: null });
+    send({ type: "interrupt", conversationId: convId });
     await waitFor("abort 被调到", () => fake.state.abortCalls === 1);
     await waitFor("回合收尾", () => intakeBusy() === false);
     // 假会话的 abort 让回合走**成功路径**(agent_settled),所以既没有异常也没有
@@ -342,7 +352,7 @@ describe("中断的范围收窄(2026-11-10 用户裁决)", () => {
     const pm = fakeByRole("project_manager");
 
     // ② 甲方说话 → 业务经理的回合开始(假会话不自动收敛,回合一直挂着 = 可被中断的现场)
-    send({ type: "send", projectId, content: "这个项目现在进展如何" });
+    send({ type: "send", conversationId: projectConversationId(db(), projectId), content: "这个项目现在进展如何" });
     await waitFor(
       "业务经理的回合开始(prompt ≥1)",
       () => (findFake("business_manager")?.state.promptCalls ?? 0) >= 1,
@@ -355,7 +365,7 @@ describe("中断的范围收窄(2026-11-10 用户裁决)", () => {
 
     // ③ 范围收窄的中断 —— 本次裁决的核心断言:
     //    业务经理被停;项目经理的 abort 次数**仍然是 0**。
-    send({ type: "interrupt", projectId, channel: "client" });
+    send({ type: "interrupt", conversationId: projectConversationId(db(), projectId), channel: "client" });
     await waitFor("业务经理的回合被停(abort=1)", () => bm.state.abortCalls === 1);
     await new Promise((r) => setTimeout(r, 50)); // 给「误伤 PM」的可能留出一个真实的窗口
     expect(pm.state.abortCalls).toBe(0);
@@ -370,7 +380,7 @@ describe("中断的范围收窄(2026-11-10 用户裁决)", () => {
 
   it("不带 channel 的中断 = 原有超集:上下文里所有角色的回合一起停(协议兼容)", async () => {
     // 协议保留无 channel 的旧语义(CLI / 运维场景);前端两个停止入口一律带
-    // `channel: "client"`(stores/chat.ts 的 sendInterrupt 只写一处)。
+    // `channel: "client"`(stores/conversations.ts 的 sendInterrupt 只写一处)。
     const { findFake, fakeByRole, send, createProject, drainNow } = await startHost();
     const created = await createProject("范围收窄-超集兼容");
     expect(created).not.toBeNull();
@@ -382,14 +392,14 @@ describe("中断的范围收窄(2026-11-10 用户裁决)", () => {
       () => (findFake("project_manager")?.state.promptCalls ?? 0) >= 1,
     );
     const pm = fakeByRole("project_manager");
-    send({ type: "send", projectId, content: "在吗" });
+    send({ type: "send", conversationId: projectConversationId(db(), projectId), content: "在吗" });
     await waitFor(
       "业务经理的回合开始",
       () => (findFake("business_manager")?.state.promptCalls ?? 0) >= 1,
     );
     const bm = fakeByRole("business_manager");
 
-    send({ type: "interrupt", projectId }); // 缺省 channel = 停全部(旧行为)
+    send({ type: "interrupt", conversationId: projectConversationId(db(), projectId) }); // 缺省 channel = 停全部(旧行为)
     await waitFor("业务经理被停", () => bm.state.abortCalls === 1);
     await waitFor("项目经理也被停(超集)", () => pm.state.abortCalls === 1);
   });

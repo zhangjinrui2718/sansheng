@@ -70,17 +70,18 @@
  * 只做两件事:接 `facts` prop 并归并;渲染 `StreamFactView`。**判据不在这里**
  * —— 哪些卡存在、锚在哪、什么时候塌缩,全部在判据层。
  *
- * ── 2026-12-05(批 1.2):一条跨项目的流 ──────────────────────────
+ * ── 2026-12-06(领域模型重构批 4):一条对话的消息 ─────────────────
  *
- * 业务经理独立于项目:这条流 = 接待 + 全部项目的甲方通道消息,按服务端时间排成一条;
- * 左栏点一个项目 = 只看那个项目(`#/chat?project=X`,`filter` prop)。四件事:
- *   · **两层都按范围筛**:已落库那一层服务端已筛,本地那一层(乐观上屏 / 刚收口 /
- *     在飞的轮)在这里筛(`turnsInScope`);
- *   · **每一轮按它自己的坐标取上下文**(接待那一段与项目里那一段的回退判据不同);
- *   · **组变了插一行小标题**(`streamGroupLabel`):相邻两句可能不是同一个项目;
- *   · **往回翻**(「加载更早的消息」;判据与游标在 store 的 `stream`)—— 上面文件头
- *     写的「滚到顶加载历史 → 未做」自这一批起作废:读面有了游标
- *     (`GET /api/bm/messages?beforeAt=…`)。翻出来的一页插在视口上方,滚动位置顺移。
+ * 业务经理页 = **对话历史 + 单条对话**。这里的 `turns` 就是当前打开的那一条对话的
+ * (`GET /api/conversations/:id/messages`,游标翻页);在飞的轮是**所有对话**的,按
+ * `sessionId`(= 对话 id)只取当前这条的 —— 别的对话里正在说的话不进这一屏。
+ * (2026-12-05 那条「接待 + 全部项目按时间排成一条」的跨项目流、按项目筛本地层、
+ * 换项目插小标题,随那个形态一起退场。)
+ *
+ *   · **每一轮按它自己的坐标取上下文**:没挂项目的对话那一段与挂了项目的那一段,
+ *     `unknown` 回退判据不同(同前);
+ *   · **往回翻**(「加载更早的消息」;判据与游标在 store 的 `stream`):翻出来的一页
+ *     插在视口上方,滚动位置顺移。
  */
 import {
   Fragment,
@@ -93,7 +94,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { inFlightTurns, useChatStore, type Block, type Turn } from "@/stores/chat";
+import { inFlightTurns, useConversationsStore, type Block, type Turn } from "@/stores/conversations";
 import {
   channelContextOf,
   channelNoteText,
@@ -102,7 +103,6 @@ import {
   useAgentsDirectory,
   type ConversationPartition,
 } from "@/lib/data";
-import { streamGroupLabel, turnsInScope } from "@/entities/bmStream";
 import {
   mergeStream,
   streamFactKey,
@@ -414,42 +414,38 @@ export function splitWorkLog(text: string): TextSegment[] {
 
 export function MessageList({
   facts = [],
-  filter = null,
 }: {
-  /** 塌缩事实行(判据在 `entities/streamCards.ts` 的 streamFactsOf,跨项目的接线与
-   *  「只留已加载的那段」在 `entities/bmStream.ts`;未完结表态在行动区 ActionRail)。 */
+  /** 塌缩事实行(判据在 `entities/streamCards.ts` 的 streamFactsOf;「只留这条对话挂的那个项目的、
+   *  且落在已加载的那段里」在 `entities/bmStream.ts`;未完结表态在行动区 ActionRail)。 */
   facts?: readonly StreamFact[];
-  /**
-   * 这条流按哪个项目看(`null` = 全部项目,含接待)—— **页面的范围**,对话页从地址里
-   * 读出来交到这里。已落库那一层服务端已按它筛过;本地那一层(乐观上屏 / 刚收口 /
-   * 在飞的轮)不分项目,由这里筛。
-   */
-  filter?: string | null;
 }) {
   // ⚠️ 选择器只取**引用稳定**的字段:`inFlightTurns(s)` 每次调用都返回新数组,
   // 直接当 selector 会让 useSyncExternalStore 每次渲染都读到「新快照」。
-  const held = useChatStore((s) => s.turns);
-  const inFlight = useChatStore((s) => s.inFlight);
-  const inFlightOrder = useChatStore((s) => s.inFlightOrder);
-  const error = useChatStore((s) => s.error);
-  const status = useChatStore((s) => s.status);
-  const stream = useChatStore((s) => s.stream);
-  const sessionMeta = useChatStore((s) => s.sessionMeta);
-  const projects = useChatStore((s) => s.projects);
-  const loadBmStream = useChatStore((s) => s.loadBmStream);
-  const loadOlder = useChatStore((s) => s.loadOlderBmStream);
+  const held = useConversationsStore((s) => s.turns);
+  const inFlight = useConversationsStore((s) => s.inFlight);
+  const inFlightOrder = useConversationsStore((s) => s.inFlightOrder);
+  const error = useConversationsStore((s) => s.error);
+  const status = useConversationsStore((s) => s.status);
+  const stream = useConversationsStore((s) => s.stream);
+  const conversationId = useConversationsStore((s) => s.conversationId);
+  const loadConversation = useConversationsStore((s) => s.loadConversation);
+  const loadOlder = useConversationsStore((s) => s.loadOlder);
 
-  /** 进行中的轮(全部上下文的),按开始顺序 —— A2 交给渲染层的那一个接口。 */
+  /** 进行中的轮(全部对话的),按开始顺序 —— A2 交给渲染层的那一个接口。 */
   const inFlightAll = useMemo(
     () => inFlightTurns({ inFlight, inFlightOrder }),
     [inFlight, inFlightOrder],
   );
-  const turns = useMemo(() => turnsInScope(held, filter), [held, filter]);
-  const streaming = useMemo(() => turnsInScope(inFlightAll, filter), [inFlightAll, filter]);
+  // 在飞的轮只取**当前这条对话**的(`sessionId` = 对话 id);新对话草稿没有 id ⇒ 一条都不取。
+  const turns = held;
+  const streaming = useMemo(
+    () => (conversationId === null ? [] : inFlightAll.filter((t) => t.sessionId === conversationId)),
+    [inFlightAll, conversationId],
+  );
 
   // 「谁面向甲方」的两跳输入:全局 agent 目录 + 角色能力面。**两种上下文各一份** ——
-  // 这条流里接待那一段(`projectId === null`)与项目里那一段的回退判据不同
-  // (接待里查不到角色时判甲方通道,项目里 fail-closed),每一轮按它自己的坐标取。
+  // 没挂项目的对话那一段(`projectId === null`)与挂了项目的那一段的回退判据不同
+  // (前者查不到角色时判甲方通道,后者 fail-closed),每一轮按它自己的坐标取。
   const agents = useAgentsDirectory();
   const harness = useHarnessRoles();
   const projectCtx = useMemo(
@@ -491,22 +487,6 @@ export function MessageList({
     ready: harness.ready,
     harnessError: harness.error,
   });
-
-  /** 每一段消息属于哪个项目、哪条线(判据在 `entities/bmStream.ts` 的 `streamGroupLabel`)。 */
-  const projectNameOf = useCallback(
-    (projectId: string) => projects.find((p) => p.id === projectId)?.name ?? null,
-    [projects],
-  );
-  const groupOf = useCallback(
-    (turn: Turn) =>
-      streamGroupLabel({
-        projectId: turn.projectId,
-        meta: sessionMeta[turn.sessionId],
-        projectNameOf,
-        filter,
-      }),
-    [sessionMeta, projectNameOf, filter],
-  );
 
   const ref = useRef<HTMLDivElement>(null);
   /** 跟随状态用 ref 持有 —— onScroll 每帧都在读它,不该为它触发一次渲染。 */
@@ -604,7 +584,7 @@ export function MessageList({
     lastOldestRef.current = oldest;
   }, [contentSignal, stream.oldest]);
 
-  // ② 换范围(全部对话 ↔ 某个项目)→ 归零并跳到底(不继承上一条对话的滚动位置)。
+  // ② 换了一条对话 → 归零并跳到底(不继承上一条的滚动位置)。
   //    ⚠️ **归零不依赖滚动容器**:换范围之后容器要等取数回来才挂上(那期间屏幕上是
   //    「加载中」)。只在容器在时才归零的话,上滚着切项目的人到了新范围会停在顶部、
   //    而且不跟随(旧范围的「不跟随」被带了过来)。所以状态先归零,容器在才滚。
@@ -615,7 +595,7 @@ export function MessageList({
       metrics: el === null ? { scrollTop: 0, clientHeight: 0, scrollHeight: 0 } : metricsOf(el),
     });
     if (el !== null) doScroll(scrollBehaviorFor("reset"));
-  }, [filter, apply, doScroll]);
+  }, [conversationId, apply, doScroll]);
 
   /** 用户滚回底部 → 恢复跟随;上滚 → 关闭跟随(见 shared/lib/scroll.ts 的方向判据)。 */
   function handleScroll() {
@@ -643,7 +623,7 @@ export function MessageList({
     ) : (
       <StreamStatus
         text={`对话读不到:${stream.error}`}
-        action={{ label: "重试", onClick: () => void loadBmStream(filter) }}
+        action={{ label: "重试", onClick: () => void loadConversation({ full: true }) }}
       />
     );
   }
@@ -680,7 +660,6 @@ export function MessageList({
             history={items}
             streaming={live.timeline}
             hiddenNote={hiddenNote}
-            groupOf={groupOf}
           />
           {/*
             ⚠️ **`busy` 那一条不是故障,但它必须看得见** ——
@@ -716,7 +695,7 @@ export function MessageList({
                 type="button"
                 className="sansheng-button"
                 style={{ padding: "1px 8px", fontSize: 11 }}
-                onClick={() => void loadBmStream(filter)}
+                onClick={() => void loadConversation({ full: true })}
               >
                 重试
               </button>
@@ -756,34 +735,19 @@ export function ConversationStream({
   history,
   streaming,
   hiddenNote,
-  groupOf,
 }: {
   /** 归并后的流(v5:轮 + 表态卡;纯轮的旧形状见 `StreamItem`)。 */
   history: readonly StreamItem[];
   streaming: ConversationPartition["timeline"];
   /** 「不在这一屏里的东西」那一行(内部回合 + 平台通知的条数);`null` = 一条都没有 */
   hiddenNote: string | null;
-  /**
-   * 这一条属于哪一组(项目 · 线)—— 组变了就插一行小标题。缺省 = 不分组。
-   * 判据在 `entities/bmStream.ts` 的 `streamGroupLabel`,这里只认「和上一条一样不一样」。
-   */
-  groupOf?: (turn: Turn) => string | null;
 }) {
   // ⚠️ 2026-10-05:**类型上只可能有 `client`**。平台通知与内部回合都被
   // `partitionTurns` 挡在外面了(前者只留条数,全文与状态在项目页的「组织运行态」)——
   // 所以这里没有「如果是 system 就渲染另一条带」那一支了。别再把它加回来:
   // 那条路的存在本身就是「对话页里出现机器记录」的原因。
   const rows: ReactNode[] = [];
-  let lastGroup: string | null | undefined;
   const push = (turn: Turn, live: boolean) => {
-    if (groupOf !== undefined) {
-      const group = groupOf(turn);
-      // `null` = 这一组不标(只看一个项目时的主对话):它不打断上一组的标题。
-      if (group !== null && group !== lastGroup) {
-        rows.push(<StreamGroupHeading key={`group:${turn.id}`} label={group} />);
-      }
-      if (group !== null) lastGroup = group;
-    }
     rows.push(<TurnView key={turn.id} turn={turn} streaming={live} />);
   };
   for (const item of history) {
@@ -796,20 +760,6 @@ export function ConversationStream({
       {rows}
       {hiddenNote !== null && <HiddenNotice note={hiddenNote} />}
     </>
-  );
-}
-
-/**
- * 一段消息的小标题:`── 项目名 ──`(全部对话是一条按时间排的全局流,相邻两句
- * 可能不是同一个项目 —— 不隔开的话,读的人不知道上一句在说哪个项目的事)。
- */
-export function StreamGroupHeading({ label }: { label: string }) {
-  return (
-    <div className="ss-stream-group" data-role="stream-group">
-      <span aria-hidden className="ss-stream-group-rule" />
-      <span className="ss-stream-group-label">{label}</span>
-      <span aria-hidden className="ss-stream-group-rule" />
-    </div>
   );
 }
 

@@ -14,10 +14,11 @@ ROOT = Path(__file__).resolve().parent.parent
 TEST = "tests/web/chat-no-persona.test.ts"
 
 MUTATIONS = [
-    # M1:人格漏回对话页头(2026-12-05 批 1.2 之后页头写的是这条流的范围)
+    # M1:人格漏回对话页头的标题(2026-12-06 批 4 之后页头写的是这条对话自己的标题,
+    # 服务端算的 —— 变异 = 把角色中文名拼在标题前面)
     ("web/src/features/chat/ChatSurface.tsx",
-     '            {scopeTitle}\n',
-     '            {"业务经理 · "}{scopeTitle}\n'),
+     '            {heading}\n',
+     '            {"业务经理 · "}{heading}\n'),
     # M2:占位符漏回角色名
     ("web/src/features/chat/ChatSurface.tsx",
      '? "说说你想做什么 —— 三生会和你对齐,谈拢后立项"',

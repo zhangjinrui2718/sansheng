@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
 # 变异自检:.probe/mutation-bm-page.py
-# 批次「业务经理跨项目的那条流(1.2 · 界面这一半)」的判据有没有真的咬合。
+# 「业务经理页 = 对话历史 + 单条对话」(领域模型重构批 4 · 2026-12-06)的判据有没有真的咬合。
 #
-# 纪律同前(.probe/mutation-bm-stream.py):变异真的改写语句、断言那一行确实变了、
+# 纪律同前(.probe/mutation-stream-cards.py):变异真的改写语句、断言那一行确实变了、
 # 红必须是 Failed Tests,而且要**点名**是哪条测试变红。复原后逐字核对。
 #
+# 2026-12-06(批 4):「一条跨项目的流」退场 —— 业务经理页是「对话历史(左栏)+ 单条对话」,
+# entities/bmStream.ts 只剩行动区 / 事实的接线纯函数(bmActionRowsOf / bmStreamFactsOf /
+# factsInWindow / actionRowKey);streamGroupLabel / chatTargetOf / turnsInScope 随旧形态退役
+# (盯它们的变异标 RETIRED,理由见 RETIRED 表)。左栏现在是 features/chat/ConversationRail。
+#
 # 被盯的几处:
-#   · web/src/entities/bmStream.ts            —— 跨项目表态 / 事实落在窗口内 / 段小标题 / 发给谁
+#   · web/src/entities/bmStream.ts            —— 行动区两段排序 / 事实只取对话挂的项目 / 分页窗口
 #   · web/src/lib/data.ts                     —— partitionTurns 按轮选上下文 / useBmActions
-#   · web/src/features/chat/MessageList.tsx   —— 两层按范围筛 / 段小标题 / 三态 / 往回翻
-#   · web/src/features/chat/ChatSurface.tsx   —— 范围取自地址 / 说话对象锁定 / 看全部 / 回执
-#   · web/src/features/chat/ActionRail.tsx    —— 行带项目名
-#   · web/src/components/shell/HistoryRail.tsx · Sidebar.tsx · App.tsx —— 外壳接线
-#   · web/src/stores/chat.ts                  —— 重连之后表态清单回查
-# store 那一半在 .probe/mutation-bm-stream.py;服务端在 .probe/mutation-bm-read-faces.py。
+#   · web/src/features/chat/MessageList.tsx   —— 在飞轮按 sessionId / 三态 / 往回翻 / 换对话归零
+#   · web/src/features/chat/ChatSurface.tsx   —— 行动区全局接线 / 回执 / 事实窗口 / 撑满页卡
+#   · web/src/features/chat/ActionRail.tsx    —— 当前项目不标名、其余标名且是真链接
+#   · web/src/app/Sidebar.tsx · web/src/App.tsx —— 外壳与地址接线
+#   · web/src/stores/events.ts                —— 重连之后表态清单回查
+# store 那一半在 .probe/mutation-conversations.py;服务端在 .probe/mutation-bm-read-faces.py。
 import re
 import subprocess
 import sys
@@ -30,84 +35,95 @@ A = "web/src/features/chat/ActionRail.tsx"
 R = "web/src/components/shell/HistoryRail.tsx"
 S = "web/src/app/Sidebar.tsx"
 P = "web/src/App.tsx"
-T = "web/src/stores/chat.ts"
+T = "web/src/stores/events.ts"
 
-# ── 点名用的测试标题(子串)──
+# ── 点名用的测试标题(子串,对上 tests/web/bm-page.test.ts 现在的用例名)──
 ROWS = "两个项目各有在等你 ⇒ 都出,各带自己的项目名"
 SORT = "按锚定时刻排:最早等你的在最上"
-SCOPE_ROWS = "只看一个项目 ⇒ 只出那个项目的"
 CONFIRM = "「确认开工」:开关是服务端计数"
 KEYS = "行动区的 key 带项目 id"
-FACTS_ALL = "看全部对话:每条事实带项目名"
-FACTS_ONE = "只看一个项目:不带项目名"
+FACTS_SCOPE = "只出这条对话挂的那个项目的"
+FACTS_NO_SCOPE = "不带项目名"
+FACTS_NULL = "没挂项目的对话"
 BATCH = "「已确认开工」按批次"
 WIN_OLD = "比手上最旧那条消息还早的裁掉"
 WIN_NEW = "只裁早的那一头"
 WIN_END = "翻到头了(整段历史都在手上)"
 WIN_NULL = "手上一条已落库的消息都没有"
-LABEL_INTAKE = "接待的那一段 ⇒「谈新项目」"
-LABEL_ALL = "看全部:主对话标项目名"
-LABEL_ONE = "只看一个项目:主对话不标"
-LABEL_UNKNOWN = "还不知道是哪条线"
-TARGET_LOCK = "而说话对象还不是它"
-TARGET_MISSING = "列表读到了、里面没有它"
-TARGET_PENDING = "列表还没到 ⇒ 只说「在切」"
-TARGET_UNREADABLE = "列表读不到 ⇒ unreadable"
-INSCOPE_ONE = "只看一个项目:只留它的"
 CTX = "按轮选上下文"
-HEAD_CHANGE = "组变了才插一行小标题"
-FACT_SCOPE = "带 scope(看全部对话)"
-RAIL_ALL = "看全部对话:每行标项目名"
-RAIL_ONE = "只看一个项目:不标项目名"
-W_LOAD = "进页面 / 换范围就取那条流"
-W_FACTS = "事实只留已加载的那段"
-W_LOCK = "带地址时不渲染「发给谁」的选择"
-W_ALL = "只要地址点名了项目就有「看全部」"
+RAIL_LINK = "点它 = 去那个项目的对话"
+RAIL_OTHERS = "其余项目的行标项目名"
+RAIL_MINE = "不标项目名"
+W_FACTS = "塌缩事实只留已加载的那段"
+W_MINE_FIRST = "当前对话所属项目排最前"
+W_WIRING = "打开哪条对话从地址来"
+W_RECEIPT = "「没收到送达回执」与「第一句还在路上」看得见"
 W_FILL = "对话页撑满页卡高度"
-W_RECEIPT = "「没收到送达回执」看得见"
-W_TITLE = "范围标题:看全部"
-W_INSCOPE = "MessageList:两层都按范围筛"
+W_INFLIGHT = "MessageList:在飞的轮只取当前这条对话的"
 W_CTX = "MessageList:每一轮按自己的坐标取上下文"
 W_TRI = "MessageList:三态"
 W_OLDER = "MessageList:往回翻的按钮"
-W_RESET = "MessageList:换范围时滚动归零不依赖容器"
+W_RESET = "MessageList:换了一条对话时滚动归零不依赖容器"
 W_ANCHOR = "MessageList:往回翻出来的一页插在视口上方"
-W_APP = "App:范围读地址"
+W_APP = "App:地址与对话 store 怎么对齐全应用只挂一处"
 W_SIDEBAR = "Sidebar:导航「对话」改名"
-# 2026-12-05(领域模型重构批 1):那条测试改名了 —— 项目页左栏点项目现在是「右侧换成它的详情」,
-# 钉它的是下面这条(旧的「只有在对话页,点项目才是」已随旧形态退役)。
-W_SIDEBAR_ROUTE = "Sidebar:同一份项目列表"
+# 2026-12-05(领域模型重构批 1):那条测试改名了 —— 项目页左栏点项目现在是「右侧换成它的详情」;
+# 2026-12-06(批 4):业务经理页的左栏换成对话历史(ConversationRail),这条测试把它一起钉住。
+W_SIDEBAR_ROUTE = "Sidebar:业务经理页的左栏"
 W_RAIL = "HistoryRail:只有一级"
 W_RAIL_ERR = "HistoryRail:左栏只报项目列表自己的加载失败"
 W_BMACTIONS = "useBmActions 随 projectsRevision 重拉"
 W_RESYNC = "重连之后表态清单回查一次"
 
+# ── 判据随「一条跨项目的流」一起退役的(不许静默删,如实列出)────────────
+RETIRED = {
+    "E3": "跨项目流里「事实带项目名」随那条流退场 —— StreamFact.scope 已从类型里删掉,"
+          "「其余项目要标名」的对应判据由 A2 钉。",
+    "E14": "段小标题(streamGroupLabel)随跨项目流退场;一条对话里不分组,"
+           "「谈新项目」成了没挂项目的对话自己的标题(服务端算)。",
+    "E15": "同 E14 —— 没有段可标,「scoped 不重复标」的形态判断没有了。",
+    "E16": "交付对话是独立一条,页头 / 历史行显示交付物标题(服务端算),流内不再插线名。",
+    "E17": "同 E16 —— 「看全部」与线名标签都随跨项目流退场。",
+    "E19": "「发给谁」的下拉整个退场 —— 发给谁由打开的是哪条对话决定(sendMessage 发的就是"
+           " conversationId);地址与 store 的对齐在 app/conversationAddress.ts。",
+    "E20": "同 E19;「指向空气的地址」的判据搬进了 app/conversationAddress.ts(去项目页的出路),"
+           "由 tests/web/conversation-address.test.ts 钉,不在本脚本的测试清单。",
+    "E21": "同 E20(地址对齐判据搬家,本脚本测试清单里没有对应用例)。",
+    "E22": "同 E20。",
+    "E23": "turnsInScope 随退场 —— store 的 turns 已经只是当前这条对话的;「不再筛」由 bm-page 的"
+           "源码级负判据(not.toContain(\"turnsInScope(\"))钉着,没有可改坏的语句。",
+    "M1": "段小标题退场;「一条对话里没有段小标题」是负判据(expect(list).not.toContain(\"groupOf\")),"
+          "没有可改坏的语句。",
+    "M2": "同 M1。",
+    "M3": "已落库的轮不再需要本地筛(store 已按对话收窄,`const turns = held;`);改它只能造出"
+          "行为等价的假变异或改坏不存在的筛。",
+    "C1": "「进页面取那条流」搬进了 store(openConversation / loadConversation,由 App 的"
+          " useConversationAddress 触发)—— 对话页不再自己取流;对齐判据由 P1 / P2 与"
+          " conversation-stream 测试钉。",
+    "C4": "「发给谁」的目标名显示随下拉一起退场。",
+    "C5": "「看全部」随「范围」退场(bm-page 有 not.toContain(\"看全部\") 的负判据)。",
+    "C7": "范围标题退场;页头现在只显示这条对话自己的标题(conversationHeadingOf,由"
+          "「页头标题只有一个来源」那条钉)。",
+    "P3": "onScope / setParam 退场(没有范围了);负判据 not.toContain(\"setParam(\") 钉着。",
+}
+
 MUTATIONS = [
-    # ── entities/bmStream.ts:跨项目表态 ──
+    # ── entities/bmStream.ts:行动区是全局的 ──
     ("E1", E,
-     "  return rows.sort((a, b) => a.item.at - b.item.at);\n",
-     "  return rows;\n",
+     "  return [...mine.sort(byAnchoredAt), ...others.sort(byAnchoredAt)];\n",
+     "  return [...mine, ...others];\n",
      [SORT],
-     "行动区不按锚定时刻排(各项目自己的几件抱团,最早的等你的那件沉底)⇒ 「按锚定时刻排」那条红"),
+     "行动区不按锚定时刻排(两段内部各项目抱团,最早等你的那件沉底)⇒ 「按锚定时刻排」那条红"),
+    # 2026-12-06(批 4):范围筛退场;事实只取这条对话挂的那个项目(bmStreamFactsOf 的筛)。
     ("E2", E,
-     "  return filter === null ? list : list.filter((p) => p.projectId === filter);\n",
-     "  return list;\n",
-     [SCOPE_ROWS, FACTS_ONE],
-     "只看一个项目时别的项目的表态照出(行动区与事实都不跟着范围走)⇒ 两条红"),
-    ("E3", E,
-     "      facts.push(filter === null ? { ...fact, scope: p.projectName } : fact);\n",
-     "      facts.push(fact);\n",
-     [FACTS_ALL],
-     "看全部对话时事实不带项目名(不知道它在说哪个项目)⇒ 「每条事实带项目名」那条红"),
-    ("E4", E,
-     "      facts.push(filter === null ? { ...fact, scope: p.projectName } : fact);\n",
-     "      facts.push({ ...fact, scope: p.projectName });\n",
-     [FACTS_ONE],
-     "只看一个项目时事实也带项目名(页头已经写着,重复)⇒ 「不带项目名」那条红"),
+     "    if (p.projectId !== projectId) continue;\n",
+     "    if (false) continue;\n",
+     [FACTS_SCOPE],
+     "塌缩事实不按对话挂的项目筛(别的项目的事实混进这条对话的流)⇒ 那条红"),
     ("E5", E,
      "    isMainSession: true,\n    detail: {\n      detail: {\n        awaitingAcceptance: p.awaitingAcceptance,",
      "    isMainSession: false,\n    detail: {\n      detail: {\n        awaitingAcceptance: p.awaitingAcceptance,",
-     [ROWS, FACTS_ALL],
+     [ROWS, FACTS_SCOPE],
      "每个项目的那份输入不落在主对话上 ⇒ 既有判据把它们全判空(行动区与事实一起消失)⇒ 两条红"),
     ("E6", E,
      "    unconfirmedCount: p.unconfirmedCount,\n",
@@ -145,87 +161,30 @@ MUTATIONS = [
      "  return facts.filter((f) => f.at >= oldestAt && f.at < oldestAt + 1000);\n",
      [WIN_NEW],
      "把晚的那一头也裁了(刚发生的事实因为比最新消息还晚而不见)⇒ 「只裁早的那一头」那条红"),
-    # ── entities/bmStream.ts:段小标题 ──
-    ("E14", E,
-     '  if (input.projectId === null) return "谈新项目";\n',
-     "  if (input.projectId === null) return null;\n",
-     [LABEL_INTAKE],
-     "接待那一段不标(读的人不知道那几句是在谈新项目)⇒ 那条红"),
-    ("E15", E,
-     '    return scoped ? null : name ?? "项目";\n',
-     '    return name ?? "项目";\n',
-     [LABEL_ONE, LABEL_UNKNOWN],
-     "只看一个项目时主对话也标项目名(常态上屏,与页头重复)⇒ 两条红"),
-    ("E16", E,
-     '  return scoped ? meta.label : `${name ?? "项目"} · ${meta.label}`;\n',
-     '  return scoped ? null : `${name ?? "项目"} · ${meta.label}`;\n',
-     [LABEL_ONE],
-     "只看一个项目时交付线不标线名(分不清哪几句是交付线里的)⇒ 那条红"),
-    ("E17", E,
-     '  return scoped ? meta.label : `${name ?? "项目"} · ${meta.label}`;\n',
-     "  return meta.label;\n",
-     [LABEL_ALL],
-     "看全部时别的线只标线名、不带项目名 ⇒ 那条红"),
-    # ── entities/bmStream.ts:发给谁 ──
-    ("E19", E,
-     "    if (!input.intakeActive && input.projectId === filterId) {\n",
-     "    if (true) {\n",
-     [TARGET_LOCK],
-     "地址点名了项目时,不管说话对象是谁都判「就是它」(看着 A 的对话把话发给 B)⇒ 那条红"),
-    ("E20", E,
-     '    if (input.filterKnown === false) return { kind: "missing", projectId: filterId };\n',
-     '    if (false) return { kind: "missing", projectId: filterId };\n',
-     [TARGET_MISSING],
-     "指向空气的地址不说「找不到」(永远停在「正在切」)⇒ 那条红"),
-    ("E21", E,
-     "    if (input.filterKnown === null && input.listUnreadable) {\n",
-     "    if (input.filterKnown === null) {\n",
-     [TARGET_PENDING],
-     "列表还没到就说「读不到」(把「还没查过」说成「查失败」)⇒ 那条红"),
-    ("E22", E,
-     "    if (input.filterKnown === null && input.listUnreadable) {\n"
-     '      return { kind: "unreadable", projectId: filterId };\n'
-     "    }\n",
-     "",
-     [TARGET_UNREADABLE],
-     "列表读不到的那一档消失(说成「正在切」)⇒ 那条红"),
-    ("E23", E,
-     "  return filter === null ? turns : turns.filter((t) => t.projectId === filter);\n",
-     "  return turns;\n",
-     [INSCOPE_ONE],
-     "本地那一层不按范围筛(别的项目的在飞轮混进只看一个项目的视图)⇒ 那条红"),
+    # ── entities/bmStream.ts:2026-12-06(批 4)事实不带项目名(单条对话,页头写着是哪个项目)──
+    ("E4", E,
+     "    facts.push(...streamFactsOf(streamInputOf(p, loading, error)));\n",
+     "    facts.push(...streamFactsOf(streamInputOf(p, loading, error)).map((f) => ({ ...f, scope: p.projectName })));\n",
+     [FACTS_NO_SCOPE],
+     "塌缩事实又带项目名(单条对话的页头已经写着是哪个项目,重复)⇒ 「不带项目名」那条红"),
     # ── lib/data.ts ──
     ("D1", D,
      "    const channel = channelOf(turn, ctxFor === undefined ? ctx : ctxFor(turn));\n",
      "    const channel = channelOf(turn, ctx);\n",
      [CTX],
-     "按轮选上下文失效(接待那段按项目里的 fail-closed 判成内部,刷新后整段接待历史被滤掉)⇒ 那条红"),
+     "按轮选上下文失效(没挂项目那一段按项目里的 fail-closed 判成内部,刷新后整段被滤掉)⇒ 那条红"),
     ("D2", D,
      "  const r = useLoad(() => api.getBmActions(), [revision]);\n",
      "  const r = useLoad(() => api.getBmActions(), []);\n",
      [W_BMACTIONS],
      "表态清单不随 revision 重拉(答完问那一行不消失)⇒ 那条红"),
     # ── MessageList ──
-    ("M1", M,
-     "      if (group !== null && group !== lastGroup) {\n",
-     "      if (false && group !== null && group !== lastGroup) {\n",
-     [HEAD_CHANGE],
-     "换组不插小标题(全局流里相邻两句属于哪个项目分不清)⇒ 那条红"),
-    ("M2", M,
-     "      if (group !== null) lastGroup = group;\n",
-     "",
-     [HEAD_CHANGE],
-     "上一组永远不更新(同组的每一句前面都插一行小标题)⇒ 那条红"),
-    ("M3", M,
-     "  const turns = useMemo(() => turnsInScope(held, filter), [held, filter]);\n",
-     "  const turns = useMemo(() => held, [held, filter]);\n",
-     [W_INSCOPE],
-     "已落库之外的本地轮不按范围筛(乐观上屏 / 刚收口的那几句串到别的项目视图里)⇒ 那条红"),
+    # 2026-12-06(批 4):在飞的轮按 sessionId 只取当前这条对话的(旧「两层按范围筛」的新对应物)。
     ("M4", M,
-     "  const streaming = useMemo(() => turnsInScope(inFlightAll, filter), [inFlightAll, filter]);\n",
-     "  const streaming = useMemo(() => inFlightAll, [inFlightAll, filter]);\n",
-     [W_INSCOPE],
-     "在飞的轮不按范围筛 ⇒ 那条红"),
+     "    () => (conversationId === null ? [] : inFlightAll.filter((t) => t.sessionId === conversationId)),\n",
+     "    () => (conversationId === null ? [] : inFlightAll),\n",
+     [W_INFLIGHT],
+     "在飞的轮不按 sessionId 筛(别的对话里正在说的话串进这一屏)⇒ 那条红"),
     ("M5", M,
      "  const history = useMemo(() => partitionTurns(turns, projectCtx, ctxFor), [turns, projectCtx, ctxFor]);\n",
      "  const history = useMemo(() => partitionTurns(turns, projectCtx), [turns, projectCtx, ctxFor]);\n",
@@ -240,7 +199,7 @@ MUTATIONS = [
      "    (turn: Turn) => (turn.projectId === null ? intakeCtx : projectCtx),\n",
      "    (turn: Turn) => projectCtx,\n",
      [W_CTX],
-     "接待的轮也拿项目那份上下文 ⇒ 那条红"),
+     "没挂项目那段的轮也拿项目那份上下文 ⇒ 那条红"),
     ("M8", M,
      "  if (nothing && !stream.loaded) {\n    return stream.error === null ? (",
      "  if (nothing && !stream.loaded) {\n    return false ? (",
@@ -260,12 +219,12 @@ MUTATIONS = [
      "      metrics: el === null ? { scrollTop: 0, clientHeight: 0, scrollHeight: 0 } : metricsOf(el),\n",
      "      metrics: metricsOf(el),\n",
      [W_RESET],
-     "换范围时归零又依赖容器了(上滚着切项目会停在顶部且不跟随)⇒ 那条红"),
+     "换对话时归零又依赖容器了(上滚着切对话会停在顶部且不跟随)⇒ 那条红"),
     ("M12", M,
-     "  }, [filter, apply, doScroll]);\n",
+     "  }, [conversationId, apply, doScroll]);\n",
      "  }, [apply, doScroll]);\n",
      [W_RESET],
-     "换范围不再触发归零 ⇒ 那条红"),
+     "换了一条对话不再触发归零 ⇒ 那条红"),
     ("M13", M,
      "      oldest < lastOldestRef.current &&\n",
      "      false &&\n",
@@ -282,46 +241,28 @@ MUTATIONS = [
      [W_ANCHOR],
      "往回翻出来的一页不做顺移(用户正在看的那一句被挤出视口)⇒ 那条红"),
     # ── ChatSurface ──
-    ("C1", C,
-     "    void loadBmStream(filterId);\n  }, [filterId, loadBmStream]);\n",
-     "    void loadBmStream(filterId);\n  }, [loadBmStream]);\n",
-     [W_LOAD],
-     "换范围不再重取那条流(地址换了、屏幕上还是上一个项目的消息)⇒ 那条红"),
+    # 2026-12-06(批 4):行动区是全局的,「当前对话所属项目」由 activeProjectId 交给判据层
+    # (旧「showProject」prop 的新对应物 —— 交给 null 就每行都当「别的项目」标名)。
+    ("C3", C,
+     "        { activeProjectId: projectId, conversationIdOf },\n",
+     "        { activeProjectId: null, conversationIdOf },\n",
+     [W_MINE_FIRST],
+     "行动区不知道当前对话挂在哪个项目(每行都当「别的项目」标项目名)⇒ 接线那条红"),
     ("C2", C,
      "    () => factsInWindow(allFacts, { oldestAt: stream.oldest?.at ?? null, more: stream.more }),\n",
      "    () => allFacts,\n",
      [W_FACTS],
      "对话页不过窗口判据(旧事实堆到流的顶上)⇒ 那条红"),
-    ("C3", C,
-     "        showProject={filterId === null}\n",
-     "        showProject={true}\n",
-     [W_FACTS],
-     "只看一个项目时行动区每行还标项目名 ⇒ 那条红"),
-    ("C4", C,
-     '        {filterId !== null ? (\n          <span className="ss-bm-target-name" style={{ color: "var(--bone)" }}>',
-     '        {false ? (\n          <span className="ss-bm-target-name" style={{ color: "var(--bone)" }}>',
-     [W_LOCK],
-     "地址点名了项目时还能选「发给谁」(看着 A 的对话把话发给 B)⇒ 那条红"),
-    ("C5", C,
-     "          {filterId !== null && (\n            <button\n              type=\"button\"\n              className=\"sansheng-button flex-none\"\n              style={{ padding: \"2px 8px\", fontSize: 11 }}\n              onClick={() => props.onScope(null)}",
-     "          {filterId !== null && filterProject !== null && (\n            <button\n              type=\"button\"\n              className=\"sansheng-button flex-none\"\n              style={{ padding: \"2px 8px\", fontSize: 11 }}\n              onClick={() => props.onScope(null)}",
-     [W_ALL],
-     "「看全部」只在找得到那个项目时才有(指向空气的地址进得去出不来)⇒ 那条红"),
     ("C6", C,
-     '        (transportError.code === "socket_disconnected" || transportError.code === "send_unconfirmed") && (',
-     '        transportError.code === "socket_disconnected" && (',
+     "          error.code === \"send_unconfirmed\" ||\n",
+     "",
      [W_RECEIPT],
      "「没收到送达回执」那一句不渲染(那句话一直挂在流里冒充发出去了)⇒ 那条红"),
-    ("C7", C,
-     '      ? "全部对话"\n',
-     '      ? "对话"\n',
-     [W_TITLE],
-     "页头不说这是全部对话(与只看一个项目时分不清)⇒ 那条红"),
     ("C8", C,
-     "      <MessageList facts={facts} filter={filterId} />\n",
      "      <MessageList facts={facts} />\n",
-     [W_LOAD],
-     "范围不交给消息流(左栏点了项目,流里还是全部项目)⇒ 那条红"),
+     "      <MessageList />\n",
+     [W_WIRING],
+     "塌缩事实不交给消息流(完结的表态永远不在流里塌缩)⇒ 接线那条红"),
     # 2026-12-05 真机走查抓到:根节点不定高 ⇒ 输入区与行动区被消息挤出视口(master 上就有)。
     ("C9", C,
      'style={{ minHeight: 0, height: "100%" }}>\n',
@@ -330,26 +271,26 @@ MUTATIONS = [
      "对话页不定高(整页跟着消息长,输入区与行动区落到视口之外)⇒ 「撑满页卡」那条红"),
     # ── ActionRail ──
     ("A1", A,
-     '                  href={toHash({ route: "chat", params: { project: row.projectId } })}\n',
-     '                  href="#/chat"\n',
-     [RAIL_ALL],
-     "项目名点了不落到那个项目的对话(回到全部)⇒ 那条红"),
+     "                  href={props.linkOf(row)}\n",
+     "                  href=\"#\"\n",
+     [RAIL_LINK],
+     "项目名点了不落到那个项目的对话 ⇒ 行动区渲染那条红"),
     ("A2", A,
-     '              {props.showProject && (\n                <a\n                  className="ss-action-project"',
-     '              {false && (\n                <a\n                  className="ss-action-project"',
-     [RAIL_ALL],
-     "看全部对话时行动区不标项目名 ⇒ 那条红"),
+     "              {!row.active && (\n                <a\n                  className=\"ss-action-project\"",
+     "              {false && (\n                <a\n                  className=\"ss-action-project\"",
+     [RAIL_OTHERS],
+     "其余项目的行不标项目名(不知道那件事在说哪个项目)⇒ 那条红"),
     ("A3", A,
-     '              {props.showProject && (\n                <a\n                  className="ss-action-project"',
-     '              {true && (\n                <a\n                  className="ss-action-project"',
-     [RAIL_ONE],
-     "只看一个项目时行动区也标项目名 ⇒ 那条红"),
+     "              {!row.active && (\n                <a\n                  className=\"ss-action-project\"",
+     "              {true && (\n                <a\n                  className=\"ss-action-project\"",
+     [RAIL_MINE],
+     "当前对话所属项目的行也标项目名(读的人就在它里面,重复)⇒ 那条红"),
     # ── HistoryRail / Sidebar / App ──
     ("R1", R,
      "                onSelect={() => props.onPick(p.id)}\n",
      "                onSelect={() => void 0}\n",
      [W_RAIL],
-     "对话页上点项目不改地址(只换说话对象,流不跟着变)⇒ 那条红"),
+     "项目页左栏点项目不改地址(换不了右侧的详情)⇒ 那条红"),
     ("R2", R,
      "        {loadFailed && error !== null && (\n",
      "        {error !== null && (\n",
@@ -365,11 +306,12 @@ MUTATIONS = [
      "<HistoryRail activeProjectId={props.projectInAddress} onPick={props.onOpenChat} />",
      [W_SIDEBAR_ROUTE],
      "项目页左栏点项目被拽去对话页(换不了右侧的详情)⇒ 那条红"),
+    # 2026-12-06(批 4):左栏的「+ 新对话」= onOpenConversation(null)(旧「谈新项目」的新对应物)。
     ("S2", S,
-     "                onNew={() => props.onOpenChat(null)}\n",
+     "                onNew={() => props.onOpenConversation(null)}\n",
      "                onNew={() => undefined}\n",
      [W_SIDEBAR_ROUTE],
-     "「谈新项目」按下去没反应 ⇒ 那条红"),
+     "「+ 新对话」按下去没反应 ⇒ 那条红"),
     ("S3", S,
      '  { route: "chat", label: "业务经理", icon: <IconChat /> },\n',
      '  { route: "chat", label: "对话", icon: <IconChat /> },\n',
@@ -379,37 +321,34 @@ MUTATIONS = [
      '            {t.route === "chat" && waiting > 0 && (\n',
      "            {false && waiting > 0 && (\n",
      [W_SIDEBAR],
-     "业务经理那一项的徽标不出(跨项目有多少事在等你看不见)⇒ 那条红"),
+     "业务经理那一项的徽标不出(所有项目里有多少事在等你看不见)⇒ 那条红"),
     ("S5", S,
      "      (n, p) => n + (p.counts.pendingQuestions ?? 0) + (p.counts.pendingAcceptance ?? 0),\n",
      "      (n) => n,\n",
      [W_SIDEBAR],
      "徽标不数待答 / 待验收(恒为 0)⇒ 那条红"),
+    # ── App ──(2026-12-06 批 4:地址点名的对话 = toConversation(id),不再有项目坐标)
     ("P1", P,
-     '    navigate(toRoute("chat", { project: projectId }));\n',
-     '    navigate(toRoute("chat"));\n',
+     "  const openConversation = (conversationId: string | null) => navigate(toConversation(conversationId));\n",
+     "  const openConversation = (conversationId: string | null) => navigate(toRoute(\"chat\"));\n",
      [W_APP],
-     "去某个项目的对话时不带项目坐标(落回全部对话)⇒ 那条红"),
+     "打开一条对话不带它的坐标(落回裸地址,而不是那条对话的地址)⇒ 那条红"),
     ("P2", P,
-     "            filter={chatFilter}\n",
-     "            filter={null}\n",
+     "  useConversationAddress(loc, navigate);\n",
+     "  useConversationAddress(loc, () => undefined);\n",
      [W_APP],
-     "地址里的范围不交给对话页 ⇒ 那条红"),
-    ("P3", P,
-     '            onScope={(projectId) => setParam("project", projectId)}\n',
-     "            onScope={() => undefined}\n",
-     [W_APP],
-     "「看全部 / 只看这个项目」不改地址(按下去没反应)⇒ 那条红"),
+     "地址与 store 对齐的那次挂载不接真 navigate(「该改地址了」判出来也没用)⇒ 那条红"),
     ("P4", P,
-     "          onOpenChat={openChat}\n",
-     "          onOpenChat={() => undefined}\n",
+     "          onOpenConversation={openConversation}\n",
+     "          onOpenConversation={() => undefined}\n",
      [W_APP],
-     "左栏的意图不接到 App(点项目 / 谈新项目都没反应)⇒ 那条红"),
-    # ── store ──
+     "左栏的意图不接到 App(点一行对话 / 新对话都没反应)⇒ 那条红"),
+    # ── store(2026-12-06 批 4:stores/chat.ts 已删,重连回查在 stores/events.ts)──
     ("T1", T,
-     "    //    不看 `/live` 读不读得到 —— 列表在库里,WS 断了它也还在变。\n"
-     "    set((s) => ({ projectsRevision: s.projectsRevision + 1 }));\n",
-     "    //    不看 `/live` 读不读得到 —— 列表在库里,WS 断了它也还在变。\n",
+     "  void conv.loadConversations();\n"
+     "  // 表态清单回查:断线期间的提问 / 裁决 / 工作项变更事件一条都没收到过 ⇒ 敲一下 `projectsRevision`。\n"
+     "  useProjectsStore.setState((s) => ({ projectsRevision: s.projectsRevision + 1 }));\n",
+     "  void conv.loadConversations();\n",
      [W_RESYNC],
      "重连之后表态清单不回查(断线期间到的提问一直不出现)⇒ 那条红"),
 ]
@@ -434,8 +373,11 @@ def run_vitest() -> tuple[set[str], str]:
 
 def main() -> int:
     originals: dict[str, bytes] = {}
-    results: list[tuple[str, bool, str]] = []
+    results: list[tuple[str, bool | None, str]] = []
     try:
+        # 退役的先如实列出(判据随「一条跨项目的流」退场,理由见 RETIRED 表),不参与变异。
+        for num in sorted(RETIRED, key=lambda n: (n[0], int(n[1:]))):
+            results.append((num, None, RETIRED[num]))
         for num, rel, old, new, expect, why in MUTATIONS:
             f = ROOT / rel
             if rel not in originals:
@@ -453,6 +395,10 @@ def main() -> int:
                 results.append((num, False, "写盘后读回不是变异后的内容 —— 写盘失败"))
                 continue
             failed, detail = run_vitest()
+            # ⚠️ 立刻复原,下一条从干净的树出发(只靠 finally 整批复原的话,下一个文件的
+            #    变异会带着这一份「最后一条变异」的残留一起跑 —— 假红 / 假不红都出得来)。
+            f.write_bytes(originals[rel])
+            assert f.read_bytes() == originals[rel], f"循环内复原失败:{rel}"
             missing = [name for name in expect if not any(name in t for t in failed)]
             if missing:
                 results.append((num, False, f"指定测试没红({', '.join(missing)});{detail} —— {why}"))
@@ -464,12 +410,19 @@ def main() -> int:
             assert (ROOT / rel).read_bytes() == data, f"复原失败:{rel}"
     print("=" * 72)
     all_ok = True
+    n_red = n_retired = 0
     for num, ok, detail in results:
-        mark = "RED ✓" if ok else "NOT-RED ✗"
-        if not ok:
+        if ok is None:
+            n_retired += 1
+            print(f"{num}: RETIRED  {detail}")
+        elif ok:
+            n_red += 1
+            print(f"{num}: RED ✓  {detail.splitlines()[0]}")
+        else:
             all_ok = False
-        print(f"{num}: {mark}  {detail.splitlines()[0]}")
+            print(f"{num}: NOT-RED ✗  {detail.splitlines()[0]}")
     print("=" * 72)
+    print(f"RED {n_red} / RETIRED {n_retired} / NOT-RED {sum(1 for _, ok, _ in results if ok is False)}")
     print("全部变异已复原并逐字核对 ✓" if all_ok else "⚠️ 有变异未被抓住 —— 见上")
     return 0 if all_ok else 1
 

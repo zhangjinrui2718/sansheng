@@ -1,5 +1,5 @@
 /**
- * T4 · 用量 HTTP 端点(`GET /api/projects/:id/usage` · `GET /api/intake/usage`)
+ * T4 · 用量 HTTP 端点(`GET /api/projects/:id/usage`)
  *
  * ── 这个文件守的三件事 ──────────────────────────────────────────
  *
@@ -9,8 +9,11 @@
  *   ② **项目隔离**:`/projects/p1/usage` 交出来的数字里**不含** p2 的任何一行。
  *      负样本是「合计 ≠ p1+p2」—— 只断言「p1 的数对得上」抓不到串项目那种错
  *      (两边都是合法数字)。
- *   ③ **接待会话那笔账读得到**(`projectId: null` 是一条**真的**上下文,
- *      不是「没有上下文」)—— 它是产品里第一个花钱的回合。
+ *   ③ **没挂项目的对话的账不串进任何项目**(反向隔离;`projectId: null` 是一条
+ *      **真的**上下文,不是「没有上下文」)。
+ *      ⚠️ 2026-12-06(领域模型重构批 4):`GET /api/intake/usage` 随 `/api/intake/*` 退役,
+ *      而按对话读用量的端点还没有 —— 那些回合照样记账,只是此刻**没有读面**。
+ *      这是已知缺口(记在 `transport/http.ts` 的用量那一段),不在这里钉一个 404 冒充结论。
  *
  * 视图层的两个字段(`agentName` / `role`)也在这里核对:它们是
  * `transport/views.ts` 的职责,而**坏数据(agents 表里没有的 agent_id)必须响亮**
@@ -34,7 +37,7 @@ import { insertAgent } from "../../src/platform/storage/repo/agents.js";
 import { insertProject, addMember } from "../../src/platform/storage/repo/projects.js";
 import { insertWork } from "../../src/platform/storage/repo/works.js";
 import { insertArtifact, getArtifact } from "../../src/platform/storage/repo/artifacts.js";
-import { insertTurnUsage } from "../../src/platform/storage/repo/usage.js";
+import { aggregateProjectUsage, insertTurnUsage } from "../../src/platform/storage/repo/usage.js";
 import { createPlatformApp, type HttpDeps } from "../../src/platform/transport/http.js";
 import { createGitWorkspace, PLATFORM_AUTHOR } from "../../src/platform/workspace/git.js";
 import type { WorkspacePort } from "../../src/platform/workspace/port.js";
@@ -289,23 +292,17 @@ describe("GET /api/projects/:id/usage · ★ 项目隔离", () => {
   });
 });
 
-describe("GET /api/intake/usage · 接待会话那笔账", () => {
-  it("★ `project_id IS NULL` 的那行读得到,`projectId` 为 null(**不是** 404)", async () => {
+describe("没挂项目的对话的账 · 不串进任何项目(反向隔离)", () => {
+  // ⚠️ 这一笔账此刻没有自己的读面(见文件头 ③)—— 这里只钉「它没有被算到项目头上」。
+  it("仓储层如实给出 `projectId: null` 那一笔(将来按对话读用量的端点接的就是它)", () => {
     put({ projectId: null, agentId: "bm", createdAt: at(0, 9), input: 10063, output: 133, cacheRead: 128 });
-    const u = await usage(`/api/intake/usage`);
-    expect(u.projectId).toBeNull();
-    expect(u.totals).toEqual({ input: 10063, output: 133, cacheRead: 128, turns: 1 });
-    expect(u.byAgent[0]).toMatchObject({ agentId: "bm", role: "business_manager" });
+    const agg = aggregateProjectUsage(db, null, { now: NOW, days: 7, dayLimit: 7 });
+    expect(agg.projectId).toBeNull();
+    expect(agg.totals).toEqual({ input: 10063, output: 133, cacheRead: 128, turns: 1 });
+    expect(agg.byAgent.map((b) => b.agentId), "原始聚合按 agent 分桶(角色名是视图层补的)").toEqual(["bm"]);
   });
 
-  it("没有接待会话时返回全零(与 `/intake/messages` 同一条理由:首屏不该是一次错误)", async () => {
-    const u = await usage(`/api/intake/usage`);
-    expect(u.projectId).toBeNull();
-    expect(u.totals.turns).toBe(0);
-    expect(u.updatedAt).toBeNull();
-  });
-
-  it("接待会话的账**不会**出现在任何项目下(反向隔离)", async () => {
+  it("★ 这笔账**不会**出现在任何项目下(反向隔离)", async () => {
     put({ projectId: null, agentId: "bm", createdAt: at(0, 9), input: 555 });
     const u = await usage(`/api/projects/${P1}/usage`);
     expect(u.totals.turns).toBe(0);

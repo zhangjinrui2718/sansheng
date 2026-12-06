@@ -337,25 +337,6 @@ export function listSessions(db: Database.Database, projectId: string | null): S
   return rows.map(toSessionRow);
 }
 
-/**
- * **全部项目的会话**(左栏二级目录的读面)。
- *
- * ⚠️ 它**不是** `listSessions(db, null)` —— 那个按 `project_id IS NULL` 取,返回的是
- * **接待会话**(第一个项目之前的那一条)。两者混起来的失败形态很具体:接待会话
- * 会被渲染成「某个项目的线」,而它在左栏里有自己的一行(`接待 · 谈新项目`),
- * 于是在界面上出现两次 —— 而两次点进去是**不同的对话**。
- *
- * 接待会话在左栏里是**独立入口**,所以这里只取 `project_id IS NOT NULL`。
- */
-export function listAllSessions(db: Database.Database): SessionRow[] {
-  const rows = db
-    .prepare(
-      `SELECT * FROM project_sessions WHERE project_id IS NOT NULL ORDER BY created_at DESC`,
-    )
-    .all() as RawConversation[];
-  return rows.map(toSessionRow);
-}
-
 /** `listBmStreamRows` 的查询参数(见那个函数的说明)。 */
 export interface BmStreamQuery {
   /** 只看这个项目的会话;`null` = 全部(含没挂项目的对话) */
@@ -529,33 +510,6 @@ export function listBmStreamRows(db: Database.Database, q: BmStreamQuery): BmStr
       };
     }),
   };
-}
-
-/**
- * **某个通道**的那条会话(设计 1 §2.11.6)。
- *
- * ⚠️ **这是 C4 拆地雷的落点:按 `(project_id, channel)` 取,不再挑「项目里最新
- * 那条会话」。** 旧写法(`listSessions(...)[0]`)的失败形态是静默的 —— 交付会话
- * 一建出来,六处调用点会把**所有角色**的消息都写进它(消息都在,只是分错了会话)。
- *
- * 多条同通道会话时取**最新**的那条,`id` 作次序的第二个键 —— 让选择是**全序**的,
- * 同一个 `created_at` 也不会漂。这条次序对 `internal` 无意义(每个项目至多一条,
- * 它只由 {@link ensureSession} 惰性建出),对 `client` 才是语义:每次交付开一条
- * 新对话,甲方接下来的话该落在**最新的那场**上。
- */
-export function findSessionByChannel(
-  db: Database.Database,
-  projectId: string,
-  channel: SessionChannel,
-): SessionRow | null {
-  const raw = db
-    .prepare(
-      `SELECT * FROM project_sessions
-       WHERE project_id = ? AND channel = ?
-       ORDER BY created_at DESC, id DESC LIMIT 1`,
-    )
-    .get(projectId, channel) as RawConversation | undefined;
-  return raw ? toSessionRow(raw) : null;
 }
 
 /**
@@ -754,9 +708,9 @@ export function normalizeMessageLimit(limit: number): number {
  *
  * **同一毫秒内的消息本来就不可排序**(本项目已踩过)。`id` 在这里只做第二键,
  * 把「同毫秒」变成一个有稳定答案的位置:要的是「两次读一模一样、换 `limit`
- * 不换行」,不声称这就是它们真正被插入的顺序。第二键与
- * {@link findSessionByChannel} 用同一把尺(`id`),所以同一毫秒的次序在整个
- * 仓储层是一致的。
+ * 不换行`,不声称这就是它们真正被插入的顺序。第二键与对话列表里
+ * 「甲方说的第一句话」那个子查询(`repo/conversations.ts` 的 `listConversations`)
+ * 用同一把尺(`id`),所以同一毫秒的次序在整个仓储层是一致的。
  *
  * `limit ≤ 0` / 非有限 ⇒ 空数组(见 {@link normalizeMessageLimit});上限 2000。
  */
@@ -937,8 +891,8 @@ export const PROVIDER_NOTICE_LIMIT = 20;
 export interface ProviderNoticeRow {
   sessionId: string;
   /**
-   * `null` = 理论上可能(接待会话没有项目)。现役的两个生产者只写项目内部
-   * 会话(`ensureSession(db, projectId, …)`),所以实际不会是它 —— 但**读面
+   * `null` = 理论上可能(没挂项目的对话)。现役的两个生产者只写项目内部
+   * 会话,所以实际不会是它 —— 但**读面
    * 不编造**:类型如实留 `null`,由上层决定怎么显示,不在此处悄悄丢行。
    */
   projectId: string | null;

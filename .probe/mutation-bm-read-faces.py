@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 # 变异自检:.probe/mutation-bm-read-faces.py
-# 批次「业务经理跨项目读面(1.1 → 1.2 改成全局窗口 + 预筛 + 游标)」的判据有没有真的咬合。
+# 批次「业务经理读面:预筛是前端判据的超集(1.1 → 1.2 全局窗口 + 预筛 + 游标)」的判据有没有真的咬合。
+# ⚠️ 2026-12-06 批 4:跨项目的流(`GET /api/bm/messages`)退役,读面改成**按对话**
+# (`GET /api/conversations/:id/messages`);窗口 / 预筛 / 两个方向的游标原样留给单条对话,
+# 钉它们的测试文件与用例名随迁(见下)。
 #
 # 纪律同前:变异真的改写语句、断言那一行确实变了、红必须是 Failed Tests、
-# 而且要**点名**是哪条测试变红。复原后逐字核对。
+# 而且要**点名**是哪条测试变红。复原后逐字核对。判据被新模型取代的条目标 RETIRED(见 RETIRED)。
 import re
 import subprocess
 import sys
@@ -12,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = [
     "tests/platform/bm-read-faces.test.ts",
-    "tests/web/bm-stream-surface.test.ts",
+    "tests/web/conversation-stream-surface.test.ts",  # 2026-12-06 批 4 改名(原 bm-stream-surface.test.ts)
 ]
 SESSIONS = "src/platform/storage/repo/sessions.ts"
 VIEWS = "src/platform/transport/views.ts"
@@ -25,20 +28,20 @@ T_SURFACE = "服务端没交出来的每一行"
 T_PAGE = "一页页往回翻"
 T_CURSOR_SAME_MS = "同毫秒的现场"
 T_CURSOR_HALF = "游标只给一半"
-T_WINDOW = "最新 N 条说的是**这条合并时间线**"
-T_MERGE = "两个项目 + 接待会话的消息归并成一条"
-T_LABEL = "交付线的标签用交付物标题"
+# 2026-12-06 批 4:跨项目的合并时间线退役,窗口改钉在「这一条对话的最新 N 条」上(用例随之改名)。
+T_WINDOW = "★ 最新 N 条 + `more`"
+# 同上:窗口的「全序」现在钉在单条对话上(原「两个项目 + 接待会话的消息归并成一条」已退役)。
+T_FULLSEQ = "升序;每条带项目名"
+T_LABEL = "标签:交付对话用交付物标题"
 T_SPLIT = "每个项目一条;questions / 未确认工作项只含它自己的"
 T_CLOSED = "落在 `closedProjectQuestions`"
 T_ANSWERED = "已答复的提问(`answered`,塌缩事实的来源)也按项目分家"
 T_WORKS_SPLIT = "工作项拆两份"
-T_HTTP_MSGS = "/api/bm/messages:不传参数"
-T_HTTP_PROJECT = "只看那个项目"
+T_HTTP_MSGS = "不传参数 ⇒ 缺省窗口"
 T_HTTP_ACTIONS = "/api/bm/actions:每个项目一条"
 T_AFTER = "增量游标(afterAt / afterId):只取严格晚于那个坐标的"
 T_AFTER_HUG = "增量游标的窗口贴着游标"
 T_AFTER_RULES = "增量游标:同毫秒不漏不重"
-T_AFTER_SCOPE = "增量游标同样只看那个项目"
 T_HTTP_AFTER = "?afterAt=…&afterId=… :只取比它更新的"
 
 MUTATIONS = [
@@ -89,8 +92,9 @@ MUTATIONS = [
         "M7", VIEWS,
         "    projectName: r.projectId === null ? null : (projectNames.get(r.projectId) ?? null),\n",
         "    projectName: null,\n",
-        [T_MERGE, T_HTTP_MSGS],
-        "项目名不解析(每句都看不出说的是哪个项目)⇒ 归并与 HTTP 面两条红",
+        [T_FULLSEQ, T_HTTP_MSGS],
+        "项目名不解析(每句都看不出说的是哪个项目)⇒ 单条对话的全序与 HTTP 面两条红"
+        "(2026-12-06 批 4:跨项目归并那条退役,同一判据现在钉在单条对话的读面上)",
     ),
     (
         "M8", VIEWS,
@@ -138,8 +142,9 @@ MUTATIONS = [
         "M14", SESSIONS,
         "  const page = forward ? fetched.slice(0, q.limit) : fetched.slice(0, q.limit).reverse();\n",
         "  const page = forward ? fetched.slice(0, q.limit) : fetched.slice(0, q.limit);\n",
-        [T_MERGE],
-        "交出去的是倒序(新的在前)⇒ 归并那条红",
+        [T_FULLSEQ, T_PAGE],
+        "交出去的是倒序(新的在前)⇒ 单条对话的全序与翻页两条红"
+        "(2026-12-06 批 4:跨项目归并那条退役,同一判据现在钉在单条对话的读面上)",
     ),
     (
         "M15", HTTP,
@@ -155,20 +160,19 @@ MUTATIONS = [
         [T_HTTP_MSGS],
         "解析不了的值退回 0(「参数写错」显示成「一条消息都没有」)⇒ HTTP 面那条红",
     ),
-    (
-        "M17", HTTP,
-        '      projectId: q["project"] ?? null,\n',
-        "      projectId: null,\n",
-        [T_HTTP_PROJECT],
-        "`?project=` 被无视(「只看这个项目」看到的是全部)⇒ HTTP 面那条红",
-    ),
+    # M17(2026-12-06 批 4 退役):「`?project=` 被无视」是跨项目流(GET /api/bm/messages)的判据,
+    # 那条端点随「跨项目的流」一起删了 —— streamQueryOf 里已没有 projectId 这一位
+    # (http.ts:「一条对话由 :id 指名,不再按项目筛」),没有可改坏的代码分支;
+    # 「带着 ?project= 也只回这一条」现在由 bm-read-faces.test.ts 的
+    # 「一条对话由 `:id` 指名…那条流留下的 `?project=` 不再是参数」直接钉住(不需要变异)。
     (
         "M18", SESSIONS,
         '    where.push("(m.created_at > ? OR (m.created_at = ? AND m.id > ?))");\n'
         "    params.push(q.afterAt, q.afterAt, q.afterId);\n",
         '    where.push("1 = 1");\n',
-        [T_AFTER, T_AFTER_SCOPE],
-        "增量游标被无视(「手上最新那条之后」交出来的是全部)⇒ 增量两条红",
+        [T_AFTER],
+        "增量游标被无视(「手上最新那条之后」交出来的是全部)⇒ 增量那条红"
+        "(「同样只看那个项目」那半条随跨项目流退役 —— 现在没有按项目筛这回事)",
     ),
     (
         "M19", SESSIONS,
@@ -201,11 +205,26 @@ MUTATIONS = [
     (
         "M23", HTTP,
         '      afterId: cursorHalf(q["afterId"]),\n',
-        '      afterId: q["afterId"] ?? null,\n',
+        '      afterId: q["afterId"] ?? "",\n',
         [T_HTTP_AFTER],
-        "游标 id 的空串不挡(`?afterAt=1700000000001&afterId=` 被当成坐标 (…, \"\") ⇒ 同毫秒的行错位)⇒ HTTP 增量那条红",
+        "游标 id 的空串 / 缺席不挡:`?afterAt=…&afterId=`(空串)与 `?afterAt=…`(没带)都被当成坐标 (…, \"\")"
+        " ⇒ 同毫秒的行错位 ⇒ HTTP 增量那条红"
+        "(⚠️ 2026-12-06 改得更坏:批 4 迁移后的用例里「afterAt 给了、afterId 空串」这个组合没有了"
+        "(现在是 afterAt 与 afterId **一起**空 ⇒ 坐标不成立,变异观测不到);"
+        "改成缺席也拿空串顶 —— 「半截坐标被当成有效坐标」同一个缺陷家族的更坏形态,"
+        "由「只给 afterAt ⇒ 当第一页」那个既有用例抓到,测试一个字没动)",
     ),
 ]
+
+# 判据被新模型取代、在新代码里没有对应物的条目(纪律:不许静默删 —— 输出里如实列出,汇总单列)。
+RETIRED: dict[str, str] = {
+    "M17": (
+        "「`?project=` 被无视」是跨项目流(`GET /api/bm/messages`)的判据;批 4(2026-12-06)随「跨项目的流」"
+        "把那条端点与 `streamQueryOf` 里的 projectId 一位一起删了 —— 一条对话由 `:id` 指名,不再按项目筛,"
+        "新代码里没有可改坏的分支;「带着 ?project= 也只回这一条」现在由 bm-read-faces.test.ts 的"
+        "「那条流留下的 `?project=` 不再是参数」直接钉住(恒真,不需要变异)。",
+    ),
+}
 
 
 def run_vitest() -> tuple[set[str], str]:
@@ -227,9 +246,19 @@ def run_vitest() -> tuple[set[str], str]:
 
 def main() -> int:
     originals: dict[str, bytes] = {}
-    results: list[tuple[str, bool, str]] = []
+    results: list[tuple[str, bool | None, str]] = []  # ok: True=RED / False=NOT-RED / None=RETIRED
     try:
+        # 退役的条目要先入账:只留在 RETIRED、已经从 MUTATIONS 拿掉的那几条(M17),循环根本走不到
+        # ⇒ 汇总里「退役 0 条」是一句假话(2026-12-06 复核九份旧脚本时发现)。
+        listed = {row[0] for row in MUTATIONS}
+        for num, why in RETIRED.items():
+            if num not in listed:
+                # 值写成 ("…",) 的是单元素的元组(括号里那个结尾逗号),汇总那几行只认字符串
+                results.append((num, None, why[0] if isinstance(why, tuple) else why))
         for num, rel, old, new, expect, why in MUTATIONS:
+            if num in RETIRED:
+                results.append((num, None, RETIRED[num]))
+                continue
             f = ROOT / rel
             if rel not in originals:
                 originals[rel] = f.read_bytes()
@@ -251,6 +280,7 @@ def main() -> int:
                 results.append((num, False, f"指定测试没红({', '.join(missing)});{detail} —— {why}"))
             else:
                 results.append((num, True, f"指定测试变红;{detail} —— {why}"))
+            f.write_bytes(originals[rel])  # 立刻复原,下一条从干净的树出发(否则别的文件带着上一条变异的残留跑)
     finally:
         for rel, data in originals.items():
             (ROOT / rel).write_bytes(data)
@@ -258,12 +288,18 @@ def main() -> int:
     print("=" * 72)
     all_ok = True
     for num, ok, detail in results:
+        if ok is None:
+            print(f"RETIRED: {num} —— {detail.splitlines()[0]}")
+            continue
         mark = "RED ✓" if ok else "NOT-RED ✗"
         if not ok:
             all_ok = False
         print(f"{num}: {mark}  {detail.splitlines()[0]}")
     print("=" * 72)
-    print("全部变异已复原并逐字核对 ✓" if all_ok else "⚠️ 有变异未被抓住 —— 见上")
+    retired = sum(1 for _, ok, _ in results if ok is None)
+    red = sum(1 for _, ok, _ in results if ok is True)
+    tail = "全部变异已复原并逐字核对 ✓" if all_ok else "⚠️ 有变异未被抓住 —— 见上"
+    print(f"{len(results)} 条:{red} 条 RED ✓,退役 {retired} 条;{tail}")
     return 0 if all_ok else 1
 
 

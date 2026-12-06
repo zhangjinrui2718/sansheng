@@ -152,7 +152,7 @@ import { AgentConversations } from "@/components/members/AgentConversations";
 import { AgentTurnLog } from "@/components/members/AgentTurnLog";
 import { MemberBoard } from "@/components/members/MemberCard";
 import { TurnStatus } from "@/components/members/TurnStatus";
-import { inFlightTurns, type Turn } from "@/stores/chat";
+import { inFlightTurns, type Turn } from "@/stores/conversations";
 import {
   useArtifacts,
   useHarnessRoles,
@@ -161,7 +161,7 @@ import {
   useProjectMembers,
   useWorks,
 } from "@/lib/data";
-import { useChatStore } from "@/stores/chat";
+import { useConversationsStore } from "@/stores/conversations";
 import {
   ROLE_LABEL,
   MESSAGE_KIND_LABEL,
@@ -566,10 +566,9 @@ export function MemberPane({
 /**
  * 同一个成员 tab 面板里的**两块**:成员面板 + 它下面单独一张「角色 harness」卡。
  *
- * 为什么要抽成一个组件、而不是在页面里并排写两个元素:`MembersPage` 从 store
- * (`useChatStore`)取 `projectId`,SSR 下读的是 server snapshot ⇒ 驱动不了
- * (`renderToStaticMarkup` 里它是恒定的空页)。把这两块的**位置与归属**抽成纯
- * props 的组合,测试才能断言:
+ * 为什么要抽成一个组件、而不是在页面里并排写两个元素:成员页要取数(项目从地址来,
+ * 各 hook 在 SSR 下读的是初值),`renderToStaticMarkup` 里整页驱动不了。把这两块的
+ * **位置与归属**抽成纯 props 的组合,测试才能断言:
  *
  *   - harness **不在**成员面板那张卡**里面**(它是角色的配置面,不是这个成员
  *     此刻的活动 —— 见 `RoleHarness.tsx` 文件头);
@@ -720,8 +719,8 @@ export function MembersSection({ projectId }: { projectId: string }) {
   const runtime = live.data?.runtime ?? null;
 
   // ── 卡上的实时行:WS 在飞表按成员过滤(store 里现成,零新增请求)─────
-  const inFlight = useChatStore((s) => s.inFlight);
-  const inFlightOrder = useChatStore((s) => s.inFlightOrder);
+  const inFlight = useConversationsStore((s) => s.inFlight);
+  const inFlightOrder = useConversationsStore((s) => s.inFlightOrder);
   const streamingTurns = useMemo(
     () => inFlightTurns({ inFlight, inFlightOrder }).filter((t) => t.projectId === projectId),
     [inFlight, inFlightOrder, projectId],

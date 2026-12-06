@@ -25,20 +25,11 @@ export interface PlanCardContext {
 }
 
 export function StreamFactView({ fact }: { fact: StreamFact }) {
-  // 跨项目流里的事实带着项目名(`scope`,只在「看全部对话」时给):一条事实按锚定时刻
-  // 归并,可能落在**别的项目**的两句话之间 —— 不标出来就不知道它在说谁。
-  const scope =
-    fact.scope === undefined ? null : (
-      <span className="ss-fact-scope" data-role="stream-fact-scope">
-        {fact.scope}
-      </span>
-    );
   switch (fact.kind) {
     case "answered":
       return (
         <div className="flex justify-center" data-role="stream-answered">
           <div className="ss-note" style={{ fontSize: 11, textAlign: "center" }}>
-            {scope}
             {fact.consumed
               ? `已答复「${excerpt(fact.question, 20)}」 · 已落 decision 工件`
               : `已答复「${excerpt(fact.question, 20)}」 · 整理中`}
@@ -49,7 +40,6 @@ export function StreamFactView({ fact }: { fact: StreamFact }) {
       return (
         <div className="flex justify-center" data-role="stream-verdict">
           <div className="ss-note" style={{ fontSize: 11, textAlign: "center" }}>
-            {scope}
             {`${fact.verdict === "accept" ? "已接受" : "要改"}「${excerpt(fact.title, 20)}」${
               fact.note !== null && fact.note.length > 0 ? ` · ${excerpt(fact.note, 30)}` : ""
             } · ${fmtTime(fact.at)}`}
@@ -60,7 +50,6 @@ export function StreamFactView({ fact }: { fact: StreamFact }) {
       return (
         <div className="flex justify-center" data-role="stream-plan-confirmed">
           <div className="ss-note" style={{ fontSize: 11, textAlign: "center" }}>
-            {scope}
             {`已确认开工 · ${fact.count} 条`}
           </div>
         </div>

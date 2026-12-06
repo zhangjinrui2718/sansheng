@@ -49,6 +49,8 @@ import {
 } from "../../src/platform/storage/repo/works.js";
 import { insertAsk } from "../../src/platform/storage/repo/asks.js";
 import type { CreateSessionFn } from "../../src/platform/runtime/agentRuntime/pi/session.js";
+import { createConversation } from "../../src/platform/storage/repo/conversations.js";
+import { projectConversationId } from "./_conversations.js";
 
 /**
  * 这批用例里**故意卡住回合**是常态:套件的默认 5 秒上界会抢在断言之前触发,
@@ -357,6 +359,10 @@ interface Started {
   readonly send: (cmd: unknown) => void;
   readonly db: () => import("better-sqlite3").Database;
   readonly runTimerNow: () => Promise<void>;
+  /** 对某个项目的项目对话说一句话(协议里只认 `conversationId`;批 4 起没有按项目的形状)。 */
+  readonly say: (projectId: string, content: string) => void;
+  /** 停这个项目的上下文里正在跑的回合(同一个键:`interrupt` 指名它的项目对话)。 */
+  readonly stop: (projectId: string) => void;
 }
 
 async function startHost(o: { maxCascadeRounds?: number } = {}): Promise<Started> {
@@ -397,6 +403,12 @@ async function startHost(o: { maxCascadeRounds?: number } = {}): Promise<Started
     send: (cmd) => ws!.send(JSON.stringify(cmd)),
     db: () => captured.booted.deps.db,
     runTimerNow: () => captured.dispatchTimer.runNow(),
+    /** 对某个项目的项目对话说一句话(协议里只认 `conversationId`;批 4 起没有按项目的形状)。 */
+    say: (projectId: string, content: string) =>
+      ws!.send(JSON.stringify({ type: "send", conversationId: projectConversationId(captured.booted.deps.db, projectId), content })),
+    /** 停这个项目的上下文里正在跑的回合(同一个键:`interrupt` 指名它的项目对话)。 */
+    stop: (projectId: string) =>
+      ws!.send(JSON.stringify({ type: "interrupt", conversationId: projectConversationId(captured.booted.deps.db, projectId) })),
   };
 }
 
@@ -510,7 +522,7 @@ describe("① 排空在跑执行角色时,甲方对业务经理说的话**发得
     expect(host!.hub.isBusy("pA", "wk"), "研究工占着的是**它自己**那把闩").toBe(true);
     expect(host!.hub.isBusy("pA", "bm"), "业务经理那把闩此时是空的").toBe(false);
 
-    s.send({ type: "send", projectId: "pA", content: "在吗" });
+    s.say("pA", "在吗");
 
     expect(
       await until(() => hasWaiter(h, "pA", BM, null)),
@@ -535,7 +547,7 @@ describe("① 排空在跑执行角色时,甲方对业务经理说的话**发得
     const s = await startHost();
     const db = s.db();
     seedProject(db, "pA", null);
-    s.send({ type: "send", projectId: "pA", content: "在吗" });
+    s.say("pA", "在吗");
     expect(await until(() => bmTurns("pA").length === 1), diag()).toBe(true);
     expect(busyErrors(), diag()).toEqual([]);
   });
@@ -557,12 +569,12 @@ describe("② 业务经理自己正在回你时,再发一条 → 排队(不建�
     seedProject(db, "pA", null);
     h.blockedRole.add(sessionKeyOf("pA", BM));
 
-    s.send({ type: "send", projectId: "pA", content: "第一条" });
+    s.say("pA", "第一条");
     expect(
       await until(() => hasWaiter(h, "pA", BM, null)),
       `第一条必须真的进了业务经理那个回合 —— ${diag()}`,
     ).toBe(true);
-    s.send({ type: "send", projectId: "pA", content: "第二条" });
+    s.say("pA", "第二条");
 
     // 排队是同步判据后的落库:账上很快出现一行 pending。
     expect(
@@ -607,12 +619,12 @@ describe("③ 同一项目里两个角色同时在跑时,一次中断**两个都
     ).toBe(true);
 
     // 甲方对 pA 说一句话 ⇒ 同一个项目里第二个角色(业务经理)也跑起来
-    s.send({ type: "send", projectId: "pA", content: "顺便问一句" });
+    s.say("pA", "顺便问一句");
     expect(await until(() => hasWaiter(h, "pA", BM, null)), diag()).toBe(true);
     expect(h.maxInflight).toBeGreaterThanOrEqual(3);
     expect(h.maxPerSession, "两条回合是**两个不同角色** ⇒ 各自一条会话,互不重叠").toBe(1);
 
-    s.send({ type: "interrupt", projectId: "pA" });
+    s.stop("pA");
 
     // 旧的按项目记的 `inflight` 会让后登记的覆盖前一个 ⇒ 这里只会有 **1** 条 abort
     expect(
@@ -647,13 +659,14 @@ describe("⑤ 同一个 `(上下文, agent)` 并发两条 → 第二条排队(�
     seedProject(db, "pA", null);
     h.blockIntake = true;
 
-    // 过渡形状 `projectId: null` = 最近一条没挂项目的对话(批 4 删)⇒ 两句落同一条
-    s.send({ type: "send", projectId: null, content: "我想做个东西" });
+    // 两句落**同一条**没挂项目的对话(批 4 起按 id 说话;以前 `projectId: null` 说的是「最近那条」)
+    const openId = createConversation(db, { id: "s_open_busy", createdAt: 1 }).id;
+    s.send({ type: "send", conversationId: openId, content: "我想做个东西" });
     expect(
       await until(() => hasWaiter(h, null, null, null)),
       `没挂项目的那条对话上,业务经理的回合必须先在跑 —— ${diag()}`,
     ).toBe(true);
-    s.send({ type: "send", projectId: null, content: "再补一句" });
+    s.send({ type: "send", conversationId: openId, content: "再补一句" });
 
     const openQueued = (): number =>
       (db.prepare(`SELECT COUNT(*) AS n FROM queued_client_messages WHERE project_id IS NULL AND consumed_at IS NULL`).get() as { n: number }).n;
@@ -697,7 +710,7 @@ describe("⑥ R1 的雷 (a):同一个 `(上下文, agent)` 不许建出两条会
     expect(await until(() => hasWaiter(h, "pA", WK, "wkA")), diag()).toBe(true);
     expect(h.sessionCreations, "研究工那条会话已建(计的是**真的建了几次**)").toBe(1);
 
-    s.send({ type: "send", projectId: "pA", content: "在吗" });
+    s.say("pA", "在吗");
     expect(await until(() => hasWaiter(h, "pA", BM, null)), diag()).toBe(true);
     // **判据面是 `getOrCreateSession` 的 check-then-act**:忙闩在**建会话之前**
     // 占用 ⇒ 同一个键不可能有两个创建同时在飞 ⇒ 每个角色恰好一条。
@@ -729,7 +742,7 @@ describe("⑦ R1 的雷 (b):排空的回合撞上甲方那条路时**排队等**
     expect(await until(() => hasWaiter(h, "pA", WK, "wkA")), diag()).toBe(true);
 
     // 甲方那条路同时起来(业务经理被占用,卡住)
-    s.send({ type: "send", projectId: "pA", content: "在吗" });
+    s.say("pA", "在吗");
     expect(await until(() => hasWaiter(h, "pA", BM, null)), diag()).toBe(true);
 
     // 给业务经理造一条**排在审查之后**的待办:有人问它(`answer_ask`,最高优先级)。
@@ -779,7 +792,7 @@ describe("⑧ 雷 (a):排空正在唤醒业务经理时,甲方那条消息**不�
     const pass = s.runTimerNow();
     // 排空同步握住 `(pA, bm)` 那把闩,然后卡在 `await createPlatformSession` 里
     await sleep(30);
-    s.send({ type: "send", projectId: "pA", content: "在吗" });
+    s.say("pA", "在吗");
     // 036(2026-11-22):闩在排空手里 ⇒ 甲方这条**排队**(不再 code=busy)。
     // 排队不调 getOrCreateSession —— 这正是雷 (a) 要防的那条缝的另一面。
     const queued = await until(() =>
@@ -812,7 +825,7 @@ describe("活 2 · usage 接线(`turn_usage.session_id` + `usage_recorded`)", ()
     seedProject(db, "pA", null);
     h.emitUsage = true;
 
-    s.send({ type: "send", projectId: "pA", content: "你好" });
+    s.say("pA", "你好");
     expect(await until(() => bmTurns("pA").length === 1), diag()).toBe(true);
     expect(await until(() => (
       db.prepare(`SELECT COUNT(*) AS n FROM turn_usage WHERE agent_id = 'bm'`).get() as { n: number }
@@ -860,7 +873,7 @@ describe("活 2 · usage 接线(`turn_usage.session_id` + `usage_recorded`)", ()
     ensureOrg(db, 1); // 接待会话也要有组织(否则会话建不出来)
     h.emitUsage = true;
 
-    s.send({ type: "send", projectId: null, content: "我想做个东西" });
+    s.send({ type: "send", conversationId: null, content: "我想做个东西" });
     expect(await until(() => h.turns.filter((t) => t.projectId === null).length === 1), diag()).toBe(true);
     expect(await until(() => (
       db.prepare(`SELECT COUNT(*) AS n FROM turn_usage`).get() as { n: number }

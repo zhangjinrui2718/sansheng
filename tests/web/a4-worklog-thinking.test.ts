@@ -27,7 +27,7 @@ import { join } from "node:path";
 import { ConversationStream, TurnView, splitWorkLog } from "@/features/chat/MessageList";
 import { THINKING_DEFAULT_OPEN, ThinkingDisclosure } from "@/features/chat/ThinkingBlock";
 import type { ConversationPartition } from "@/lib/data";
-import type { Turn } from "@/stores/chat";
+import type { Turn } from "@/entities/turn";
 
 function turn(
   id: string,

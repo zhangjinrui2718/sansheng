@@ -14,12 +14,12 @@
  *
  * 但那按钮的可见性只数**本地在飞的轮**(`liveCount`),而:
  *
- *   · `selectProject` / `selectSession` / 刷新页面都会清 `inFlight`(WS 没有回放);
+ *   · 切对话 / 刷新页面都会清本地轮表(WS 没有回放);
  *   · 于是「刷新时正好有一轮在跑」⇒ **按钮不见了**;
  *   · `ChatComposer` 的 Esc 武装条件是 `disabled && reason === "streaming"`,
  *     而那一刻输入框**没被禁用**(本地没有在飞的轮)⇒ **Esc 也不武装**;
  *   · 而顶部那盏灯**照样显示「推演中」** —— 它读的是服务端那份运行态
- *     (`remoteRunning`,`GET /live` / `GET /api/intake/live`)。
+ *     (`remoteRunning`,`GET /live` / `GET /api/conversations/:id/live`)。
  *
  * ⇒ 屏幕上写着「推演中」,手上却没有任何办法停下来。
  * 更糟的是:此时再发一条,服务端的忙闩会拒,原文是
@@ -35,6 +35,14 @@
  *   3. **Esc 的武装条件是「能不能停」**,不是「输入框被禁用」;
  *   4. 服务端说「读不到运行态」(`runtime !== "host"`)时,**不许**被读成
  *      「一个人都没在跑」—— 那会把「读不到」说成「空闲」。
+ *
+ * ── 2026-12-06(领域模型重构批 4):这次迁移换了什么键 ────────────
+ *  · 旧的大 store 拆三域:「此刻打开的那条对话」与 `remoteRunning` / `refreshRunning`
+ *    在对话域(`stores/conversations.ts`),socket 在连接域(`stores/connection.ts`);
+ *  · 「摆当前项目」⇒「打开一条挂在那个项目上的对话」(`openFixtureConversation`);
+ *  · 中断指令按对话发:`{ type: "interrupt", conversationId, channel: "client" }`;
+ *  · 没挂项目的对话的运行态读面从 `GET /api/intake/live`(已退役)换成
+ *    `GET /api/conversations/:id/live`;消息类事件夹具必带 `sessionId`。
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
@@ -42,21 +50,24 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import type { IntakeLiveView, ProjectLiveView } from "@shared/types/platform";
+import type { ConversationLiveView, ProjectLiveView } from "@shared/types/platform";
 import { interruptAvailableOf, remoteClaimsRunning, type ChannelActivity } from "@/lib/data";
 import { ChatComposer } from "@/features/chat/ChatComposer";
-import { useChatStore, type Turn } from "@/stores/chat";
+import { applyEvent } from "../../web/src/stores/events.js";
+import { useConnectionStore } from "../../web/src/stores/connection.js";
+import { useConversationsStore, type Turn } from "../../web/src/stores/conversations.js";
+import { openFixtureConversation, resetStores } from "./_store";
 import type { PlatformSocket } from "@/lib/ws";
 import * as api from "@/lib/api";
 
-// ⚠️ **必须 mock 掉 `@/lib/api`** —— store 的 `refreshRunning` 走的是它。
+// ⚠️ **必须 mock 掉 `@/lib/api`** —— 对话域 store 的 `refreshRunning` 走的是它。
 // mock 工厂在文件里是**被提升**的,所以里面不能引用外层的变量。
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return {
     ...actual,
     getProjectLive: vi.fn(),
-    getIntakeLive: vi.fn(),
+    getConversationLive: vi.fn(),
   };
 });
 
@@ -70,6 +81,10 @@ const historyRail = read("web/src/components/shell/HistoryRail.tsx");
 
 // ── 夹具 ────────────────────────────────────────────────────────
 
+/** 此刻打开的这条对话(挂在 P 上)—— 中断指令与运行态读面都说的是它。 */
+const P = "p1";
+const C = "c-stop";
+
 /** `surfaceStatusOf` / `interruptAvailableOf` 只读**条数**,不看内容 —— 空壳够用。 */
 function activity(client: number, internal: number): ChannelActivity {
   const mk = (n: number) => Array.from({ length: n }, () => ({}) as Turn);
@@ -80,7 +95,7 @@ const NOTHING = activity(0, 0);
 
 function projectLive(over: Partial<ProjectLiveView> = {}): ProjectLiveView {
   return {
-    projectId: "p1",
+    projectId: P,
     at: 1_700_000_000_000,
     runtime: "host",
     dispatch: { intervalMs: 10_000, lastRunAgeMs: 1_000, draining: false },
@@ -103,7 +118,8 @@ function projectLive(over: Partial<ProjectLiveView> = {}): ProjectLiveView {
   };
 }
 
-function intakeLive(over: Partial<IntakeLiveView> = {}): IntakeLiveView {
+/** 没挂项目的对话的运行态读面(`GET /api/conversations/:id/live`)。 */
+function conversationLiveView(over: Partial<ConversationLiveView> = {}): ConversationLiveView {
   return {
     at: 1_700_000_000_000,
     runtime: "host",
@@ -115,20 +131,9 @@ function intakeLive(over: Partial<IntakeLiveView> = {}): IntakeLiveView {
 
 beforeEach(() => {
   vi.mocked(api.getProjectLive).mockReset();
-  vi.mocked(api.getIntakeLive).mockReset();
-  useChatStore.setState({
-    projectId: "p1",
-    intakeActive: false,
-    sessionId: null,
-    turns: [],
-    inFlight: {},
-    inFlightOrder: [],
-    currentTurn: null,
-    lastUserEchoId: null,
-    status: "idle",
-    remoteRunning: null,
-    error: null,
-  });
+  vi.mocked(api.getConversationLive).mockReset();
+  resetStores();
+  openFixtureConversation({ id: C, projectId: P });
 });
 
 // ── ① 判据:能不能停 ─────────────────────────────────────────────
@@ -197,8 +202,11 @@ describe("interruptAvailableOf · 「此刻能不能停」", () => {
   it("**收窄**:传输层不许把 channel 丢掉(指令到了服务端却退化成停全部,源码级)", () => {
     // 同一条判据的第三头:store 把 `"client"` 交给 socket,socket 必须原样放进指令 ——
     // 少了这一头,前两头的收窄到了线上就作废(此前没有任何测试钉这一行)。
-    expect(read("web/src/lib/ws.ts")).toContain(
-      'return this.send({ type: "interrupt", projectId, ...(channel ? { channel } : {}) });',
+    // (2026-12-06 批 4:`interrupt` 指令的拼装搬到对话域 store —— `channel` 由
+    //  `sendInterrupt` 放进命令,socket 只剩 `send` 一个入口;这一行钉的还是
+    //  「channel 原样上线」,现在的现场在 `stores/conversations.ts`。)
+    expect(read("web/src/stores/conversations.ts")).toContain(
+      'socket.send({ type: "interrupt", conversationId, channel: "client" });',
     );
   });
 });
@@ -267,15 +275,16 @@ describe("ChatComposer · Esc", () => {
 describe("store · refreshRunning", () => {
   it("**正样本**:服务端说甲方通道在跑 ⇒ 记成运行态(那盏灯与中断入口都靠它)", async () => {
     vi.mocked(api.getProjectLive).mockResolvedValue({ live: projectLive() });
-    await useChatStore.getState().refreshRunning();
-    expect(useChatStore.getState().remoteRunning).toEqual({ client: true, internal: false });
+    await useConversationsStore.getState().refreshRunning();
+    expect(useConversationsStore.getState().remoteRunning).toEqual({ client: true, internal: false });
   });
 
-  it("**正样本**:接待会话同样有这一份(那条端点以前是 404)", async () => {
-    useChatStore.setState({ projectId: null, intakeActive: true });
-    vi.mocked(api.getIntakeLive).mockResolvedValue({ live: intakeLive() });
-    await useChatStore.getState().refreshRunning();
-    expect(useChatStore.getState().remoteRunning).toEqual({ client: true, internal: false });
+  it("**正样本**:没挂项目的对话同样有这一份(它的读面是这条对话自己的 `/live`)", async () => {
+    openFixtureConversation({ id: C, projectId: null });
+    vi.mocked(api.getConversationLive).mockResolvedValue({ live: conversationLiveView() });
+    await useConversationsStore.getState().refreshRunning();
+    expect(api.getConversationLive).toHaveBeenCalledWith(C);
+    expect(useConversationsStore.getState().remoteRunning).toEqual({ client: true, internal: false });
   });
 
   it("⚠️ **负样本**:`runtime !== \"host\"` = **读不到** ⇒ 不许被读成「一个人都没在跑」", async () => {
@@ -298,60 +307,62 @@ describe("store · refreshRunning", () => {
         ],
       }),
     });
-    await useChatStore.getState().refreshRunning();
+    await useConversationsStore.getState().refreshRunning();
     // 「没有服务端信息」≠ 「服务端说没人跑」:前者是 null,后者才是 false/false。
-    expect(useChatStore.getState().remoteRunning).toBeNull();
+    expect(useConversationsStore.getState().remoteRunning).toBeNull();
   });
 
   it("⚠️ **负样本**:取数失败 ⇒ 也是 null(读不到),不是「没在跑」", async () => {
     vi.mocked(api.getProjectLive).mockRejectedValue(new Error("boom"));
-    await useChatStore.getState().refreshRunning();
-    expect(useChatStore.getState().remoteRunning).toBeNull();
+    await useConversationsStore.getState().refreshRunning();
+    expect(useConversationsStore.getState().remoteRunning).toBeNull();
   });
 });
 
 describe("store · 服务端说「他正忙着」", () => {
   it("**正样本**:`busy` 不是故障 —— 记成运行态证据(界面于是有中断入口)", () => {
-    useChatStore.getState().applyEvent({
+    // error 事件没带 conversationId ⇒ 按「当前这条对话挂的项目」认(P)
+    applyEvent({
       type: "error",
-      projectId: "p1",
+      projectId: P,
       error: { code: "busy", message: "与你对话的那位正在跑一个回合,等它结束或先中断" },
     });
-    const s = useChatStore.getState();
+    const s = useConversationsStore.getState();
     expect(s.remoteRunning?.client).toBe(true);
     // 顶灯不许变红 —— 「出错」是给真故障的,这一条的意思是「他在忙」。
     expect(s.status).not.toBe("error");
   });
 
   it("⚠️ **负样本**:别的故障仍然照旧是「出错」(不许把这一条放得过宽)", () => {
-    useChatStore.getState().applyEvent({
+    applyEvent({
       type: "error",
-      projectId: "p1",
+      projectId: P,
       error: { code: "turn_failed", message: "boom" },
     });
-    expect(useChatStore.getState().status).toBe("error");
-    expect(useChatStore.getState().remoteRunning).toBeNull();
+    expect(useConversationsStore.getState().status).toBe("error");
+    expect(useConversationsStore.getState().remoteRunning).toBeNull();
   });
 
   it("⚠️ 回合收口后,那条拒收**过期**(否则「他在跑」变成一句过期的事实)", () => {
-    useChatStore.getState().applyEvent({
+    applyEvent({
       type: "error",
-      projectId: "p1",
+      projectId: P,
       error: { code: "busy", message: "与你对话的那位正在跑一个回合,等它结束或先中断" },
     });
-    expect(useChatStore.getState().error?.code).toBe("busy");
-    useChatStore.getState().applyEvent({ type: "agent_end", projectId: "p1", ts: 1 });
-    expect(useChatStore.getState().error).toBeNull();
+    expect(useConversationsStore.getState().error?.code).toBe("busy");
+    // ⚠️ 消息类事件夹具必带 `sessionId`(它就是对话 id)—— 收口按对话认
+    applyEvent({ type: "agent_end", projectId: P, sessionId: C, ts: 1 });
+    expect(useConversationsStore.getState().error).toBeNull();
   });
 
   it("⚠️ **负样本**:真故障的现场不许被回合收口顺手清掉", () => {
-    useChatStore.getState().applyEvent({
+    applyEvent({
       type: "error",
-      projectId: "p1",
+      projectId: P,
       error: { code: "turn_failed", message: "boom" },
     });
-    useChatStore.getState().applyEvent({ type: "agent_end", projectId: "p1", ts: 1 });
-    expect(useChatStore.getState().error?.code).toBe("turn_failed");
+    applyEvent({ type: "agent_end", projectId: P, sessionId: C, ts: 1 });
+    expect(useConversationsStore.getState().error?.code).toBe("turn_failed");
   });
 });
 
@@ -404,18 +415,25 @@ describe("remoteClaimsRunning · 「服务端那份说在跑吗」", () => {
 
 describe("store · 按下停止之后立刻补问一次运行态", () => {
   it("**正样本**:按「停止」⇒ 中断指令发出去 **且** 运行态被重新读了一次", async () => {
-    const sent: (string | null)[] = [];
-    useChatStore.setState({
+    const sent: unknown[] = [];
+    // ⚠️ 只 `setState` 摆 socket,不动 `socketStatus` —— 从「connecting」变成「open」
+    // 会踩响 `stores/events.ts` 末尾那条「从不通到通 ⇒ 对账」的订阅,把本用例要钉的
+    // 「sendInterrupt 自己补问一次」混进对账的补问里(那条断言就虚了)。
+    useConnectionStore.setState({
       socket: {
-        interrupt: (p: string | null) => sent.push(p),
+        send: (cmd: unknown) => {
+          sent.push(cmd);
+          return true;
+        },
       } as unknown as PlatformSocket,
     });
-    vi.mocked(api.getProjectLive).mockResolvedValue(projectLive());
+    vi.mocked(api.getProjectLive).mockResolvedValue({ live: projectLive() });
 
-    useChatStore.getState().sendInterrupt();
+    useConversationsStore.getState().sendInterrupt();
 
-    // 中断指令真的发出去了(对象是「接待会话」之外的当前项目)
-    expect(sent).toEqual(["p1"]);
+    // 中断指令真的发出去了,而且**按对话**、只停甲方通道:
+    // `conversationId` 是打开的那条对话,`channel: "client"` 是 2026-11-10 的收窄。
+    expect(sent).toEqual([{ type: "interrupt", conversationId: C, channel: "client" }]);
     // ⚠️ **补问**:服务端那份是快照 —— 用户可能是刷新过页面才按的,
     // 那一轮早就结束了。不补问 ⇒ 灯与按钮一直亮着,而按下去服务端只会幂等忽略。
     await vi.waitFor(() => expect(vi.mocked(api.getProjectLive)).toHaveBeenCalled());

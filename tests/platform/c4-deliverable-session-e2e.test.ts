@@ -45,6 +45,7 @@ import { insertWork, markWorkReviewed } from "../../src/platform/storage/repo/wo
 import { insertArtifact } from "../../src/platform/storage/repo/artifacts.js";
 import type { CreateSessionFn } from "../../src/platform/runtime/agentRuntime/pi/session.js";
 import type { SessionMessageView } from "@shared/types/platform.js";
+import { projectConversationId } from "./_conversations.js";
 
 /**
  * 027 起正文住文件:测试里仍从「想写的正文」造出**落点三列** ——
@@ -291,7 +292,7 @@ describe("C4 真机 · 交付物 → 甲方对话(临时目录 · 真宿主 · �
     seed(db);
 
     // ── 第 0 步:交付之前,甲方说一句话 → 真回合 + 门铃 + 排空 ──────
-    h.send({ type: "send", projectId: "p1", content: "现在交付到什么程度了?" });
+    h.send({ type: "send", conversationId: projectConversationId(db, "p1"), content: "现在交付到什么程度了?" });
     expect(
       await until(() => tellCount(db) === 1),
       "业务经理该被叫醒一次去交付(017 + 消费块第三支):它按提示词播报了一条",
@@ -338,7 +339,7 @@ describe("C4 真机 · 交付物 → 甲方对话(临时目录 · 真宿主 · �
     // 这里会看到 2~3 条播报(`tellCount` 会把它们分开数),而不是 1 条。
     for (const q of ["这份交付里第三条路线的依据是什么?", "成本那部分还能再细一点吗?"]) {
       const before = messagesOf(db, main).length;
-      h.send({ type: "send", projectId: "p1", content: q });
+      h.send({ type: "send", conversationId: projectConversationId(db, "p1"), content: q });
       // ⚠️ **判据是「甲方的话与业务经理的回话在同一条线」** —— 2026-10-07 真机就是
       // 在这里劈的叉(甲方的话落主对话、回话落交付线)。所以这里不只看「有消息」,
       // 而是看**这一轮新落的行里既有甲方那句、也有业务经理那句**。
@@ -378,7 +379,7 @@ describe("C4 真机 · 交付物 → 甲方对话(临时目录 · 真宿主 · �
       id: "w_after", projectId: "p1", parentWorkId: null, title: "补一份路线 C 的成本明细",
       goal: "g", status: "open", assigneeAgentId: "wk", createdAt: 100, updatedAt: 100,
     });
-    h.send({ type: "send", projectId: "p1", content: "再补一份路线 C 的成本明细" });
+    h.send({ type: "send", conversationId: projectConversationId(db, "p1"), content: "再补一份路线 C 的成本明细" });
     expect(
       await until(() => messagesOf(db, main).some((m) => m.content.includes("路线 A 的约束已核对完"))),
       "worker 真的跑过一轮(否则「它没落进交付对话」是一句空话)",

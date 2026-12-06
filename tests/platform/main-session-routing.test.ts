@@ -31,7 +31,8 @@ import { insertSession, listSessions } from "../../src/platform/storage/repo/ses
 import { insertArtifact } from "../../src/platform/storage/repo/artifacts.js";
 import { insertAgent } from "../../src/platform/storage/repo/agents.js";
 import { ensureMainSession, PlatformHub } from "../../src/platform/transport/hub.js";
-import { latestOpenConversation } from "../../src/platform/storage/repo/conversations.js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 let db: Database.Database;
 let seq = 0;
@@ -146,20 +147,32 @@ describe("ensureMainSession · 主对话按 kind 认,不按「谁最新」认", 
     expect(listSessions(db, null), "一次失败的调用不许留下新建的对话").toHaveLength(2);
   });
 
-  it("过渡形状说的「最近一条没挂项目的对话」在 `latestOpenConversation`:新的在前,归档的不算,没有就是 null", () => {
-    // 只有旧指令形状(`send { projectId: null }`,批 4 删)需要「猜是哪条」——
-    // 翻译点在 `transport/hub.ts` 的 `resolveSend`,它读这个函数。
-    expect(latestOpenConversation(db)).toBeNull();
-    insertSession(db, { id: "s_open_a", projectId: null, createdAt: 1 });
-    insertSession(db, { id: "s_open_b", projectId: null, createdAt: 2 });
-    insertSession(db, { id: "s_archived", projectId: null, createdAt: 5, archivedAt: 9 });
-    expect(latestOpenConversation(db)?.id).toBe("s_open_b");
-    // 挂了项目的不算(哪怕更新)
-    insertSession(db, { id: "s_in_project", projectId: "p1", createdAt: 50 });
-    expect(latestOpenConversation(db)?.id).toBe("s_open_b");
+  it("按「最新那条」猜对话的三个取法已删(批 4,2026-12-06):`ensureSession` / `findSessionByChannel` / `latestOpenConversation`", () => {
+    // 它们都是「取最新的那一条」—— 真机事故的根因(见文件头)。最后一个读者是过渡期的
+    // 旧指令形状(`send { projectId: null }` = 最近一条没挂项目的对话),随它一起删了。
+    // 这条是**防回流**的哨兵:谁再把「按最新挑一条」加回来,这里当场变红。
+    const src = (rel: string): string =>
+      readFileSync(join(process.cwd(), rel), "utf8");
+    const hub = src("src/platform/transport/hub.ts");
+    const sessions = src("src/platform/storage/repo/sessions.ts");
+    const conversations = src("src/platform/storage/repo/conversations.ts");
+    // 只看代码行:以 `//` / `*` / `/**` / `/*` 开头的都去掉。
+    // (原先写成了 `startsWith(("//", "*", …))` —— 那是逗号表达式,等于只过滤 `/*`;类型检查照出来的)
+    const code = (text: string): string =>
+      text
+        .split("\n")
+        .filter((l) => !["//", "*", "/**", "/*"].some((prefix) => l.trimStart().startsWith(prefix)))
+        .join("\n");
+    for (const name of ["function ensureSession(", "function findSessionByChannel(", "function latestOpenConversation("]) {
+      expect(code(hub), name).not.toContain(name);
+      expect(code(sessions), name).not.toContain(name);
+      expect(code(conversations), name).not.toContain(name);
+    }
+    // 「项目对话」只有一处定义:按 `kind` 认
+    expect(code(hub)).toContain("export function ensureMainSession(");
   });
 
-  it("项目不存在时响亮失败(与 ensureSession 同一条纪律:不许往不存在的项目里写消息)", () => {
+  it("项目不存在时响亮失败(纪律不变:不许往不存在的项目里写消息)", () => {
     expect(() => ensureMainSession(db, "p_missing", 1, newId)).toThrow(/不存在/);
   });
 });

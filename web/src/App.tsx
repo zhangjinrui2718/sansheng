@@ -10,16 +10,20 @@
  * (`features/projects/`):工作项 / 工件 / 交付物 / 成员 / 记录是详情里的分段,
  * 不再各占一个一级路由(旧地址在 `app/router.ts` 里重定向)。
  *
- * ── 保留的纪律(一个字没动)────────────────────────────────────
+ * ── 2026-12-06(领域模型重构批 4):对话也从地址来 ──────────────────
+ * 业务经理页 = **对话历史 + 单条对话**(`#/chat?conversation=<id | new>`)。界面里**没有
+ * 「当前项目」**:`app/deepLink.ts` 那套项目坐标(`useProjectCoordinate`)随「一条跨项目的流」
+ * 一起退场。store 从一个 2000 行的 `stores/chat.ts` 拆成三域(连接 / 项目 / 对话),
+ * 跨域的事件分派在 `stores/events.ts`。
+ *
+ * ── 保留的纪律 ────────────────────────────────────────────────
  * 1. 路由表在 `app/router.ts`(**地址是唯一真相**);此处 re-export 一次,
  *    新增路由只改那个文件。
  * 2. App 级 socket 单例 mount 即连;项目列表 App 唯一负责(所有路由都挂着),
  *    按 `projectsRevision` 重拉,各页面只读 store。
- * 3. 零项目 ⇒ 自动进接待会话(`decideInitialContext`,必须等列表拉回再决定)。
- *    (2026-12-05 起有项目时缺省也是它:那条流跨项目,不先选项目也看得到全部对话。)
- * 4. 地址 `?project=` 坐标全应用只挂一处(`useProjectCoordinate`)——
- *    **且只在对话页生效**:项目页的 `?project=` 是那一页自己的状态,不是坐标。
- * 5. 所有请求经 `lib/api.ts`。
+ * 3. **地址与对话 store 怎么对齐,全应用只挂一处**(`useConversationAddress`)——
+ *    挂多处就会有多份「谁先改的」,地址与 store 来回抢(项目坐标那套当年就是这么坏过的)。
+ * 4. 所有请求经 `lib/api.ts`。
  */
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
@@ -34,11 +38,20 @@ import { MemoryPage } from "./routes/Memory";
 import { AboutPage } from "./routes/About";
 import { HarnessManagePage } from "./routes/HarnessManage";
 import { useSettingsStore, activeProviderOf } from "./stores/settings";
-import { useChatStore } from "./stores/chat";
+import { useConnectionStore } from "./stores/connection";
+import { useConversationsStore } from "./stores/conversations";
+import { useProjectsStore } from "./stores/projects";
 import { initAppSocket } from "./lib/appSocket";
 import { getConfig, getHealth } from "./lib/api";
-import { paramOf, switchProjectIn, toRoute, useAppLocation } from "./app/router";
-import { useProjectCoordinate } from "./app/deepLink";
+import {
+  conversationInAddress,
+  paramOf,
+  switchProjectIn,
+  toConversation,
+  toRoute,
+  useAppLocation,
+} from "./app/router";
+import { useConversationAddress } from "./app/conversationAddress";
 import type { Route } from "./app/router";
 
 /**
@@ -49,7 +62,7 @@ import type { Route } from "./app/router";
 export type { Route } from "./app/router";
 
 export function App() {
-  const { loc, navigate, setParam } = useAppLocation();
+  const { loc, navigate } = useAppLocation();
   /** 当前页面 —— 读的是 `location.hash`,所以 F5 / 分享链接落回同一页。 */
   const route = loc.route;
   const go = (r: Route) => navigate(toRoute(r));
@@ -57,15 +70,13 @@ export function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const loadSettings = useSettingsStore((s) => s.loadSettings);
   const settings = useSettingsStore((s) => s.settings);
-  const provider = useChatStore((s) => s.provider);
-  const modelId = useChatStore((s) => s.modelId);
-  const totalUsage = useChatStore((s) => s.totalUsage);
-  const currentUsage = useChatStore((s) => s.currentUsage);
-  const status = useChatStore((s) => s.status);
-  const projectsRevision = useChatStore((s) => s.projectsRevision);
-  const loadProjects = useChatStore((s) => s.loadProjects);
-  const decideInitialContext = useChatStore((s) => s.decideInitialContext);
-  const startIntake = useChatStore((s) => s.startIntake);
+  const provider = useConnectionStore((s) => s.provider);
+  const modelId = useConnectionStore((s) => s.modelId);
+  const totalUsage = useConnectionStore((s) => s.totalUsage);
+  const currentUsage = useConnectionStore((s) => s.currentUsage);
+  const status = useConversationsStore((s) => s.status);
+  const projectsRevision = useProjectsStore((s) => s.projectsRevision);
+  const loadProjects = useProjectsStore((s) => s.loadProjects);
 
   // App 级 socket 单例 —— mount 即连接,生命周期与 App 相同,路由切换不断流。
   // initAppSocket 幂等(StrictMode 双 effect 安全);无 cleanup —— 单例常驻。
@@ -79,20 +90,11 @@ export function App() {
   }, [loadProjects, projectsRevision]);
 
   /**
-   * 首屏上下文:**一个项目都没有 → 直接进接待会话**。
-   * 判断落在 store 里(`decideInitialContext`),因为**必须等列表拉回来再决定**;
-   * 有项目时它什么都不做(保持「未选项目」的旧行为)。
+   * 地址 ↔ 对话 store 的同步(地址点名了一条就打开它;草稿落成、裸地址落定则改地址)。
+   * ⚠️ **整个应用只挂这一处** —— 挂多处就会有多份「谁先改的」记据,它们互相看不见,
+   * 于是地址与 store 来回抢(项目坐标那套当年的「点左栏没反应」就是这么来的)。
    */
-  useEffect(() => {
-    void decideInitialContext();
-  }, [decideInitialContext]);
-
-  /**
-   * 地址里的 `?project=`(跨项目地址带的**坐标**)在这里落地。
-   * ⚠️ **整个应用只挂这一处** —— 挂多处就会有多份「切过了哪个」的记据,
-   * 它们互相看不见,于是地址与当前项目来回抢(「点左栏没反应」)。
-   */
-  useProjectCoordinate();
+  useConversationAddress(loc, navigate);
 
   useEffect(() => {
     getConfig()
@@ -117,20 +119,12 @@ export function App() {
   const needsSetup = !settings || settings.providers.length === 0 || !active?.hasApiKey;
 
   /**
-   * 去业务经理的对话(2026-12-05):`null` = 不指定项目(谈新项目),给了项目 = 只看
-   * 那个项目的对话(`#/chat?project=X`;说话对象由 `useProjectCoordinate` 跟着切)。
-   * 地址归这里改 —— 左栏(Sidebar)只转发意图。
+   * 去某一条对话(`null` = 新对话)。地址归这里改 —— 左栏 / 对话面板 / 项目页的「新项目」
+   * 都只转发意图。裸 `#/chat`(导航项)不从这里出:它表示「落到最近的一条」。
    */
-  const openChat = (projectId: string | null) => {
-    if (projectId === null) {
-      void startIntake();
-      navigate(toRoute("chat"));
-      return;
-    }
-    navigate(toRoute("chat", { project: projectId }));
-  };
-  /** 对话页上的范围(只看哪个项目)—— 读地址;`null` = 全部对话。 */
-  const chatFilter = paramOf(loc, "project");
+  const openConversation = (conversationId: string | null) => navigate(toConversation(conversationId));
+  /** 对话页地址点名的那一条(`new` = 新对话草稿;`null` = 还没定)。 */
+  const conversation = conversationInAddress(loc);
 
   /** 页卡内的滚动容器 —— 滚动只在这里出现一次,各路由渲染自己的内容块。 */
   const page = (node: ReactNode) => (
@@ -157,7 +151,8 @@ export function App() {
           route={route}
           onRoute={go}
           projectInAddress={paramOf(loc, "project")}
-          onOpenChat={openChat}
+          conversationInAddress={conversation}
+          onOpenConversation={openConversation}
           // 项目页左栏点项目 = 右侧换成它的详情(留住分段,选中态不带 —— 判据在 router)。
           onPickProject={(id) => navigate(switchProjectIn(loc, id))}
         />
@@ -166,14 +161,9 @@ export function App() {
       {needsSetup && route !== "settings" ? (
         <SetupHint onGo={() => go("settings")} />
       ) : route === "chat" ? (
-        page(
-          <ChatSurface
-            filter={chatFilter}
-            onScope={(projectId) => setParam("project", projectId)}
-          />,
-        )
+        page(<ChatSurface onOpenConversation={openConversation} />)
       ) : route === "projects" ? (
-        page(<ProjectsPage loc={loc} navigate={navigate} onNewProject={() => openChat(null)} />)
+        page(<ProjectsPage loc={loc} navigate={navigate} onNewProject={() => openConversation(null)} />)
       ) : route === "about" ? (
         page(<AboutPage />)
       ) : route === "harness" ? (

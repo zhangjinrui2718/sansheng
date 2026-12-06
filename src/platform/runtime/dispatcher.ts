@@ -2990,7 +2990,7 @@ export function renderTask(db: Database.Database, todo: DriverTodo, ctx: RenderT
       return renderPublishTask(db, todo, ctx);
     case "handover":
       // 这一支只说**事实**与**职责**,不承诺平台行为:建交付会话是 C4 的活
-      // (migration 017 + `ensureSession` 的显式通道),而这里的话必须在 C4 之前
+      // (migration 017 + `openDeliverableSession`),而这里的话必须在 C4 之前
       // 与之后都成立 —— 提示词许一个平台还没做的承诺,是最容易腐烂的一类文字。
       return (
         "# 现在轮到你了:把这份交付交代给甲方\n\n" +

@@ -19,8 +19,9 @@
   (`hub.runningTurns()`,重启即清零)/ 库里的工作项与 `collectTodos` 的待办 / 落库痕迹。
   `runtime: "unavailable"` 是**读不到**,不是「空闲」—— 前端不许把它渲染成后者。
   工件页的产出图靠 `ArtifactView.workId`(migration 014 的产出边)把工件挂回环节。
-- **导航现在是左栏 3 项**:**业务经理**(2026-12-05 起改名,原「对话」—— 那一页现在是业务经理
-  **一条跨项目的对话**,项目是他管着的一份列表,见下面「业务经理跨项目对话 + 项目列表」一节)/
+- **导航现在是左栏 3 项**:**业务经理**(2026-12-05 起改名,原「对话」—— 2026-12-06 领域模型重构批 4 起那一页是
+  **对话历史 + 单条对话**:左栏是对话列表,主区是选中的那一条,见下面「领域模型重构批 4」一节;12-05 到 12-06
+  之间那一版「一条跨项目的对话 + 左栏项目列表」是过渡形态,记在「业务经理跨项目对话 + 项目列表」一节)/
   **项目** / 记忆。**项目是「列表 → 点开看详情」**(2026-12-05,领域模型重构批 1,见下面
   「项目 = 列表 + 详情」一节):`#/projects` 是列表;`#/projects?project=X&section=…` 是某个项目
   详情里的一个分段(概览 / 工作项 / 工件 / 交付物 / 成员 / 记录)—— 它们都是**分段**,不再各占一级导航。
@@ -169,11 +170,12 @@
   (`SKILL.md` + 可选脚本 / `mcp.json`),角色自己写、**不经放行**下一轮生效(用户裁决),人只有「停用」这一个刹车
   (成员页角色 harness 卡);经验库按角色隔离、跨项目,每轮开工前把最相关的三条旧经验摆在任务前面。
   同批关掉了 SDK 对项目目录的自动装载(`.pi/`、`AGENTS.md`):**会话里进什么只由平台决定**。
-- 基线:**3461 passed / 4 failed / 190 test files**(2026-12-06 领域模型重构批 3 提交前实测,分支
-  `feat/conversation-model`;此前记的是 3415 / 4 / 189(批 2)、3386 / 4 / 188(批 1)—— 批 3 多出来的
-  46 条里 44 条是 `tests/platform/conversation-runtime.test.ts`。4 条红**一条没变**:3 条是
-  model-catalog(工作区里 pi-ai 版本漂移,先于 2026-11-22 批次存在);1 条是
-  `d1-d4-parallel-projects` 的 ③b —— **全量负载下才红,单跑恒绿**(「职责」那批之前就有这条记录)。
+- 基线:**3549 passed / 3 failed / 194 test files**(2026-12-06 领域模型重构批 4 提交前实测,分支
+  `feat/conversation-model`;此前记的是 3461 / 4 / 190(批 3)、3415 / 4 / 189(批 2)、3386 / 4 / 188(批 1)——
+  批 4 比批 3 多 88 条 —— 明细(新加的七份哨兵、退役的测试)见批 4 一节)。3 条红**全是**
+  model-catalog(工作区里 pi-ai 版本漂移,先于 2026-11-22 批次存在);批 3 记的第 4 条 ——
+  `d1-d4-parallel-projects` 的 ③b(**全量负载下才红,单跑恒绿**)—— 批 4 的两遍全量都是绿的:
+  它是偶发,不是修好了。
 - **角色中文名只有一处**:`src/platform/runtime/org.ts` 的 `ORG`(播种 / `roleDisplayName()` /
   `RoleHarnessView.displayName` / **系统提示里的「# 你的角色:X」**全走它);
   前端兜底表 `web/src/lib/vocab.ts` 的 `ROLE_LABEL` 必须逐项相同,由
@@ -2219,9 +2221,8 @@ M25 页面不传 scope / M26 传输层把 channel 丢了 —— 指令到了服�
 ① 在没挂项目的对话里,业务经理正回着时甲方再说一句**不再被拒收**(先落库,能补话就补进这一轮,补不了排队,
 那一轮结束后这条对话自己续跑);② 立项之后那段对话不再「把消息搬走再删掉原对话」—— **它就是新项目的项目对话**。
 其余是换键:忙闩 / 会话池 / 在飞登记表 / 运行态读面共用的「上下文」从 `项目 | <intake>` 变成
-**对话挂的项目,没挂项目就是这条对话自己**。⚠️ **前端的指令形状这一批一个字没改**(仍发旧的
-`send { projectId, sessionId? }`,服务端在枢纽里翻译 —— 过渡形状,批 4 删;前端只放宽了两个类型标注:
-`stores/chat.ts` 的 `queuedNote` / `steeredNote` 的 `projectId` 可空)。
+**对话挂的项目,没挂项目就是这条对话自己**。⚠️ **批 3 提交时前端的指令形状一个字没改**(仍发旧的 `send { projectId, sessionId? }`,服务端在枢纽里翻译 ——
+过渡形状);**批 4 起前端发新形状,过渡形状已删**(带着 `projectId` 来 ⇒ `bad_command`)。
 
 ### 六处改动(每条都能对着代码核出来)
 
@@ -2235,6 +2236,8 @@ M25 页面不传 scope / M26 传输层把 channel 丢了 —— 指令到了服�
    `<intake>` 字面量退场;`scopeKey(null)` 响亮失败并说人话(老调用点漏改时报的是「不再用 null」,
    不是 `Cannot read properties of null`)。
 2. **发到哪条对话只有一处判据**(`transport/hub.ts` 的 `resolveSend`;`handleRaw` 的 `send` 只调它):
+   ⚠️ **下面关于过渡形状的条目是批 3 当时的形态,批 4 已删**(现在带着 `projectId` 来 ⇒ `bad_command`);
+   留着是为了读得懂那一批的提交。
    - 新形状 `send { conversationId, content }`:`null` = **新开一条**(行跟着第一句话建,`message_start.sessionId`
      把 id 带回来);给 id ⇒ 就是那条,不存在 ⇒ `not_found` 并带上 `conversationId`,**不退回别处**
      (落到一条甲方看不见的对话里,比报错坏得多);
@@ -2256,7 +2259,7 @@ M25 页面不传 scope / M26 传输层把 channel 丢了 —— 指令到了服�
    惰性是给排空器第一次叫醒兜底的,拿它当链接目标就得再造一个「点了才建」的入口,不值得),原对话不动。
    `adoptIntakeMessages` 与 `resolveClientTargetSession` 删除;`serve.ts` 里原先按 channel 取内部会话的
    `ensureSession(db, projectId, …, "internal")` 全部换成 `ensureMainSession`(按 `kind` 认 —— 批 2「还没做的」
-   第一条在此还清);`ensureSession` 本身只给测试桩用,批 4 删。
+   第一条在此还清);`ensureSession` 本身在批 4 删了。
    「没挂项目的对话里那次立项**不叫醒组织**」(用户还没看过目标)一个字没动,`dispatch-trigger.test.ts` 钉着。
 4. **没挂项目的对话里忙时**(批 3 之前是直接拒收,理由是「排空器按项目查不到它」;拒收 = 那句话哪儿都没落):
    落库 + 记账(`queued_client_messages`,`project_id IS NULL`)→ 能补话就补进当前这一轮(`trySteer` 按
@@ -2287,8 +2290,7 @@ M25 页面不传 scope / M26 传输层把 channel 丢了 —— 指令到了服�
    (`brakePaused ⇒ resetAttempt`)这里没有照搬,是已知的不对称,如实记。
 6. **读面**:`GET /api/conversations/:id/live`(「此刻有没有人在这个上下文里跑」—— 与「忙」同一个键,
    界面说「能发」与这里说「没人跑」必须同源;对话不存在 ⇒ 404;宿主没接上 ⇒ `runtime: "unavailable"`)。
-   `IntakeLiveView` 改名 `ConversationLiveView`、旧名字留一个**过渡别名**(`web/src/lib/api.ts` 的 `getIntakeLive`
-   还在用,批 4 随 `/api/intake/*` 一起删);`toIntakeLiveView` 同理(报的是全部没挂项目的对话)。
+   `IntakeLiveView` 改名 `ConversationLiveView`、旧名字的过渡别名批 4 已删(`lib/api.ts` 的 `getIntakeLive` 随 `/api/intake/*` 退场);`toIntakeLiveView` 同理(报的是全部没挂项目的对话)。
    `message_queued` / `message_steered` / `error` 的 `projectId` 放宽为可空,`error` 与 `project_opened` 多带 `conversationId`。
    在归档的对话里开口 ⇒ 取消归档(对话只归档不删,说话就是「还要用它」)。
 
@@ -2299,6 +2301,7 @@ M25 页面不传 scope / M26 传输层把 channel 丢了 —— 指令到了服�
   - **枢纽(不起宿主,假的 WS 连接)**:`null` 每次是新对话、不存在的 id 不退回别处、两个形状同时给不猜、
     过渡形状的四种落点与两种 `not_found`、两条没挂项目的对话互不算忙、挂同一项目的两条线共用一把闩、
     未接排队的宿主维持 `busy`、`interrupt` 的新旧形状。
+    ⚠️ 批 4 起「过渡形状 / 新旧形状」那几条用例换成了「带着 `projectId` 来 ⇒ `bad_command`」(`send` / `interrupt` 各一条)。
   - **端到端(真宿主 + 真 WS + 注入的假 SDK 会话)**:按 `conversationId` 发话 / 归档取消 / 立项转换(同一个 id、
     消息一条没搬、旧会话被丢、之后的新会话带项目上下文)/ 已挂项目的对话里立项 / 补话 / **补话没赶上一轮结束** /
     排队 + 续跑 / **续跑那一轮里又排话** / 10 秒兜底那一趟 / 预算 / **预算烧穿后甲方那一轮也失败** /
@@ -2343,20 +2346,233 @@ M25 页面不传 scope / M26 传输层把 channel 丢了 —— 指令到了服�
 - **续跑不是排空器**:它不查待办、不写 `dispatch_attempts`、不看项目状态,只读一条对话的排队账。
   项目里的对话排队照旧归 `answer_client_message`(回合按待办跑)—— 两条路读同一张账、同一份任务正文。
 - **`attempts` 记在每一句排队的话上**,不在对话上:一句话烧穿不影响之后新排的话(那是另一批,再说一次)。
-- **旧形状还活着**:前端、`tests/platform/*` 里大量用例仍发 `send { projectId }` / `interrupt { projectId }`。
-  批 4 删旧形状时这些要一起迁 —— 判据在 `resolveSend` / `resolveInterrupt` 的「过渡形状」那两段。
+- **旧形状已删**(批 4):前端与 `tests/platform/*` 全部迁到 `conversationId`;现在带着 `projectId` 来 ⇒ `bad_command`
+  (判据在 `resolveSend` / `resolveInterrupt`,用例在 `tests/platform/conversation-runtime.test.ts`)。
 
 ### 还没做的(如实记)
 
 - **没有与真 SDK / 真模型实测**:立项转换(真会话 `dispose` 之后新会话带项目上下文)、没挂项目的对话里的
   补话与续跑、`project_opened` 之后前端那条流的衔接,端到端用的都是真宿主 + 真适配层 + 假会话。
   真模型冒烟**开跑前先问用户**(烧的是他的额度)。
-- **前端还没读 `conversationId`**:`project_opened.conversationId` 此刻没有前端读者;`tests/web/*` 里几份
-  `project_opened` 夹具没有这个字段(web 测试不过类型检查)—— 批 4 切前端时一起补。
+- **前端读 `conversationId` 是批 4 接上的**(`stores/events.ts` 的 `project_opened`):这条对话自己变成了项目对话 ⇒
+  改坐标并给一句解释;在别的对话里立的项 ⇒ 给一条去那里的链接、不把人拽走。批 3 提交时它还没有前端读者。
 - **`queuedMaxAttempts` 没有命令行旋钮**(与排空器那份预算一致:`DEFAULT_MAX_ATTEMPTS` 也没有)。
 - **会话池键里「上下文」那一段今天行为上观测不到**(见 S15):留着它是键的定义的一部分,不是冗余 ——
   以后若出现「按项目丢会话」的调用点,它才起作用;现在别去删它,也没有行为级的用例护着它。
 - **上线不可逆**:043 + 044 之后旧构建读不懂新类别 / 新列 —— 重启活实例之前先备份库,且要用户点头。
+
+## 领域模型重构批 4:业务经理页 = 对话历史 + 单条对话(2026-12-06 · 前端重接 + 过渡形状退役)
+
+**批 3 让运行时按对话说话;这一批让界面也按对话说话,并把过渡形状删掉。** 用户原话:「业务经理需要有对话历史」。
+界面上看得见的变化:① 业务经理页左栏是**对话历史**(按最后一条消息的时刻分组:今天 / 7 天内 / 更早;每行:标题、
+多久以前、未读点、「等你 N」;归档的收进「已归档」、能取回);② 主区是**选中的那一条对话**,「发给谁」这个选择没有了
+(发给谁由打开的是哪条对话决定);③ 「+ 新对话」发出第一句才建行(不留空对话);④ 界面里**没有「当前项目」**
+(`app/deepLink.ts` 那套项目坐标随之退场 —— 判据 6)。上一轮(2026-12-04 起)那条「跨项目的流」退役,
+只留 `GET /api/bm/actions` 与行动区。
+
+### 做了什么(每条都能对着代码核出来)
+
+1. **store 拆三域 + 一个跨域文件。** `web/src/stores/chat.ts`(2031 行)删除:
+   - `stores/connection.ts`(连接:socket / 连接态 / 用量)· `stores/projects.ts`(项目列表 + 四个 revision)·
+     `stores/conversations.ts`(对话域:此刻打开的那条对话、它的消息、**所有**对话的在飞轮、历史列表);
+   - `stores/events.ts`(`applyEvent` / `resyncAfterReconnect`):一条 WS 事件会同时动三处,它不属于任何一个域 ⇒
+     **只有它 import 三个域;三个域互不 import,也都不 import 它**(`tests/web/layering.test.ts` 钉住);
+   - `entities/turn.ts`:「一轮」的形状。判据层(`lib/data.ts`、`entities/streamCards.ts`)为了一个类型去 import store
+     就是双向依赖 ⇒ 形状搬到判据层,store 原样 re-export(消费面的 import 路径不变)。
+   **「当前」只有一样:`conversationId`**(`null` + `draft` = 新对话草稿)。旧 store 的 `projectId` / `intakeActive` /
+   `sessionId` 三个「说话对象」指针全部退场;`turns` 只是当前这条对话的消息(换一条 = 清掉重取),
+   在飞表 `inFlight` 记着所有对话的轮(切过去要能接得上正在流的那一轮;渲染与状态只认当前这条的)。
+2. **地址是唯一真相**(`app/conversationAddress.ts`,全应用只挂一次):`#/chat?conversation=<id | new>`;
+   裸 `#/chat` = 最近的一条没归档的对话(等历史列表回来再落定 —— 列表没回来什么都不做:「还没查过」不是「没有对话」);
+   store → 地址只有一种情形(**草稿落成**:服务端跟着第一句建了行、把 id 带回来),而且要**等地址真的到了**
+   才清那一位(`draftAdoptedId`)—— 早一步清,下一帧看到「地址 new + store 开着 X」就把人带回草稿。
+   ⚠️ **不能拿「store 开着一条对话」推断草稿落成**:「从对话 X 点『新对话』」那一瞬间长得一模一样,推断会把人弹回 X
+   (写这一批时抓到的真 bug)。旧的 `#/chat?project=X` 只在对话页被读并重定向到项目 X 的项目对话;
+   生成它的地方只剩两个(`app/router.ts` 的 `toProjectConversation` 兜底、`lib/entityMeta.ts` 的消息来源 ——
+   语料块只知道自己挂在哪个项目),`tests/web/deep-link.test.ts` 钉住。知道是哪一条就直接给那一条:
+   `toProjectConversation({ id, conversationId })`(项目列表每一行、项目详情页头、概览的卡片、行动区都带)。
+   ⚠️ **「项目列表读到了」= 真的取到过一次**(`projectsLoadedOf`:项目域的 `projectsFetched`,空列表也算读到;
+   读失败不算),不许拿「没在加载」顶替 —— 页面刚打开、还没开始取的那一帧「没在加载」恰好为真 ⇒ 空列表
+   被当成「读到了、里面没有这个项目」⇒ 整页加载 `#/chat?project=X` 把人拽去了项目页(2026-12-06 无头浏览器
+   走查抓到;单测喂的是现成的 `projectsLoaded`,所以一直是绿的)。回归 `tests/web/project-list-loaded.test.ts`
+   (4 条,第一帧按**全新模块的初值**摆 —— 公共夹具的复位帮不上忙:复位会把这一位写回去)。
+3. **事件怎么分**(`stores/events.ts`):消息类事件按**对话**(`sessionId` 就是对话 id)认「是不是当前这条」;
+   项目级事件(提问 / 工作项 / 阻塞 / 停摆 / 工具开始动)按**当前这条对话挂的项目**认。
+   收口(`agent_end`)只把当前这条对话的轮落进 `turns`,别的对话的轮收口即出表(它们在历史里,打开时由 REST 交出
+   已落库的那一份)。`error` 带了 `conversationId` 就按它;只带 `projectId` 的按当前这条对话挂的项目对(见「还没做的」)。
+   ⚠️ **两处「缺了就抛」,不降级**:`sessionOfEvent`(消息类事件缺 `sessionId`)与 `originOfMessageStart`
+   (缺 `source` / `trigger`)。`undefined === undefined` 是真的 —— 一个漏填 `sessionId` 的夹具会让「按对话收口」
+   的判据把所有漏填的轮都当成同一条对话的,测试全绿而什么都没钉住。配套的夹具闸:
+   `tests/web/fixture-envelope-fields.test.ts` 第 4 条(消息类事件的夹具必须带 `sessionId`)。
+4. **对话历史**(`features/chat/ConversationRail.tsx` 渲染 + `entities/conversations.ts` 纯函数):
+   - 标题只有服务端一个来源(项目对话 = 项目名、交付对话 = 交付物标题、其余 = 第一句话的前 24 个字);前端不拼,
+     读面没算出来时如实叫「对话」(不拿 id 顶上)。页头的兜底按可靠程度排(`conversationHeadingOf`):新对话草稿 ⇒
+     「新对话」/ 读面还没回来 ⇒「正在打开…」/ 认识它但没有名字 ⇒「对话」/ **地址点名了一个此刻读不到的对话**
+     (没有哪个读面认识它、消息读面读失败)⇒「对话读不到」。⚠️ 「还没有标题」(`meta === null`)不等于草稿期:
+     走查抓到过 `#/chat?conversation=<库里没有的 id>` 页头写着「新对话」、消息区却是「对话读不到:对话不存在」
+     (`meta?.title === undefined` 把它捎带了);薄壳那一行现在是
+     `draft: draft || (meta?.title === undefined && !unreadable)`;
+   - 「等你 N」读项目列表**已有的**计数(待答 + 待验收),按项目对上 —— 同一个状态不许有两种说法;
+     项目列表里找不到那个项目 ⇒ `null`(**读不到 ≠ 0**;徽标只在大于 0 时才有);
+   - 归档的单独一组、**默认收起**;在列的每一行都能归档,归档的能取回(对话只归档不删);
+   - **读不到 ≠ 没有**,四态分开:没查过(什么都不说)/ 加载中 / 真的没有(指路「+ 新对话」)/ 读失败(带重试,
+     手上那一份照常显示)。重新拉取时手上还有上一次那一份 ⇒ 不闪「加载中」。
+   ⚠️ 组件拆成「取数 + 渲染」两半(`ConversationRail` / `ConversationListView`):zustand 在 SSR 下读的是
+   **server snapshot**,测试渲染的是纯 props 的那一半(与项目页 `ProjectListPage` / `ProjectList` 同一条约定)。
+5. **发送**:`send { conversationId, content }` / `interrupt { conversationId, channel: "client" }`。
+   草稿的第一句(`conversationId: null`)不做乐观上屏(没有 id 可标),回显(`message_start` 的 `sessionId`)把新对话的 id
+   带回来 ⇒ 草稿落成、用发送时记下的原文补出那一轮;这期间 `awaitingId` 锁住输入(再发一句 `null` 会被服务端当成
+   **再新开一条**),回执超时 ⇒ 草稿重新可发并如实说一句。
+6. **退役(服务端)**:`GET /api/bm/messages`、`GET /api/intake/messages` / `/usage` / `/live`、`GET /api/sessions`、
+   `POST /api/projects/:id/sessions`、`transport/hub.ts` 的 `ensureSession`、过渡形状
+   `send { projectId, sessionId? }` / `interrupt { projectId }`(现在带着 `projectId` 来 ⇒ `bad_command`,不猜)。
+   **留用**:`GET /api/bm/actions`(行动区是全局的:每行带项目名,当前对话所属项目的那几行排在最前、不标项目名)、
+   `GET /api/projects/:id/messages`(项目「记录」段读内部记录)、`GET /api/projects/:id/sessions`(只读清单)。
+   **退役(前端)**:`stores/chat.ts`、`app/deepLink.ts`、`entities/bmStream.ts` 里拼流的部分(只剩行动区那几个纯函数)、
+   `lib/api.ts` 的过渡别名(`getIntakeLive` / `IntakeLiveView`)。
+
+### 判据(哨兵 + 真跑的变异)
+
+- **新哨兵(web)**:`conversation-stream`(**33** 条:两层怎么合 / 取回 / 回执 / 收口 / 重连对账)· `conversation-store`
+  (**32** 条:事件属于哪条对话 / 别的对话的事件不碰这一条 / 换一条 / 标已读 / 历史列表 / 归档 / 运行态 / 发送的闸)·
+  `conversation-rail`(**21**)· `conversation-address`(**27**)· `conversation-draft`(**11**,前身 `intake-user-echo`)·
+  `conversations-entity`(**23**)· `project-list-loaded`(**4**,项目列表「读到了过」)· `layering`(**11**;新加的一条:
+  **已删模块不许残留 import** —— 只类型的导入在 vitest
+  里被擦掉,`stores/chat` 删掉之后七份测试还在 import 它的类型而全绿)。公共夹具 `tests/web/_store.ts`(一次摆好三域的现场)、
+  `tests/platform/_conversations.ts`。
+- **新哨兵(平台)**:过渡形状一律 `bad_command`(`send` / `interrupt` 各一条)、没接排队的旧测试桩维持 `busy` 并带上
+  `conversationId`、`GET /api/projects/:id/sessions` 只读不凭空建对话(`project-sessions-http`,7 条)、
+  **批 4 删掉的旧读面与过渡形状不许回来**(源码哨兵,在 `conversation-runtime.test.ts` 的「④ 删掉的东西不许回来」里)。
+  `conversation-runtime.test.ts` 批 3 提交时是 44 条,现在是 **43**:五条「过渡形状照常工作」的用例换成四条
+  (两条 `bad_command` / 缺 `conversationId` 的拒绝 / 「删掉的东西不许回来」)。
+- **老测试迁移(判据一条没丢)**:58 份改;改名两份(`session-index-http` → `project-sessions-http`、
+  `bm-stream-surface` → `conversation-stream-surface`);删三份(`intake-live` / `bm-stream` / `intake-user-echo`,判据都迁走了);
+  新加七份(下面「新哨兵」)与两个公共夹具。行为回归的脊柱(`steer` / `busy-queue` / `interrupt-stop` /
+  `turn-watchdog-host` / `offline-recovery` / `turn-log-refresh` / `main-session-routing`)按新键改写。
+  退役与改名的清单见下面「退役的测试」。
+- **变异(新脚本三份,2026-12-06 整份实测)**:`.probe/mutation-conversation-stream.py`(**42/42**)·
+  `mutation-conversation-store.py`(**28/28**)· `mutation-conversation-page.py`(**50 条:48 红 + 2 条等价变异退役**;
+  其中 8 条钉的是走查抓到的两处:P12–P16「项目列表读到了过」、N13 / P17 / P18「读不到的对话不叫新对话」)。
+  旧脚本九份锚点随迁后真跑,见下面「变异脚本台账」。
+
+#### ⚠️ 写这一批时抓到的:变异脚本模板的缺陷(41 份里 39 份都有)
+
+主循环里跑完一轮 vitest **不复原**,只在 `finally` 里整批复原 ⇒ 后面文件的变异是带着前面文件「最后一条变异」
+一起跑的(每个文件自己从原文出发,但**别的文件**留着残留)。两种假象都实测到了:
+
+- **假红**:点名的那条测试是被残留弄红的(例:实体文件留着「空组也渲染」,后面每一条的「分组那条红」都是它弄红的);
+- **假不红**:残留把这条变异盖住(例:前一条拿掉了「起回执计时器」,后面「回显到了不清计时器」就永远观察不到 ——
+  在沙箱副本里单独施加它,测试当场红)。
+
+判别方法记下来:**没咬合时先看「实际红了的测试」**,分清「点名写错」与「判据没走到那条路」;再把变异单独施加在
+干净的树上复现一次。本批的处理:这一批动过的 12 份(3 新 + 9 随迁)全部改成**循环内复原**并整份重跑
+(`f.write_bytes(originals[rel])`,紧跟在 `run_vitest()` 之后);新脚本同时加了「只跑指定编号」
+(`python3 .probe/mutation-<名字>.py C12 E3`)与 `RETIRED` 表(等价变异如实列出、汇总单列,不静默删)。
+**其余 29 份没有补、没有重跑** —— 它们以前报的「N/N 变红」对多文件脚本里**后面文件**的条目,只能读作
+「那次运行里点名的测试红了」,不是「每条变异都被自己的测试咬合」。如实记,排在后面。
+
+首轮 14 条没咬合,逐条的归宿(没有一条是「改测试去迎合」):**真的缺测试 4 条**(切到草稿之后在途的取回 /
+`reset` 之后取数状态归零 / 标题为 `null` 的那一行 / 详情页头的「对话」)⇒ 补测试;**脚本自己的错 8 条**
+(点名写错 6 条;E12 放错了脚本 —— 它点名的测试文件不在那份脚本的 `TESTS` 里;E3 是被残留盖住)⇒ 改准;
+**等价变异 2 条**(`N4` / `P4`:同一条判据写了两处,去掉其中一处没有任何测试变红)⇒ 把不起作用的那一处从源码去掉
+(`relativeTimeOf` 的 `Math.max(0, …)`、地址层重复的 `.filter(archivedAt === null)`),变异退役并记理由。
+另加 2 条新变异(草稿落成之后回执计时器停了 / 不在对话页时地址参数不作数),各配一条新用例。
+
+#### 变异脚本台账(这一批动过的 12 份;数字以「循环内复原之后」的整份重跑为准)
+
+| 脚本 | 条数 | 结果 |
+|---|---|---|
+| `mutation-conversation-stream.py`(新) | 42 | 42/42 |
+| `mutation-conversation-store.py`(新) | 28 | 28/28 |
+| `mutation-conversation-page.py`(新) | 50 | 48 红 · 退役 2(等价变异) |
+| `mutation-bm-page.py`(随迁) | 63 | 45 红 · 退役 18 |
+| `mutation-stream-cards.py`(随迁) | 8 | 8/8 |
+| `mutation-chat-no-persona.py`(随迁) | 5 | 5/5 |
+| `mutation-interrupt-stop.py`(随迁) | 26 | 26/26 |
+| `mutation-long-turns.py`(随迁) | 51 | 51/51 |
+| `mutation-projects-page.py`(随迁) | 40 | 40/40 |
+| `mutation-conversation-runtime.py`(随迁) | 42 | 42/42 |
+| `mutation-conversations.py`(随迁) | 46 | 46/46 |
+| `mutation-bm-read-faces.py`(随迁) | 23 | 22 红 · 退役 1(M17) |
+
+- **删除**:`.probe/mutation-bm-stream.py` —— 它钉的 `tests/web/bm-stream.test.ts` 与拼流逻辑一起退役
+  (25 条锚点全部找不到);对应的判据由 `mutation-conversation-stream.py` 的 42 条接手。
+- **重构之前就已经失效、这一批没碰的**(不夹带;锚点数是 2026-12-06 用 AST 静态核的):
+  `mutation-provider-brake.py` 6 · `mutation-wave0b.py` 4 · `mutation-wave2e.py` 4 · `mutation-text-budget.py` 2 ·
+  `mutation-duties.py` 1(K3)· `mutation-own-kit.py` 1(F18)· `mutation-artifact-view.py` 1(`components/chat/StreamCards.tsx`
+  早就搬走了)。`wave2d` / `wave5` / `batch0` / `inspector` / `members-board` / `model-catalog-overrides` 的形状没有逐一核完。
+- **九份随迁脚本的数字没有一个是从别处转述的**:原先派去跑它们的三个子代理 17:06 前后撞了 provider 的五小时
+  额度上限、随会话一起没了(运行结果丢失)⇒ 主会话在仓库上串行重跑:修复之前一遍(九份),走查两处修复落到仓库
+  之后、**钉的实现或测试清单被这次改动碰到的八份**再跑一遍(上表记的是后者;`conversation-runtime` / `conversations`
+  钉的实现没被碰到,取前一遍的数字)。
+- **第一遍抓到两处脚本自己的毛病**(都不是「改测试去迎合」):`mutation-bm-page.py` 的 `P4` 漏网 ——
+  **44 红 / 退役 18 / 漏网 1**:它只拆左栏那一处 `onOpenConversation`,而哨兵写的 `toContain` 只要还剩对话页那一处
+  就成立 ⇒ 哨兵改成数出现次数(`toHaveLength(2)`),重跑 45 红;`mutation-bm-read-faces.py` 的汇总**不打印**
+  只留在 `RETIRED`、已经从清单里拿掉的条目(`M17`:循环根本走不到)⇒ 「退役 0 条」是一句假话 ⇒ 先入账再循环。
+
+#### 无头浏览器走查抓到的两处(都修了,各带回归与变异)
+
+怎么走的:沙箱里构建一份 `dist`,起一个**一次性的实例**(数据目录 = 用户库用 `sqlite3 .backup` 取到 /tmp 的副本 +
+合成数据;假的 provider key ⇒ 每一轮都被 401 拒掉,**零 token**;临时工作根),无头 Chrome 经 CDP 操作,每一步量
+输入区在不在视口里(1280×800 与 900×800)。共 38 项核对:裸地址落到最近一条、点开项目对话(页头带「项目详情」
+链接)、归档与取回、「+ 新对话」发出第一句才建行、行动区展开一行提问、从对话页头进项目详情再回来、项目列表
+每一行带着它的项目对话地址、旧地址重定向、库里没有的对话如实说、窄屏输入区仍在视口里。
+
+1. **整页加载 `#/chat?project=X` 把人拽去了项目页**(项目存在、有项目对话):地址对齐那一处拿「没在加载」当
+   「项目列表读到了」,而页面刚打开、还没开始取的那一帧它恰好为真。单测一直绿 —— 它们直接喂现成的
+   `projectsLoaded`。修法见上面第 2 条;回归 + 变异 P12–P16(5 条)。
+2. **库里没有的对话,页头写着「新对话」**(`#/chat?conversation=c_nope`;消息区是「对话读不到:对话不存在」):
+   `meta === null` 让 `meta?.title === undefined` 同样成立,被捎带成了「草稿刚落成、标题还没到」。修法见上面
+   第 4 条;回归 + 变异 N13 / P17 / P18(3 条)。⚠️ 这一步第一遍走查时**只记了事实、没下判据** —— 是回头读
+   走查日志才发现的,复查时才补上三条核对。
+
+两条教训:**「还没取到」不是一个状态,别拿任何一个现成的布尔量去顶替它**(两处都是「没有名字 / 没在加载」
+被读成了另一个具体状态);**单测喂的是终值,整页加载的第一帧只有真浏览器走得到**。
+走查里看到、没动的:provider 出错时消息区把供应商的原话整段上屏(「供应商鉴权失败(HTTP 401)…原文:…」),
+后面跟着一句「已切到备用 provider,请重发一次」—— 如实,但生硬。
+
+#### 退役的测试(如实记)
+
+| 旧 | 去向 |
+|---|---|
+| `tests/web/bm-page.test.ts`(59 条,钉「一条跨项目的流」的拼装 / 发给谁 / 项目指针) | 留 43 条(页头、行动区、左栏、对话面不出现角色名的接线哨兵);拼流那部分随形态退役,行为判据迁进上面几份 |
+| `tests/web/bm-stream.test.ts`(33 条) | → `conversation-stream.test.ts`(33 条,判据一条条迁、只换键) |
+| `tests/web/bm-stream-surface.test.ts` | → `conversation-stream-surface.test.ts` |
+| `tests/web/intake-user-echo.test.ts`(6 条) | → `conversation-draft.test.ts`(11 条) |
+| `tests/platform/intake-live.test.ts`(4 条) | 删;判据并进 `conversation-runtime.test.ts`(按对话的运行态读面) |
+| `tests/platform/session-index-http.test.ts`(7 条) | → `project-sessions-http.test.ts`(7 条:只剩项目内那份只读清单) |
+| `tests/platform/bm-read-faces.test.ts` 的跨项目那一段 | `GET /api/bm/messages` 退役;单条对话读面的预筛与两个方向的游标留着 |
+| `tests/platform/deliverable-session.test.ts` ① | 随「另开一条」(`POST /api/projects/:id/sessions`)退役 |
+| `tests/web/usage-api.test.ts` 的「接待会话走 `/api/intake/usage`」 | 退役(已知缺口,见下) |
+
+### ⚠️ 几处容易读错的地方
+
+- **「忙」的粒度没变**(批 3 的说法照旧):挂同一个项目的两条对话共用一把闩。界面按对话分事件,**不等于**
+  两条对话能同时各跑一轮 —— 在交付对话里那一轮正跑着时,项目对话的输入区同样是「在回答」。
+- **历史里的「等你 N」不是这条对话的未读数**:它是那条对话挂的**项目**此刻有几件事等你表态(待答 + 待验收),
+  读项目列表的计数;未读点才是这条对话自己的(`unread`)。两个数各说各的,不合并。
+- **裸地址 `#/chat` 不是「新对话」**:它是最近的一条。要新对话得点「+ 新对话」(地址 `?conversation=new`)。
+- **归档不是删除**:归档的对话不出现在分组里(单独一组、默认收起),在归档的对话里开口会取消归档(批 3)。
+- **`turns` 不是「所有对话的消息」**:它只是当前这条的。旧版那条跨项目的流(`bmStream.ts` 的拼流部分)已经删了,
+  别照着旧测试去把它找回来。
+
+### 还没做的(如实记)
+
+- **没有与真 SDK / 真模型实测**(同批 3):立项之后界面的衔接、补话、续跑在真机上都还没走过一遍。
+  真模型冒烟开跑前先问用户。⚠️ 走查用的是假 key:**界面的形态走过了,模型真的回话之后界面怎么衔接没有走过**。
+- **没挂项目的对话的用量没有读面**:`GET /api/intake/usage` 退役后没有替代。顶栏那个 Σ 读的是 `usage_recorded`
+  事件(连接域,还在);项目页「成本」段只覆盖挂了项目的。
+- **回合级的 `error` 事件只带 `projectId`**:同一个项目的两条对话(项目对话 / 交付对话)之间分不开 ⇒ 前端按
+  「当前这条对话挂的项目」认,在交付对话里时项目对话那一轮的错误也会在这里显示。要改得动服务端的事件形状,没动。
+- **地址点名了一个库里没有的对话时,输入区没有先挡**:页头与消息区如实说了「对话读不到」,但输入框还能发
+  (服务端会拒:`not_found`,不会错投)。要挡得给输入区多一种「为什么不能发」的理由,没有夹带。
+- **其余 29 份变异脚本没有补「循环内复原」、没有重跑**(见上)。
+- **上线不可逆**:同批 3(043 + 044 之后旧构建读不懂新类别 / 新列)—— 重启活实例之前先备份库,且要用户点头。
+  ⚠️ 写这一批时活实例(2026-12-05 20:45 起的那个进程)**没有重启**:它跑的是批 3 之前的服务端代码,
+  它托管的前端却已经是新的(`/opt/homebrew/lib/node_modules/sansheng` 是指向仓库的软链)—— 这个组合
+  没验证过,别拿它当现状。
+
+
 
 
 ⚠️ 2026-12-05 起这份仪表盘住在**项目详情的「概览」分段**(`features/projects/ProjectOverview.tsx`);
@@ -3258,6 +3474,10 @@ providers),全仓 grep `@earendil-works` 在 `src/` 里**只命中这个目录**
 全部被**点名的**测试抓住(这两个文件的基线里没有「陪跑的红」,但仍按点名判)。
 
 ## 业务经理跨项目对话 + 项目列表(2026-12-04 · 批 1.0 起)
+
+> ⚠️ **2026-12-06(领域模型重构批 4)起这一节描述的是过渡形态**:「一条跨项目的流」与「发给谁」已退役,
+> 业务经理页 = **对话历史 + 单条对话**(见「领域模型重构批 4」一节)。这一节里**仍然成立**的是:项目不依附对话、
+> 行动区是全局的(每行带项目名、是真链接)、`GET /api/bm/actions` 那条读面;关于「拼流 / 范围 / 说话对象」的段落是历史。
 
 **用户目标**:「把业务经理单独独立出来,业务经理管着非常多的项目,项目作为一个列表,
 而不是和业务经理的对话有关系」。

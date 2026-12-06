@@ -17,7 +17,8 @@
  *
  * ── 语法 ──────────────────────────────────────────────────────────
  *
- *   `#/chat`                                 业务经理的对话;`?project=X` = 只看项目 X
+ *   `#/chat`                                 业务经理的对话(对话历史 + 单条对话):裸地址 = 最近的一条
+ *   `#/chat?conversation=c_1                 打开那一条对话;`conversation=new` = 新对话(发出第一句才建行)
  *   `#/projects`                             项目**列表**
  *   `#/projects?project=X&section=works       项目 X 的详情里的某个分段
  *   `#/projects?project=X&section=works&work=w_123   分段里的选中态(工作项 / 成员 / 工件)
@@ -28,15 +29,22 @@
  * project / works / artifacts / deliverables / members 五个一级路由的范围来自
  * store 里的一个全局选择,于是「一条地址只在你正好看着那个项目时才指对」。
  * 现在项目内的地址**一律自带项目**(`?project=`),页面不读 store 里的选择。
- * (`#/chat?project=` 仍由 `useProjectCoordinate` 落到 store —— 对话页的改造在后面几批。)
+ *
+ * ⚠️ **对话同样从地址来**(2026-12-06,领域模型重构批 4):打开哪一条对话 =
+ * `#/chat?conversation=<id | new>`;界面里**没有「当前项目」**(`app/deepLink.ts` 那套项目坐标
+ * 与它一起退场)。地址与 store 怎么对齐只有一处:`app/conversationAddress.ts`。
  *
  * ⚠️ **旧地址重定向**:`#/works?work=w_1&project=p_2` ⇒ `#/projects?project=p_2&section=works&work=w_1`
- * (`LEGACY_ROUTES`)—— 消息里、文档里的深链不断;落地时地址栏改写成规范形状。
+ * (`LEGACY_ROUTES`,本文件);`#/chat?project=X`(2026-12-05 到 12-06 之间的过渡形态)
+ * ⇒ 项目 X 的项目对话(`decideConversationAddress` —— 它要等项目与对话两份列表,所以不在本文件)。
+ * 消息里、文档里的深链不断;落地时地址栏改写成规范形状。
  *
  * ⚠️ **未知路由 ⇒ `chat`**,不是白屏。地址栏是外来的(用户手打、旧收藏、别人发的),
  * 而白屏在屏幕上与「应用坏了」一模一样;`chat` 至少是可用的,且不会谎称到达了某个页面。
  */
 import { useCallback, useEffect, useState } from "react";
+// 「新对话」在地址里的那个取值只有一处定义(对话这一层的判据层);这里只拿它拼地址。
+import { NEW_CONVERSATION_PARAM } from "@/entities/conversations";
 
 export type Route =
   | "chat"
@@ -215,6 +223,25 @@ export function toHash(loc: AppLocation): string {
   return query === "" ? `#/${loc.route}` : `#/${loc.route}?${query}`;
 }
 
+/**
+ * 「某个项目的项目对话」的地址(领域模型重构批 4 · 2026-12-06)—— 项目页 / 概览的卡片
+ * 「去这个项目和业务经理的对话」都走它。
+ *
+ * 知道那条对话的 id(`GET /api/projects` 每项带 `conversationId`)⇒ 直接给那一条;
+ * 还没有那条对话(项目刚建、一个字没说过)⇒ 退到**旧的按项目的地址**(`#/chat?project=X`),
+ * 由地址对齐那一处(`app/conversationAddress.ts`)落到它的项目对话或新对话。
+ * ⚠️ 旧的按项目的地址**只从这里出**(另一处是语料来源 —— 它只知道自己挂在哪个项目)。
+ */
+export function toProjectConversation(project: {
+  readonly id: string;
+  readonly conversationId?: string | null;
+}): AppLocation {
+  const cid = project.conversationId;
+  return cid !== undefined && cid !== null && cid !== ""
+    ? toConversation(cid)
+    : { route: "chat", params: { project: project.id } };
+}
+
 /** 读一个参数(`null` = 没有,与「空串」分开 —— 空串是**写了但没值**)。 */
 export function paramOf(loc: AppLocation, key: string): string | null {
   const v = loc.params[key];
@@ -232,6 +259,29 @@ export function withParam(loc: AppLocation, key: string, value: string | null): 
 /** 换路由。**默认清空参数** —— 上一个页面的 `work=…` 在记忆页上是噪音。 */
 export function toRoute(route: Route, params: Record<string, string> = {}): AppLocation {
   return { route, params };
+}
+
+/**
+ * 「某一条对话」的地址。**对话页的地址只从这里写**(左栏点一行、行动区点项目名、
+ * 「新对话」、别处「去它的对话」都走它)—— `conversation` 这个键名与 `new` 那个取值
+ * 只在这里出现一次。
+ *
+ * `conversation` 这个键名只在这里(与下面的 `conversationInAddress`)出现;
+ * 「新对话」那一个取值 `new` 在 `entities/conversations.ts`(`NEW_CONVERSATION_PARAM`)。
+ *
+ * @param conversationId `null` = 新对话(发出第一句才建行);裸 `#/chat` **不从这里出**
+ *   (它表示「还没定,落到最近的一条」,只有导航项会落到那里)。
+ */
+export function toConversation(conversationId: string | null): AppLocation {
+  return {
+    route: "chat",
+    params: { conversation: conversationId ?? NEW_CONVERSATION_PARAM },
+  };
+}
+
+/** 地址点名的对话:`<id>` / `NEW_CONVERSATION_PARAM` / `null`(裸地址,还没定)。 */
+export function conversationInAddress(loc: AppLocation): string | null {
+  return loc.route === "chat" ? paramOf(loc, "conversation") : null;
 }
 
 const currentHash = (): string =>

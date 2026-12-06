@@ -18,7 +18,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { surfaceStatusOf, type ChannelActivity } from "@/lib/data";
-import type { Turn } from "@/stores/chat";
+import type { Turn } from "@/entities/turn";
 
 /** `surfaceStatusOf` 只读两边的**条数**,不看内容 —— 所以空壳够用。 */
 function activity(client: number, internal: number): ChannelActivity {

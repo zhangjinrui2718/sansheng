@@ -26,7 +26,7 @@
  * 读不到不许说成空闲,没拿到快照不许说成读不到。
  */
 import type { MemberActivityView, MemberView, ProjectLiveView } from "@shared/types/platform";
-import type { Turn } from "@/stores/chat";
+import type { Turn } from "@/stores/conversations";
 import { Pill } from "@/components/ui/primitives";
 import { ROLE_LABEL, MESSAGE_KIND_LABEL, excerpt } from "@/lib/vocab";
 import { debtFacts, formatAge, memberDebt, triggerText } from "./activity";

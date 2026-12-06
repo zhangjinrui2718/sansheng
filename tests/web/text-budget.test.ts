@@ -79,7 +79,16 @@ const BASELINE: Record<string, number> = {
   // 回归 tests/web/bm-page.test.ts)。
   // 2026-12-05(领域模型重构批 1):380 → 382(+2,「详情」入口的悬停改成列六个分段的名字 ——
   // 项目详情不再是一整页,那一个链接通向哪里要说清;回归 tests/web/stream-cards.test.ts)。
-  "features/chat/ChatSurface.tsx": 382,
+  // 2026-12-06(领域模型重构批 4):382 → 287(−95)—— 对话页成了「单条对话」:
+  // 「发给」下拉与它的四种占位、范围标题、换项目小标题全部退场(发给谁由打开的是哪条
+  // 对话决定);新对话草稿的占位一句仍在。回归 tests/web/bm-page.test.ts。
+  "features/chat/ChatSurface.tsx": 287,
+  // ── 2026-12-06(领域模型重构批 4):业务经理页 = 对话历史 + 单条对话。──
+  // 用户新增的一屏(原话「业务经理需要有对话历史」):左栏**对话列表** —— 「+ 新对话」
+  // 与它的悬停一句、四个分组名、每行的未读点 / 「等你 N」/ 归档与取回(各带一句悬停或
+  // aria)、三种状态(加载中 / 还没有对话 / 列表读不到 + 重试)。没有解释段;
+  // 回归 tests/web/conversation-rail.test.ts。
+  "features/chat/ConversationRail.tsx": 120,
   "features/chat/Markdown.tsx": 0,
   // 2026-11-17(D3):「计划」卡 —— 新 UI(目标/判据摘要 + 拆解清单 + 确认开工)。
   // 2026-11-20(v5):117 → 57 —— band 形态退场,卡身随表态卡进流(判据在
@@ -220,7 +229,10 @@ const BASELINE: Record<string, number> = {
   // 「+ 新建」改成「+ 谈新项目」。分组名、徽标、状态悬停一字没动。
   // 2026-12-05(领域模型重构批 1):77 → 64 —— 分组判据与组名搬进 entities/projectGroups.ts
   // (左栏与项目列表页共用同一份);本栏不再读 store 的「当前项目」,行里只剩转发。
-  "components/shell/HistoryRail.tsx": 64,
+  // 2026-12-06(领域模型重构批 4):64 → 41(−23)—— 「+ 谈新项目」与它那句悬停、
+  // 「对话」入口退场(业务经理页的左栏现在是ConversationRail 的对话列表;项目页的
+  // 列表只留行与分组)。
+  "components/shell/HistoryRail.tsx": 41,
   // 左栏与项目列表页共用的分组判据(组名:在等你 / 在跑 / 停着 / 进行中 / 已收口)。
   "entities/projectGroups.ts": 13,
   // 2026-11-17(F1):37 → 56(+19,Σ 的口径悬停 —— 「本次连接以来;权威值在项目页成本段」,
@@ -259,7 +271,9 @@ const BASELINE: Record<string, number> = {
   // 判据与屏上措辞同层(与 orgState/liveHeadline 同一条先例),词表拆出去会变成两处)。
   // 2026-11-17(IA v4 走检):169 → 105(channelNoteText 短式 + projectNowOf 的 · 串退场)
   "lib/data.ts": 105,
-  "app/deepLink.ts": 0,
+  // app/deepLink.ts 于 2026-12-06(领域模型重构批 4)删除:地址 <-> store 的对齐搬进
+  // app/conversationAddress.ts(对话与项目都从地址来;纯接线,屏上没有字)。
+  "app/conversationAddress.ts": 0,
   "lib/deliverable.ts": 2,
     // 2026-11-17(D7):143 → 156(+13,环节面板的「质检 · 待质检」一格 ——
   // 只在 review_state = pending 时出现,none/done 是常态不上屏)。
@@ -280,8 +294,17 @@ const BASELINE: Record<string, number> = {
   // 2026-11-20(v5):表态卡进流的判据层(锚定/塌缩/读不到文案的唯一落点)
   "entities/streamCards.ts": 21,
   // 2026-12-05(业务经理那条流,批 1.2):跨项目那一页的判据层 —— 屏上的字只有段小标题的
-  // 两个兜底(「谈新项目」/ 项目名还没到时的「项目」),其余全是数据(项目名 / 线名)。
-  "entities/bmStream.ts": 8,
+  // 2026-12-06(领域模型重构批 4):8 → 0 —— 那两个兜底(「谈新项目」/ 项目名还没到时的
+  // 「项目」)随「一条跨项目的流」退场;这个文件现在只剩接线,屏上没有字。
+  "entities/bmStream.ts": 0,
+  // ── 2026-12-06(领域模型重构批 4):对话这一层的判据。──
+  // 四个分组名(今天 / 7 天内 / 更早 / 已归档)、相对时间的七种说法、页头的两个兜底
+  // (「对话」/「新对话」/「正在打开…」)。回归 tests/web/conversations-entity.test.ts。
+  // 2026-12-06(批 4 走查):33 → 38(+5)—— 页头多一个如实的兜底「对话读不到」:地址点名了
+  // 一个库里没有的对话时,原先被捎带成「新对话」(无头浏览器走查抓到)。
+  "entities/conversations.ts": 38,
+  // 「一轮」的形状(纯类型)。
+  "entities/turn.ts": 0,
   "lib/timeline.ts": 17,
   "lib/vocab.ts": 168,
   "lib/workGraph.ts": 0,
@@ -321,14 +344,25 @@ const BASELINE: Record<string, number> = {
   // 「没收到送达回执,这句话可能没发出去 —— 确认后可以再发。」:乐观上屏的那一句
   // 等不到回显时必须如实说,否则它一直挂在流里冒充「已经发出去了」;
   // 回归 tests/web/bm-stream.test.ts)。
-  "stores/chat.ts": 134,
+  // ── 2026-12-06(领域模型重构批 4):stores/chat.ts(134)拆成三域 + 跨域的 events。──
+  // 对话域 171:134 里搬来的那几句(回执超时 / 连接断了没发出去)+ 新对话草稿的
+  // 「第一句话还没落到对话里 —— 等一下再发。」+ 归档失败;另有约 70 字是两条**不变量
+  // 报错**(事件缺 `sessionId` / 缺 `source` `trigger` 时抛给读代码的人,**不上屏** ——
+  // 与批 1.2 那条同一口径:仪器数的是非注释中文,分不开这两种)。
+  "stores/conversations.ts": 171,
+  // 跨域的事件分派:立项之后那一句解释(「已立项「…」—— 这段对话从现在起是这个项目的
+  // 对话。」/ 在别的对话里立项的「已立项「…」。」)。回归 tests/web/context-pointer-hygiene.test.ts。
+  "stores/events.ts": 22,
+  // 连接域 / 项目域:屏上没有字。
+  "stores/connection.ts": 0,
+  "stores/projects.ts": 0,
   "stores/settings.ts": 0,
 };
 
 const TOTAL_BASELINE = Object.values(BASELINE).reduce((a, b) => a + b, 0);
 
 describe("可见文字预算:屏上的中文只许减不许增", () => {
-  it("① 每个文件 ≤ 基线,总量 ≤ 10747", () => {
+  it("① 每个文件 ≤ 基线,总量 ≤ 10838", () => {
     const over: string[] = [];
     let total = 0;
     for (const abs of walk(WEB_SRC)) {
@@ -391,7 +425,14 @@ describe("可见文字预算:屏上的中文只许减不许增", () => {
     // 成员 −12、导航 −5),原项目页拆成概览 / 记录 +6(成本详单自立标题)。
     // 回归 tests/web/app-route.test.ts(地址)、project-dashboard(仪表盘)、
     // deliverables-page(徽标的三处落点)。
-    expect(total).toBeLessThanOrEqual(10747);
+    // 2026-12-06(领域模型重构批 4):10,747 → 10,833(+86)—— 用户原话「业务经理需要有
+    // 对话历史」。**新增的一屏**是左栏的对话列表(ConversationRail +120:新对话、分组名、
+    // 未读点、等你 N、归档;没有解释段)+ 它的判据里的屏上字(分组名与相对时间 +33);
+    // store 拆三域 +59(新对话草稿「等一下再发」、立项之后那句解释,其余是搬来的;明细见
+    // BASELINE);对话页收成单条对话 −95(「发给」下拉与四种占位退场)、左栏 −23、
+    // 跨项目流的兜底 −8。回归 tests/web/bm-page.test.ts、conversation-rail.test.ts。
+    // 同日走查:10,833 → 10,838(+5)—— 页头兜底「对话读不到」(见 `entities/conversations.ts`)。
+    expect(total).toBeLessThanOrEqual(10838);
   });
 
   it("② 基线表覆盖所有文件(不许有文件悄悄逃出仪器)", () => {

@@ -32,62 +32,63 @@
  * 初值),所以从 UI 侧测不出这件事 —— 那是本次测试的已知边界。
  */
 import { describe, it, expect, beforeEach } from "vitest";
-import { useChatStore } from "../../web/src/stores/chat.js";
+import { applyEvent } from "../../web/src/stores/events.js";
+import { useConversationsStore } from "../../web/src/stores/conversations.js";
+import { openFixtureConversation, resetStores } from "./_store";
 
 const P = "p-ghost";
+/** 此刻打开的这条对话(挂在 P 上)—— 消息类事件的 `sessionId` 说的是它。 */
+const C = "c-ghost";
 
 beforeEach(() => {
-  useChatStore.setState({ turns: [], currentTurn: null, lastUserEchoId: null });
+  resetStores();
+  openFixtureConversation({ id: C, projectId: P });
 });
 
 describe("server 回显的用户消息不产生幽灵气泡", () => {
   it("**用户 delta 不建助手轮**(修复前:currentTurn 会变成 assistant)", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "m-user", role: "user", agentId: null , source: "turn", trigger: { kind: "user" }});
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m-user", text: "帮我调研一个语音机器人" });
-    s.applyEvent({ type: "message_end", projectId: P, messageId: "m-user" });
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "m-user", role: "user", agentId: null , source: "turn", trigger: { kind: "user" }});
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m-user", text: "帮我调研一个语音机器人" });
+    applyEvent({ type: "message_end", projectId: P, sessionId: C, messageId: "m-user" });
 
     // 核心断言:没有凭空出现的助手轮
-    expect(useChatStore.getState().currentTurn).toBeNull();
-    expect(useChatStore.getState().turns).toEqual([]);
+    expect(useConversationsStore.getState().currentTurn).toBeNull();
+    expect(useConversationsStore.getState().turns).toEqual([]);
   });
 
   it("用户消息的 thinking_delta 同样被忽略(两条流都不能漏)", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "m-user", role: "user", agentId: null , source: "turn", trigger: { kind: "user" }});
-    s.applyEvent({ type: "thinking_delta", projectId: P, messageId: "m-user", text: "用户的内心戏" });
-    expect(useChatStore.getState().currentTurn).toBeNull();
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "m-user", role: "user", agentId: null , source: "turn", trigger: { kind: "user" }});
+    applyEvent({ type: "thinking_delta", projectId: P, sessionId: C, messageId: "m-user", text: "用户的内心戏" });
+    expect(useConversationsStore.getState().currentTurn).toBeNull();
   });
 
   it("**助手那条照常工作** —— 忽略逻辑不能误伤真消息", () => {
-    const s = useChatStore.getState();
     // 先走一遍用户回显
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "m-user", role: "user", agentId: null , source: "turn", trigger: { kind: "user" }});
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m-user", text: "用户的话" });
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "m-user", role: "user", agentId: null , source: "turn", trigger: { kind: "user" }});
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m-user", text: "用户的话" });
     // 助手真的开始流
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "m-bm", role: "assistant", agentId: "ag_bm" , source: "turn", trigger: { kind: "user" }});
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m-bm", text: "好的," });
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m-bm", text: "我来收敛一下" });
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "m-bm", role: "assistant", agentId: "ag_bm" , source: "turn", trigger: { kind: "user" }});
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m-bm", text: "好的," });
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m-bm", text: "我来收敛一下" });
 
-    const cur = useChatStore.getState().currentTurn;
+    const cur = useConversationsStore.getState().currentTurn;
     expect(cur?.role).toBe("assistant");
     expect(cur?.blocks).toEqual([{ kind: "text", text: "好的,我来收敛一下" }]);
   });
 
   it("会话里出现第二个用户消息时,回显判定跟着更新", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "m-u1", role: "user", agentId: null , source: "turn", trigger: { kind: "user" }});
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m-u1", text: "第一句" });
-    expect(useChatStore.getState().currentTurn).toBeNull();
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "m-u1", role: "user", agentId: null , source: "turn", trigger: { kind: "user" }});
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m-u1", text: "第一句" });
+    expect(useConversationsStore.getState().currentTurn).toBeNull();
 
     // 第二条用户消息
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "m-u2", role: "user", agentId: null , source: "turn", trigger: { kind: "user" }});
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m-u2", text: "第二句" });
-    expect(useChatStore.getState().currentTurn).toBeNull();
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "m-u2", role: "user", agentId: null , source: "turn", trigger: { kind: "user" }});
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m-u2", text: "第二句" });
+    expect(useConversationsStore.getState().currentTurn).toBeNull();
 
     // 迟到的 m-u1 回显不该被当成助手
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m-u1", text: "迟到的" });
-    expect(useChatStore.getState().currentTurn).toBeNull();
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m-u1", text: "迟到的" });
+    expect(useConversationsStore.getState().currentTurn).toBeNull();
   });
 });
 
@@ -103,23 +104,21 @@ describe("server 回显的用户消息不产生幽灵气泡", () => {
 
 describe("A1 · 契约带 agentId 不破坏前端既有消费路径", () => {
   it("message_start 带 agentId 时照常建轮(字段今天无读者,行为不变)", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "m-pm", role: "assistant", agentId: "ag_pm" , source: "turn", trigger: { kind: "todo", todoKind: "execute_work" }});
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m-pm", text: "我来拆解" });
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "m-pm", role: "assistant", agentId: "ag_pm" , source: "turn", trigger: { kind: "todo", todoKind: "execute_work" }});
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m-pm", text: "我来拆解" });
 
-    const cur = useChatStore.getState().currentTurn;
+    const cur = useConversationsStore.getState().currentTurn;
     expect(cur?.role).toBe("assistant");
     expect(cur?.blocks).toEqual([{ kind: "text", text: "我来拆解" }]);
   });
 
   it("tool_start 带 agentId 时照常建轮(tool_start 自己也能建轮)", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({
-      type: "tool_start", projectId: P, messageId: "m-wk", agentId: "ag_wk",
+    applyEvent({
+      type: "tool_start", projectId: P, sessionId: C, messageId: "m-wk", agentId: "ag_wk",
       tool: { id: "t1", name: "board_write" },
     });
 
-    const cur = useChatStore.getState().currentTurn;
+    const cur = useConversationsStore.getState().currentTurn;
     expect(cur?.role).toBe("assistant");
     expect(cur?.blocks).toEqual([{ kind: "tool", tool: { id: "t1", name: "board_write" } }]);
   });

@@ -31,6 +31,7 @@ import { pendingQueuedClientMessages } from "../../src/platform/storage/repo/que
 import { consumeQueuedClientMessages, insertQueuedClientMessage } from "../../src/platform/storage/repo/queuedClientMessages.js";
 import { openPlatformMemoryDb, openPlatformDb } from "../../src/platform/storage/index.js";
 import { insertSession, appendSessionMessage } from "../../src/platform/storage/repo/sessions.js";
+import { projectConversationId } from "./_conversations.js";
 import type Database from "better-sqlite3";
 
 // ── 单元部分:仓储的幂等 ─────────────────────────────────────────
@@ -263,7 +264,7 @@ describe("忙时排队 · 端到端(036)", () => {
     // ① 第一句:占住业务经理的闩(prompt 挂起中)。
     // ⚠️ 按**内容**找会话:宿主启动的初始排空会把项目经理也叫醒(它的 prompt
     // 不是这句话),按「第一个有 prompt 的会话」找会拿错人。
-    h.send({ type: "send", projectId: pid, content: "第一句,先忙你的" });
+    h.send({ type: "send", conversationId: projectConversationId(h.db, pid), content: "第一句,先忙你的" });
     await waitFor("业务经理接到第一句", () =>
       h.sessions.some((s) => s.prompts.some((p) => p.includes("第一句,先忙你的"))),
     );
@@ -272,7 +273,7 @@ describe("忙时排队 · 端到端(036)", () => {
     const errorsBefore = h.events.filter(
       (e) => (e as { type?: string }).type === "error",
     ).length;
-    h.send({ type: "send", projectId: pid, content: "趁你在忙:别忘了问 CI/CD" });
+    h.send({ type: "send", conversationId: projectConversationId(h.db, pid), content: "趁你在忙:别忘了问 CI/CD" });
     await waitFor("message_queued 事件到达", () =>
       h.events.some((e) => (e as { type?: string }).type === "message_queued"),
     );
@@ -315,18 +316,18 @@ describe("忙时排队 · 端到端(036)", () => {
     });
     const pid = ((await res.json()) as { project: { id: string } }).project.id;
 
-    // 建第二条线(kind='thread')。
-    const sres = await fetch(`${h.baseUrl}/api/projects/${pid}/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "追问线" }),
+    // 「另一条线」= 一条**挂着这个项目**的对话(043 之前甲方「另开一条」建出来的就是
+    // 这种行:`kind='open'` + 挂着项目;那个端点随批 4 退役,夹具直接插这一行)。
+    // 它必须挂着同一个项目:「忙」的键是对话挂的项目 —— 没挂项目的对话是另一个上下文,
+    // 往它里面发话根本不排队(那是另一条判据,在 `conversation-runtime.test.ts`)。
+    const threadId = "s_thread_line";
+    insertSession(h.db, {
+      id: threadId, projectId: pid, createdAt: Date.now(), channel: "internal", kind: "open", title: "追问线",
     });
-    const sbody = (await sres.json()) as { sessionId?: string };
-    const threadId = sbody.sessionId;
-    expect(threadId, "建线端点要交回 sessionId").toBeTruthy();
+    const mainId = projectConversationId(h.db, pid);
 
-    // 占闩:主对话上发第一句(prompt 挂起)。按内容找会话(初始排空也叫醒过别人)。
-    h.send({ type: "send", projectId: pid, content: "主对话的第一句" });
+    // 占闩:项目对话上发第一句(prompt 挂起)。按内容找会话(初始排空也叫醒过别人)。
+    h.send({ type: "send", conversationId: mainId, content: "主对话的第一句" });
     await waitFor("业务经理接到主对话的第一句", () =>
       h.sessions.some((s) => s.prompts.some((p) => p.includes("主对话的第一句"))),
     );
@@ -335,7 +336,7 @@ describe("忙时排队 · 端到端(036)", () => {
     )!;
 
     // 忙时往**另一条线**发第二句 ⇒ 排队必须记在那条线上。
-    h.send({ type: "send", projectId: pid, content: "这条线上的追问", sessionId: threadId });
+    h.send({ type: "send", conversationId: threadId, content: "这条线上的追问" });
     await waitFor("排队账落在这条线上", () => {
       const qm = h.db;
       const pending = pendingQueuedClientMessages(qm, pid);

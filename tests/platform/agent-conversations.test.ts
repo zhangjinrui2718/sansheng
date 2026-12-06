@@ -212,9 +212,10 @@ describe("成员页 · 他说了什么:全文读面", () => {
     const ids = all.lines.map((l) => l.sessionId);
     expect(ids).toContain(MAIN);
     expect(ids).toContain(THREAD);
-    // 线名复用 `sessionSummariesOf`:有 title 就是它,没有就是 null(**不编一个出来**)
+    // 线名复用 `sessionSummariesOf`,标题走 `conversationTitleOf`(与对话列表同一个判据,批 4):
+    // 起过名的就是它的名字;项目对话 = 项目名(**不是** null —— 以前这里读不出名字)
     expect(all.lines.find((l) => l.sessionId === THREAD)?.title).toBe("第二版方案");
-    expect(all.lines.find((l) => l.sessionId === MAIN)?.title).toBeNull();
+    expect(all.lines.find((l) => l.sessionId === MAIN)?.title).toBe("登录系统");
 
     const picked = await fetchAgent("wk", `?sessionId=${THREAD}`);
     expect(picked.sessionId).toBe(THREAD);

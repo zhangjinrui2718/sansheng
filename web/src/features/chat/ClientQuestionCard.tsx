@@ -19,7 +19,7 @@
 import { useState } from "react";
 import type { ClientQuestionView } from "@shared/types/platform";
 import { Disclosure, Flag, Pill, RedMeta } from "@/components/ui/primitives";
-import { useChatStore } from "@/stores/chat";
+import { useProjectsStore } from "@/stores/projects";
 import { closeConsent } from "@/lib/api";
 import { fmtTime } from "@/lib/vocab";
 
@@ -30,7 +30,7 @@ export function ClientQuestionCard({
   q: ClientQuestionView;
   showProject?: boolean;
 }) {
-  const answerQuestion = useChatStore((s) => s.answerQuestion);
+  const answerQuestion = useProjectsStore((s) => s.answerQuestion);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
@@ -93,7 +93,7 @@ export function ClientQuestionCard({
                     await closeConsent(q.projectId, "accept");
                     setDone(true);
                     // 左栏分组 / 项目页计数靠 projectsRevision 重拉(同意后收口门放行)。
-                    void useChatStore.getState().loadProjects();
+                    void useProjectsStore.getState().loadProjects();
                   } catch {
                     setFailed("没能提交表态 —— 没有落库,请重试。");
                   } finally {
@@ -115,7 +115,7 @@ export function ClientQuestionCard({
                   try {
                     await closeConsent(q.projectId, "decline");
                     setDone(true);
-                    void useChatStore.getState().loadProjects();
+                    void useProjectsStore.getState().loadProjects();
                   } catch {
                     setFailed("没能提交表态 —— 没有落库,请重试。");
                   } finally {

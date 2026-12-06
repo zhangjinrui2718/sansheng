@@ -32,7 +32,7 @@ import {
   listAnsweredClientQuestions, listUnconsumedClientAnswers,
 } from "../storage/repo/clientQuestions.js";
 import {
-  getSession, listSessions, listAllSessions, listSessionMessages, normalizeMessageLimit,
+  getSession, listSessions, listSessionMessages, normalizeMessageLimit,
   isSessionMessageKind, listProviderNotices,
   type SessionMessageRow, type SessionRow,
 } from "../storage/repo/sessions.js";
@@ -75,7 +75,7 @@ import type {
   ProjectSummary, ProjectUsageView, RecentDeliveryVerdictView, UsageByWorkView,
   SessionMessageView, TurnTrigger, TurnUsageView,
   UsageByAgentView, UsageByAgentModelView, WorkView,
-  BmMessageView, BmMessagesResponse, BmProjectActions, WorkConfirmedFact,
+  BmMessageView, BmProjectActions, WorkConfirmedFact,
   ConversationMessagesResponse, ConversationSummaryView,
   ProviderFailoverEntryView, ProviderFailoverKind,
   DutyRunView, DutySummary, DutyView,
@@ -87,7 +87,7 @@ import {
 } from "../storage/repo/deliverablePublications.js";
 import { listBmStreamRows, type BmStreamRow } from "../storage/repo/sessions.js";
 import {
-  listConversations, projectConversationOf, type ConversationCard,
+  listConversations, projectConversationOf, firstClientMessageOf, type ConversationCard,
 } from "../storage/repo/conversations.js";
 import { scopeOf, turnInScope } from "../runtime/turnScope.js";
 // ⚠️ **值**导入 ⇒ 走相对路径,不走 `@shared/*` 别名(那条别名只在编译期解析得开,
@@ -662,14 +662,18 @@ export function listProjectMessages(
   return out;
 }
 
-/** 业务经理那条流一页取多少条(全局窗口;`GET /api/bm/messages` 的缺省值)。 */
+/**
+ * 一条对话的消息一页取多少条(`GET /api/conversations/:id/messages` 的缺省值)。
+ * 名字里的 `Bm` 是它出生时的名字(2026-12-04 的「业务经理那条跨项目流」,批 4 退役)——
+ * 那条流退役了,分页这一套(窗口 + 两个方向的游标)原样留给单条对话。
+ */
 export const BM_STREAM_PAGE = 200;
 
-/** `listClientFacingMessages` 的参数。 */
+/** `conversationMessagesOf` 的参数。 */
 export interface BmMessagesQuery {
-  /** 只看某个项目的会话;`null` / 缺省 = 全部(含接待会话) */
+  /** 只看某个项目的会话;`null` / 缺省 = 不按项目筛 */
   projectId?: string | null;
-  /** 这一页取多少条(全局窗口,不是每会话) */
+  /** 这一页取多少条 */
   limit?: number;
   /** 游标:只取严格早于 `(beforeAt, beforeId)` 的;不给 = 第一页 */
   beforeAt?: number | null;
@@ -684,9 +688,10 @@ export interface BmMessagesQuery {
 }
 
 /**
- * 一条会话在业务经理那条跨项目流里的**标签**(2026-12-04 · 批 1.1)。
+ * 一条消息所属对话的**标签**(`BmMessageView.sessionLabel`;2026-12-04 · 批 1.1 那条
+ * 跨项目流留下的坐标 —— 单条对话的读面照旧带着它,「这句话是哪条线的」不必再查)。
  *
- * 交付线优先用**交付物标题**(真机上那些线自己没起名,全叫「主对话」会分不清);
+ * 交付对话优先用**交付物标题**(真机上那些线自己没起名,全叫「主对话」会分不清);
  * 名字解析不到就退回「交付说明」—— 不拿 id 冒充标题。
  */
 function bmSessionLabel(
@@ -700,11 +705,7 @@ function bmSessionLabel(
   return s.sessionTitle ?? (s.sessionKind === "project" ? "主对话" : "对话");
 }
 
-/**
- * 一条流里的行 → 读面(与 `sessionLabel` 那条兜底共用一处)。
- * `listClientFacingMessages` 与 `conversationMessagesOf` 两个读面都走它 ——
- * 同一条消息在两条读面上必须长一样。
- */
+/** 一条消息的行 → 读面(`conversationMessagesOf` 走它;`sessionLabel` 那条兜底也只在这里拼)。 */
 function toBmMessageView(
   db: Database.Database,
   name: (id: string) => string,
@@ -717,51 +718,6 @@ function toBmMessageView(
     sessionLabel: bmSessionLabel(db, r),
     sessionKind: r.sessionKind,
   };
-}
-
-/**
- * **业务经理的跨项目对话流**(2026-12-04 · 批 1.1;2026-12-05 改成全局窗口):
- * 一页按 `(createdAt, id)` 升序的消息,加「游标那个方向还有没有更多」。
- *
- * ── 三条语义 ────────────────────────────────────────────────────
- *
- * 1. **窗口是全局的**(所有会话合起来最新 `limit` 条),不是每会话各取 N 条 ——
- *    这是一条合并的时间线,「最新 N 条」说的就是这条线上的最新 N 条。
- *    更早的消息用游标翻(`beforeAt` / `beforeId` = 手上最旧那条的坐标),
- *    翻到头 `more` 为假。
- *    ⚠️ 给了 `afterAt` / `afterId` 时这一页是**从那个坐标起、贴着它的** `limit` 条
- *    (不是最新的 `limit` 条),`more` 说的是「那个方向还有没有更多」——
- *    两个方向合起来是同一条规矩:窗口落在游标旁边。
- * 2. **窗口切在「可能上甲方通道」的行上**(预筛的判据与理由写在
- *    `repo/sessions.ts` 的 `listBmStreamRows`)。这里**不筛通道**:留下的是超集,
- *    真正的判据仍只在前端 `channelOf` 一处。
- * 3. **不按项目过滤**(缺省):接待 + 全部项目的主对话 / 另开的线 / 交付线。
- *    `projectId` 给了就只看那个项目(「只看这个项目」那一屏)。
- *
- * ⚠️ 接待会话在 `project_sessions` 里是一行 `project_id IS NULL` 的普通会话,
- * 这条查询天然带上它(`listAllSessions` 那个 `IS NOT NULL` 的坑在这里不存在)。
- *
- * 存储一个字没动:每个项目仍各存一条主对话(模型侧上下文按项目隔离),跨项目只是读面。
- */
-export function listClientFacingMessages(db: Database.Database, q: BmMessagesQuery = {}): BmMessagesResponse {
-  const limit = normalizeMessageLimit(q.limit ?? BM_STREAM_PAGE);
-  if (limit === 0) return { messages: [], more: false };
-  // 切页与「还有没有更多」都在 `listBmStreamRows` 里判(它拿 `limit + 1` 探底);这里只做映射。
-  const { rows, more } = listBmStreamRows(db, {
-    projectId: q.projectId ?? null,
-    limit,
-    // ⚠️ 游标「两半必须成对、只给一半 = 第一页」只判一处:在 `listBmStreamRows` 里
-    // (它要拿两半拼 SQL)。这里原样交过去,不再判第二遍。
-    beforeAt: q.beforeAt ?? null,
-    beforeId: q.beforeId ?? null,
-    afterAt: q.afterAt ?? null,
-    afterId: q.afterId ?? null,
-    clientFacingTodoKinds: [...CLIENT_FACING_TODO_KINDS],
-  });
-  const name = agentNameCache(db);
-  const projectNames = new Map(listProjects(db).map((p) => [p.id, p.name]));
-  const messages: BmMessageView[] = rows.map((r) => toBmMessageView(db, name, projectNames, r));
-  return { messages, more };
 }
 
 /** 对话列表里预览截到多长(按字符数;超出加省略号)。 */
@@ -779,11 +735,8 @@ export function conversationPreviewOf(text: string): string {
 }
 
 /**
- * 对话列表(`GET /api/conversations`,migration 043)。标题的兜底**只在这里拼一次**:
- *   · 交付对话 = 它交付的那份工件的标题(真数据;工件读不到才退回自己的 title);
- *   · 项目对话 = 项目名(那条对话就是「这个项目的对话」);
- *   · 没挂项目的对话 = 自己的 title,没有就是 `null`(读那一页时前端取第一句话)。
- * ⚠️ 与 `listClientFacingMessages` 同一个项目名表、同一个角色名缓存的做法 —— 不另查一套。
+ * 对话列表(`GET /api/conversations`,migration 043)。「最后一条 / 预览 / 未读」数哪些行
+ * 在 `repo/conversations.ts` 的 `listConversations`;标题走 `conversationTitleOf`(只有那一处)。
  */
 export function listConversationSummaries(
   db: Database.Database,
@@ -796,18 +749,60 @@ export function listConversationSummaries(
   }).map((c) => toConversationSummaryView(db, c, projectNames));
 }
 
+/** 没挂项目的对话,标题从第一句话里截多长(按字符数;超出加省略号)。 */
+export const CONVERSATION_TITLE_CHARS = 24;
+
+/**
+ * 没挂项目的对话的标题:**甲方说的第一句话的前 {@link CONVERSATION_TITLE_CHARS} 个字**。
+ *
+ * ── 为什么是「第一句」、为什么在服务端 ──────────────────────────
+ *   · 取第一句而不是最后一句:标题要**稳定** —— 每一轮对话之后名字都换一次的列表,
+ *     没法用来找回「昨天那条」。最后一句另有去处(列表行上的预览)。
+ *   · 在服务端:业务经理页的页头、左栏那一行、将来的 `conversation_list` 工具
+ *     读的是同一个字段。前端拼一份、服务端拼一份,迟早是两个名字。
+ *
+ * 只做排版上的整理(空白折叠、截短)—— 不改写、不摘要(摘要等于平台替甲方起名)。
+ * 按码点截,不把一个字劈成半个;一句话都没有 / 只有空白 ⇒ `null`(**不编一个名字**)。
+ */
+export function conversationTitleFrom(firstMessage: string | null): string | null {
+  if (firstMessage === null) return null;
+  const flat = firstMessage.replace(/\s+/g, " ").trim();
+  if (flat === "") return null;
+  const chars = Array.from(flat);
+  if (chars.length <= CONVERSATION_TITLE_CHARS) return flat;
+  // 截断处落在空格上 ⇒ 去掉尾巴上的空白再接省略号(「…把 数据 …」读起来像多了一个词)
+  return `${chars.slice(0, CONVERSATION_TITLE_CHARS).join("").trimEnd()}…`;
+}
+
+type ConversationTitleInput = Pick<
+  ConversationCard, "kind" | "projectId" | "title" | "deliverableArtifactId" | "firstClientContent"
+>;
+
+/**
+ * 一条对话显示成什么 —— **标题的判据只有这一处**(对话列表、单条读面、
+ * `GET /api/projects/:id/sessions` 与成员页的线头都走它;`ConversationSummaryView.title` 的来源)。
+ * `firstClientContent` 只有「没挂项目、又没起过名」的对话用得上,其余两种标题不看消息 ——
+ * 调用方不必为它们回头查。
+ */
+export function conversationTitleOf(
+  db: Database.Database,
+  c: ConversationTitleInput,
+  projectName: string | null,
+): string | null {
+  if (c.kind === "delivery") {
+    return c.deliverableArtifactId !== null ? (getArtifact(db, c.deliverableArtifactId)?.title ?? c.title) : c.title;
+  }
+  if (c.kind === "project") return projectName ?? c.title;
+  return c.title ?? conversationTitleFrom(c.firstClientContent);
+}
+
 export function toConversationSummaryView(
   db: Database.Database,
   c: ConversationCard,
   projectNames: ReadonlyMap<string, string>,
 ): ConversationSummaryView {
   const projectName = c.projectId === null ? null : (projectNames.get(c.projectId) ?? null);
-  const title =
-    c.kind === "delivery"
-      ? (c.deliverableArtifactId !== null ? (getArtifact(db, c.deliverableArtifactId)?.title ?? c.title) : c.title)
-      : c.kind === "project"
-        ? (projectName ?? c.title)
-        : c.title;
+  const title = conversationTitleOf(db, c, projectName);
   return {
     id: c.id,
     kind: c.kind,
@@ -827,6 +822,10 @@ export function toConversationSummaryView(
  * 一条对话的消息的一页(`GET /api/conversations/:id/messages`)。
  * 对话不存在 ⇒ `null`(端点回 404 —— **不**回空列表:空列表在界面上与「这条对话
  * 还没有消息」长得一样)。切页与预筛都是 `listBmStreamRows` 那一套,不另写一份。
+ *
+ * ⚠️ 这里的 `conversation.title` **不另拼**:走 `toConversationSummaryView`(与列表
+ * 同一个判据)。页头的名字不依赖「这一条恰好在列表里」—— 一条消息都还没有的交付对话
+ * 不进列表,页头照样该叫它交付物的名字。
  */
 export function conversationMessagesOf(
   db: Database.Database,
@@ -835,14 +834,22 @@ export function conversationMessagesOf(
 ): ConversationMessagesResponse | null {
   const conv = getSession(db, conversationId);
   if (conv === null) return null;
+  const projectNames = new Map(listProjects(db).map((p) => [p.id, p.name] as const));
+  const projectName = conv.projectId === null ? null : (projectNames.get(conv.projectId) ?? null);
+  // 只有「没挂项目、又没起过名」的对话才需要回头找第一句话 —— 其余两种标题不看消息。
+  const title = conversationTitleOf(db, {
+    kind: conv.kind,
+    projectId: conv.projectId,
+    title: conv.title,
+    deliverableArtifactId: conv.deliverableArtifactId,
+    firstClientContent: conv.kind === "open" && conv.title === null ? firstClientMessageOf(db, conv.id) : null,
+  }, projectName);
+  const head = {
+    id: conv.id, kind: conv.kind, projectId: conv.projectId, archivedAt: conv.archivedAt, title,
+  };
   const limit = normalizeMessageLimit(q.limit ?? BM_STREAM_PAGE);
-  if (limit === 0) {
-    return {
-      conversation: { id: conv.id, kind: conv.kind, projectId: conv.projectId, archivedAt: conv.archivedAt },
-      messages: [],
-      more: false,
-    };
-  }
+  const name = agentNameCache(db);
+  if (limit === 0) return { conversation: head, messages: [], more: false };
   const { rows, more } = listBmStreamRows(db, {
     projectId: q.projectId ?? null,
     sessionId: conversationId,
@@ -853,10 +860,8 @@ export function conversationMessagesOf(
     afterId: q.afterId ?? null,
     clientFacingTodoKinds: [...CLIENT_FACING_TODO_KINDS],
   });
-  const name = agentNameCache(db);
-  const projectNames = new Map(listProjects(db).map((p) => [p.id, p.name]));
   return {
-    conversation: { id: conv.id, kind: conv.kind, projectId: conv.projectId, archivedAt: conv.archivedAt },
+    conversation: head,
     messages: rows.map((r) => toBmMessageView(db, name, projectNames, r)),
     more,
   };
@@ -1512,7 +1517,7 @@ export interface LiveCollectOptions {
  * ── 为什么对话需要它(2026-10-07 真机)────────────────────────────
  *
  * 对话页顶部那盏灯此前**只**由 WS 实时事件推出来,而 WS **没有回放** ⇒
- * 刷新、或切走再切回来(`selectProject` 清 `inFlight`)之后,一个**还在跑**的
+ * 刷新之后(WS 没有回放;2026-10-07 时切走再切回来 `selectProject` 也会清 `inFlight`)一个**还在跑**的
  * 回合在屏幕上变成「就绪」。项目那条有 `GET /live` 可查,对话此前只有接待那一条。
  *
  * **这里不读库**:这条要回答的只有「此刻有没有人在跑」。
@@ -1548,18 +1553,8 @@ export function toConversationLiveView(
   return liveViewOf((t) => turnInScope(t, scope), now, runtime);
 }
 
-/**
- * ⚠️ 过渡期的旧入口 `GET /api/intake/live`,批 4 随它一起删:旧的接待流把**所有**没挂项目
- * 的对话并成一条,所以「在跑的」也报全部(`projectId === null`)。
- */
-export function toIntakeLiveView(
-  now: number,
-  runtime: LiveRuntimeSnapshot | null,
-): ConversationLiveView {
-  return liveViewOf((t) => t.projectId === null, now, runtime);
-}
-
-/** 一条待办在人读层面的最小形状 —— 字段与 `DriverTodo` 一一对应(**不重算**)。 */function todoView(t: DriverTodo, max: number): MemberActivityView["todos"][number] {
+/** 一条待办在人读层面的最小形状 —— 字段与 `DriverTodo` 一一对应(**不重算**)。 */
+function todoView(t: DriverTodo, max: number): MemberActivityView["todos"][number] {
   return {
     kind: t.kind,
     label: t.label,

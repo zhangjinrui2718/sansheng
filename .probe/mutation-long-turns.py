@@ -135,19 +135,19 @@ MUTATIONS = [
         "    ...(false && isSteerableSession(pi)\n      ? {",
         "端口不暴露 steer / clearQueue(适配器把能力吞了)⇒ steer 端到端全红",
     ),
-    # ── ② 补话:前端 ────────────────────────────────────────────
+    # ── ② 补话:前端(2026-12-06 批 4:store 拆三域,事件分派在跨域的 stores/events.ts)──
     (
         "T14",
-        "web/src/stores/chat.ts",
-        "          steeredNote: { projectId: e.projectId, sessionId: e.sessionId, messageId: e.messageId },",
-        "          steeredNote: null, /* MUT: 不记提示 */",
+        "web/src/stores/events.ts",
+        "              steeredNote: note,",
+        "              steeredNote: null, /* MUT: 不记提示 */",
         "message_steered 被忽略(用户不知道这句话补进去了)⇒ steer-note 红",
     ),
     (
         "T15",
-        "web/src/stores/chat.ts",
-        "            steeredNote: s.steeredNote !== null && s.steeredNote.sessionId === e.sessionId\n              ? null\n              : s.steeredNote,",
-        "            steeredNote: s.steeredNote, /* MUT: 不过期 */",
+        "web/src/stores/events.ts",
+        "              steeredNote: s.steeredNote !== null && s.steeredNote.sessionId === session ? null : s.steeredNote,",
+        "              steeredNote: s.steeredNote, /* MUT: 不过期 */",
         "补话提示永远挂着(那一轮早就结束了)⇒ steer-note 红",
     ),
     (
@@ -160,8 +160,10 @@ MUTATIONS = [
     (
         "T17",
         "web/src/features/chat/ChatSurface.tsx",
-        "    (t) => t.origin.source === \"turn\" && t.origin.trigger.kind === \"user\" && t.sessionId === sessionId,",
-        "    (t) => t.sessionId === sessionId, /* MUT: 播报轮也算补得进去 */",
+        # (2026-12-06 批 4 重定锚:「就在这条对话上」那一半搬进了 `channelActivityOf` 的线过滤,
+        #  页面上剩下的判据只有「甲方触发」那一半 —— 变异改坏它,同源哨兵照样红。)
+        "    (t) => t.origin.source === \"turn\" && t.origin.trigger.kind === \"user\",",
+        "    (t) => t.origin.source === \"turn\", /* MUT: 播报轮也算补得进去 */",
         "状态行对播报轮也说「会补进这一轮」(一句假话)⇒ steer-note 同源哨兵红",
     ),
     (
@@ -368,16 +370,26 @@ MUTATIONS = [
     ),
     (
         "L6",
-        "web/src/stores/chat.ts",
-        "          turnLogRevision:\n            e.projectId === s.projectId ? s.turnLogRevision + 1 : s.turnLogRevision,\n        }));\n        // 只更新**它自己那个 messageId** 的那一轮里的那张工具卡。找不到就丢。",
-        "          turnLogRevision: s.turnLogRevision, /* MUT: 不敲 */\n        }));\n        // 只更新**它自己那个 messageId** 的那一轮里的那张工具卡。找不到就丢。",
+        "web/src/stores/events.ts",
+        # (2026-12-06 批 4 重定锚:`tool_end` 的敲击在跨域的 `stores/events.ts`,
+        #  闸门换成「事件的项目 = 打开的那条对话挂的项目」(`projectIsActive`)。)
+        "        turnLogRevision: projectIsActive(e.projectId) ? s.turnLogRevision + 1 : s.turnLogRevision,\n"
+        "      }));\n"
+        "      // ② 只更新**它自己那个 messageId** 的那一轮里的那张工具卡。找不到就丢。",
+        "        turnLogRevision: s.turnLogRevision, /* MUT: 不敲 */\n"
+        "      }));\n"
+        "      // ② 只更新**它自己那个 messageId** 的那一轮里的那张工具卡。找不到就丢。",
         "tool_end 不敲轨迹回查 ⇒ 成员面板那一块永远不长 ⇒ turn-log-refresh ① 红",
     ),
     (
         "L7",
-        "web/src/stores/chat.ts",
-        "    set((s) => ({ turnLogRevision: s.turnLogRevision + 1 }));\n    const { inFlight, inFlightOrder, projectId, intakeActive } = get();",
-        "    /* MUT: 重连不敲 */\n    const { inFlight, inFlightOrder, projectId, intakeActive } = get();",
+        "web/src/stores/events.ts",
+        # (2026-12-06 批 4 重定锚:重连对账 `resyncAfterReconnect` 搬到 `stores/events.ts`,
+        #  `turnLogRevision` 本体搬进了项目域 `stores/projects.ts`。)
+        "  useProjectsStore.setState((s) => ({ turnLogRevision: s.turnLogRevision + 1 }));\n"
+        "  const { inFlight, inFlightOrder, conversationId } = useConversationsStore.getState();",
+        "  /* MUT: 重连不敲 */\n"
+        "  const { inFlight, inFlightOrder, conversationId } = useConversationsStore.getState();",
         "重连对账不补轨迹(断线期间落库的行永远取不到)⇒ turn-log-refresh ③ 红",
     ),
     (
@@ -445,7 +457,9 @@ def main() -> int:
         try:
             ok, detail = run_vitest()
         finally:
+            # 立刻复原(循环内):下一条变异从干净的树出发,不带上一条的残留。
             full.write_text(originals[path])
+        assert full.read_text() == originals[path], f"{mid} 循环内复原后与原文不同:{path}"
         results.append((mid, note, ok, detail if not ok else "红 ✔"))
 
     print("\n═══ 变异自检 · 让回合可以跑得久(2026-11-25)═══")

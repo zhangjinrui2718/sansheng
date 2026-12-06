@@ -35,6 +35,7 @@ import { useProjectAsks, useProjectChanges, useProjectLive, useProjectUsage, typ
 import { projectStatusLabel, projectStatusTone } from "@/lib/vocab";
 import { DashboardCards } from "@/components/dashboard/DashboardCards";
 import { countCards, nextThing } from "@/lib/dashboard";
+import { useProjectsStore } from "@/stores/projects";
 import { CostSummary } from "./Cost";
 
 export function ProjectOverview({
@@ -52,6 +53,9 @@ export function ProjectOverview({
   // 而不是每 2.5 秒重画一次(WS 事件会推 `activityRevision`,见 `useProjectLive`)。
   const live = useProjectLive(projectId, { pollMs: 0 });
   const usage = useProjectUsage(projectId, { days: 7 });
+  // 这个项目的项目对话是哪一条 —— 「等你答」的地址靠它直接落到那条对话(列表还没读到时
+  // 可省,`toProjectConversation` 会退到按项目的旧地址;页面不为此再取一次数)。
+  const conversationId = useProjectsStore((s) => s.projects.find((p) => p.id === projectId)?.conversationId);
 
   /**
    * 仪表盘的事实(判据在 `lib/dashboard.ts`)。
@@ -62,6 +66,7 @@ export function ProjectOverview({
   const dashboardFacts = useMemo(
     () => ({
       projectId,
+      conversationId,
       works: { data: detail?.works ?? [], loading, error },
       blockers: { data: blockers, loading, error },
       pendingQuestions: {
@@ -77,7 +82,7 @@ export function ProjectOverview({
       live: live.data,
       liveState: { loading: live.loading, error: live.error },
     }),
-    [detail?.works, detail?.pendingQuestions, detail?.awaitingAcceptance, blockers, loading, error, live.data, live.loading, live.error, projectId],
+    [detail?.works, detail?.pendingQuestions, detail?.awaitingAcceptance, blockers, loading, error, live.data, live.loading, live.error, projectId, conversationId],
   );
   /** 「现在最要紧的一件事」—— **排序**,不是评价(判据全在 dashboard.ts)。 */
   const next = useMemo(() => nextThing(dashboardFacts), [dashboardFacts]);
@@ -97,8 +102,9 @@ export function ProjectOverview({
           pendingAcceptance: detail?.counts.pendingAcceptance ?? 0,
         },
         projectId,
+        conversationId,
       ),
-    [detail?.counts, projectId],
+    [detail?.counts, projectId, conversationId],
   );
 
   return (

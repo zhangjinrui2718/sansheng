@@ -9,14 +9,17 @@
  *     PlanConfirmCard)—— 动作只有一份实现,这里不重写任何提交逻辑。
  *   · **零待办整区消失**(简约);读不到 ⇒ 一行「读不到」常驻(不静默)。
  *
- * ── 2026-12-05(批 1.2):跨项目 ────────────────────────────────
- * 业务经理那条流跨项目之后,「在等你」的事也是跨项目的:各个项目的那几件按锚定时刻
- * 排在一起。**每行前面带项目名**(点它 = 只看那个项目的对话)—— 不带的话,一条
- * 「答问 · 这一条要不要加止损」孤零零摆在这里,读的人不知道它问的是哪个项目。
- * 只看一个项目时(`showProject` 为假)不标:页面头部已经写着。
+ * ── 2026-12-06(批 4):全局,当前对话所属项目排最前 ──────────────
+ * 业务经理页是「对话历史 + 单条对话」,而「在等你」的事是**项目**的事实、跨项目 ——
+ * 所以这一区是全局的:所有项目的待办都在,按锚定时刻排。两段:
+ *   · **当前打开的这条对话所属项目**的那几行在最前,**不标项目名**(读的人就在它里面);
+ *   · 其余项目在后,**每行带项目名** —— 不带的话,一条「答问 · 这一条要不要加止损」
+ *     孤零零摆在这里,读的人不知道它问的是哪个项目。点项目名 = 去那个项目的对话
+ *     (它是真链接:右键 / 中键 / 后退都在;地址由调用方给 —— 本组件不拼地址)。
+ * (2026-12-05 到 12-06 之间它是「跟着那条跨项目的流的范围走」,随那条流一起退场。)
  *
- * ⚠️ 判据在 `entities/streamCards.ts`(actionItemsOf);逐个项目过一遍判据的接线在
- * `entities/bmStream.ts`(bmActionRowsOf)。本组件只排版。
+ * ⚠️ 判据在 `entities/streamCards.ts`(actionItemsOf);逐个项目过一遍判据的接线与
+ * 「哪几行算当前项目的」在 `entities/bmStream.ts`(bmActionRowsOf)。本组件只排版。
  * ⚠️ 状态点颜色 = theme.css 的 --status-wait-*(四状态点映射表,唯一一份)。
  */
 import { useState } from "react";
@@ -24,7 +27,6 @@ import { AcceptancePanel } from "@/components/deliverable/AcceptancePanel";
 import { ClientQuestionCard } from "./ClientQuestionCard";
 import { PlanConfirmCard } from "./PlanConfirmCard";
 import { excerpt } from "@/lib/vocab";
-import { toHash } from "@/app/router";
 import type { ActionRow } from "@/entities/bmStream";
 import { actionRowKey } from "@/entities/bmStream";
 import type { ActionItem } from "@/entities/streamCards";
@@ -60,8 +62,8 @@ export function ActionRail(props: {
   unavailable: string | null;
   /** 计划确认卡要的上下文,按项目 id 取(没有 = 那个项目的清单还读不到)。 */
   plans: ReadonlyMap<string, PlanCardContext>;
-  /** 看全部对话时为真 ⇒ 每行标出项目名;只看一个项目时不标(页面头部已经写着)。 */
-  showProject: boolean;
+  /** 一行的项目名点过去落在哪(整条 hash):那个项目的项目对话;查不到就退到项目页。 */
+  linkOf: (row: ActionRow) => string;
 }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
 
@@ -88,10 +90,13 @@ export function ActionRail(props: {
             data-project-id={row.projectId}
           >
             <div className="ss-action-head">
-              {props.showProject && (
+              {/* 当前对话所属项目的那几行不标项目名(读的人就在它里面);其余带项目名、是真链接。 */}
+              {!row.active && (
                 <a
                   className="ss-action-project"
-                  href={toHash({ route: "chat", params: { project: row.projectId } })}
+                  href={props.linkOf(row)}
+                  data-role="action-project-link"
+                  data-project-id={row.projectId}
                 >
                   {row.projectName}
                 </a>

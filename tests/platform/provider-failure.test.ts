@@ -46,6 +46,7 @@ import {
   collectTodos, drainProject, type DrainTurnReport,
 } from "../../src/platform/runtime/dispatcher.js";
 import type { CreateSessionFn } from "../../src/platform/runtime/agentRuntime/pi/session.js";
+import { projectConversationId } from "./_conversations.js";
 
 /** 限流原文(逐字 —— 改了就测不到真机那一形态)。 */
 const RATE_LIMIT_TEXT = "429 Too Many Requests — rate limit exceeded";
@@ -577,7 +578,7 @@ describe("③ 宿主 · 聊天路径:provider 故障要上屏", () => {
   it("正样本:广播 `error` / code `provider_error`,且消息说清「怎么办」", async () => {
     await startHost({ backup: true });
     seedProject(null);
-    ws!.send(JSON.stringify({ type: "send", projectId: "p1", content: "在吗" }));
+    ws!.send(JSON.stringify({ type: "send", conversationId: projectConversationId(host!.booted.deps.db, "p1"), content: "在吗" }));
     await until(() => errorEvents("provider_error").length > 0);
     const evs = errorEvents("provider_error");
     expect(evs.length, "provider 故障必须上屏 —— 此前它什么都不报").toBeGreaterThan(0);
@@ -592,7 +593,7 @@ describe("③ 宿主 · 聊天路径:provider 故障要上屏", () => {
   it("负样本:provider 故障时**不**广播 `unanswered_turn`(限流不是「模型没说话」)", async () => {
     await startHost({ backup: true });
     seedProject(null);
-    ws!.send(JSON.stringify({ type: "send", projectId: "p1", content: "在吗" }));
+    ws!.send(JSON.stringify({ type: "send", conversationId: projectConversationId(host!.booted.deps.db, "p1"), content: "在吗" }));
     await until(() => errorEvents("provider_error").length > 0);
     expect(errorEvents("unanswered_turn").length, "同一个故障报两次 = 报多了就没人看").toBe(0);
   });
@@ -724,7 +725,7 @@ describe("⑧ 上下文超长 · 撞上就真的丢弃这条会话", () => {
     await startHost({ backup: true });
     h.errorText = OVERFLOW_TEXT;
     seedProject(null);
-    ws!.send(JSON.stringify({ type: "send", projectId: "p1", content: "在吗" }));
+    ws!.send(JSON.stringify({ type: "send", conversationId: projectConversationId(host!.booted.deps.db, "p1"), content: "在吗" }));
     await until(() => errorEvents("provider_error").length > 0);
     expect(
       h.disposedRoles,
@@ -1053,7 +1054,7 @@ describe("⑨ SDK 自动重试成功 ⇒ 不按 provider 故障处置", () => {
     await startHost({ backup: true });
     h.recover = true;
     seedProject(null);
-    ws!.send(JSON.stringify({ type: "send", projectId: "p1", content: "在吗" }));
+    ws!.send(JSON.stringify({ type: "send", conversationId: projectConversationId(host!.booted.deps.db, "p1"), content: "在吗" }));
     await until(() =>
       listSessions(h.db!, "p1").some((s) =>
         listSessionMessages(h.db!, s.id).some((m) => m.kind === "assistant" && m.content.includes("恢复了")),

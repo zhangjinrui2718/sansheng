@@ -46,9 +46,11 @@ import {
 } from "../../src/platform/storage/repo/conversations.js";
 import { createPlatformApp, type HttpDeps } from "../../src/platform/transport/http.js";
 import { createGitWorkspace } from "../../src/platform/workspace/git.js";
-import { conversationPreviewOf, CONVERSATION_PREVIEW_CHARS } from "../../src/platform/transport/views.js";
+import {
+  conversationPreviewOf, conversationTitleFrom, CONVERSATION_PREVIEW_CHARS,
+} from "../../src/platform/transport/views.js";
 import type {
-  BmMessageView, ConversationMessagesResponse, ConversationSummaryView, ProjectSummary, TriggerTodoKind,
+  ConversationMessagesResponse, ConversationSummaryView, ProjectSummary, TriggerTodoKind,
 } from "@shared/types/platform.js";
 
 const TARGET = 43;
@@ -672,11 +674,15 @@ describe("③ HTTP · /api/conversations* 与项目列表上的 conversationId",
       deliverableArtifactId: null, createdAt: T0, archivedAt: null, lastMessageAt: T0 + 12,
       preview: "好,我先拆解一下", unread: 1,
     });
-    // 交付对话:标题取交付物(库里的 title 是空);没挂项目的对话:标题如实为空,不编一个
+    // 交付对话:标题取交付物(库里的 title 是空)
     expect(rows.find((c) => c.id === "s_deliv")).toMatchObject({
       kind: "delivery", title: "风控方案", deliverableArtifactId: "deliv_1", lastMessageAt: T0 + 40, unread: 1,
     });
-    expect(rows.find((c) => c.id === "s_open")).toMatchObject({ kind: "open", projectId: null, projectName: null, title: null });
+    // 没挂项目的对话:标题 = **甲方说的第一句话**(批 4,2026-12-06)—— 取第一句是为了稳定,
+    // 「最后一句」另有去处(预览)。库里没有 title,也不编一个「对话 2」。
+    expect(rows.find((c) => c.id === "s_open")).toMatchObject({
+      kind: "open", projectId: null, projectName: null, title: "正文 open_u",
+    });
     expect((await list("?archived=1")).map((c) => [c.id, c.archivedAt])).toContainEqual(["s_arch", T0 + 90]);
   });
 
@@ -691,7 +697,8 @@ describe("③ HTTP · /api/conversations* 与项目列表上的 conversationId",
     const res = await app().request("/api/conversations/s_p1/messages");
     expect(res.status).toBe(200);
     const body = (await res.json()) as ConversationMessagesResponse;
-    expect(body.conversation).toEqual({ id: "s_p1", kind: "project", projectId: "p1", archivedAt: null });
+    // 头上带服务端算好的标题(与列表同一个判据)—— 页头的名字不依赖「这一条在列表里」
+    expect(body.conversation).toEqual({ id: "s_p1", kind: "project", projectId: "p1", archivedAt: null, title: "美股量化平台" });
     expect(body.messages.map((m) => m.id)).toEqual(["p1_u", "p1_a"]);
     expect(body.more).toBe(false);
 
@@ -705,7 +712,7 @@ describe("③ HTTP · /api/conversations* 与项目列表上的 conversationId",
     expect(((await empty.json()) as ConversationMessagesResponse).messages).toEqual([]);
   });
 
-  it("切页与游标与 /api/bm/messages 同一套;同一条消息在两条读面上长得一样", async () => {
+  it("切页与游标:不带游标 = 最新一页;往回翻 / 往前增量;每条带它这条对话的坐标", async () => {
     const page = async (query: string): Promise<ConversationMessagesResponse> =>
       (await (await app().request(`/api/conversations/s_p1/messages${query}`)).json()) as ConversationMessagesResponse;
     // 不带游标 = 最新的一页
@@ -722,11 +729,31 @@ describe("③ HTTP · /api/conversations* 与项目列表上的 conversationId",
     const page3 = await page(`?limit=5&afterAt=${oldest.createdAt}&afterId=${oldest.id}`);
     expect(page3.messages.map((m) => m.id)).toEqual(["p1_a2"]);
 
-    const stream = (await (await app().request("/api/bm/messages?project=p1")).json()) as { messages: BmMessageView[] };
     expect(oldest).toMatchObject({
       sessionId: "s_p1", sessionKind: "project", projectName: "美股量化平台", sessionLabel: "主对话",
     });
-    expect(stream.messages.find((m) => m.id === "p1_a"), "同一条消息在两条读面上长得一样").toEqual(oldest);
+    // 一条消息都没有的交付对话不进列表 —— 单条读面照样报得出它的名字(交付物的标题)
+    insertSession(db, {
+      id: "s_deliv_fresh", projectId: "p1", createdAt: T0, kind: "delivery", channel: "client", deliverableArtifactId: "deliv_1",
+    });
+    const fresh = (await (await app().request("/api/conversations/s_deliv_fresh/messages")).json()) as ConversationMessagesResponse;
+    expect(fresh).toMatchObject({ messages: [], more: false, conversation: { kind: "delivery", title: "风控方案" } });
+  });
+
+  it("★ 没挂项目的对话的标题:取**第一句**(不随之后的对话变),前 24 个字超出加省略号;只有空白 / 一句没说 ⇒ null", async () => {
+    say(db, "open_long", "s_empty", T0 + 60, "  我想做一个\n能自动复盘的 交易系统,顺便把数据也管起来  ");
+    reply(db, "open_reply", "s_empty", T0 + 61, "后来的一句不该当标题");
+    const rows = await list();
+    expect(rows.find((c) => c.id === "s_empty")?.title, "折叠空白、按字符截到 24 个").toBe("我想做一个 能自动复盘的 交易系统,顺便把数据也…");
+    // 纯函数本身:一句话都没有 / 只有空白 ⇒ null(不编名字);不把一个字劈成半个
+    expect(conversationTitleFrom(null)).toBeNull();
+    expect(conversationTitleFrom("   ")).toBeNull();
+    expect(conversationTitleFrom("短句")).toBe("短句");
+    expect(conversationTitleFrom("𝕏".repeat(30))).toBe(`${"𝕏".repeat(24)}…`);
+    insertSession(db, { id: "s_blank", projectId: null, createdAt: T0 + 70 });
+    say(db, "blank_u", "s_blank", T0 + 71, "   ");
+    const blank = (await list("?archived=1")).find((c) => c.id === "s_blank");
+    expect(blank?.title, "第一句只有空白 ⇒ 服务端如实说没有标题(前端叫「对话」)").toBeNull();
   });
 
   it("★ 标已读:未读归零;已读时刻取服务端的时钟;对话不存在 ⇒ 404", async () => {

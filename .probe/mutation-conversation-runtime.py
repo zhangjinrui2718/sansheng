@@ -9,7 +9,8 @@
 #
 # 被盯的几处:
 #   · src/platform/runtime/turnScope.ts              —— 上下文的键(忙 / 中断 / 丢弃会话 / 运行态读面共用)
-#   · src/platform/transport/hub.ts                  —— 发到哪条对话(新旧形状)、忙判据、停止停哪里
+#   · src/platform/transport/hub.ts                  —— 发到哪条对话(批 4 只认 `{ conversationId, content }`,
+#                                                       旧形状一律 `bad_command`)、忙判据、停止停哪里
 #   · src/platform/transport/views.ts / http.ts      —— 按对话的运行态读面
 #   · src/platform/host/serve.ts                     —— 立项转换、没挂项目的对话里排队 / 补话 / 续跑 / 预算 / 停止 / 刹车
 #   · src/platform/storage/repo/queuedClientMessages.ts / conversations.ts —— 预算的读面与写面、挂上项目时账跟着走
@@ -50,8 +51,11 @@ W_UNIT_INSCOPE = "`turnInScope`"
 W_HUB_NEW = "新形状 `conversationId: null` = **新开一条**"
 W_HUB_MISSING = "对话不存在 ⇒ `not_found` 并带上"
 W_HUB_BOTH = "新形状与旧形状同时给"
-W_HUB_LEGACY_LINE = "过渡形状:`sessionId` 给了就是那条"
-W_HUB_LEGACY_NULL = "过渡形状:`projectId: null`(旧「接待」)"
+# 2026-12-06 批 4:按项目的过渡形状整段删除,原来钉它的两条用例
+# (「过渡形状:sessionId 给了就是那条」/「过渡形状:projectId: null(旧「接待」)」)
+# 被「旧形状一律 bad_command」与「旧形状的 interrupt ⇒ bad_command」取代 —— B4/B5/B8 换锚到新判据。
+W_HUB_INTERRUPT_LEGACY = "旧形状的 `interrupt`"
+W_HUB_MISSING_ARG = "缺 `conversationId`、或它不是对话 id"
 W_HUB_ISOLATE = "没挂项目的对话 A 上业务经理忙"
 W_HUB_UNWIRED = "没接排队那条的宿主"
 W_HUB_INTERRUPT = "`interrupt` 按对话"
@@ -110,47 +114,57 @@ MUTATIONS = [
      [W_UNIT_KEY, W_HUB_ISOLATE],
      "键的编码把所有没挂项目的对话压成同一个串"),
 
-    # ── transport/hub.ts:发到哪条对话 ──
+    # ── transport/hub.ts:发到哪条对话(2026-12-06 批 4:resolveSend 只认 `{ conversationId, content }`,
+    #    按项目的过渡形状整段删除 —— 原来钉「新旧形状翻译」的 B3/B4/B5 换锚到新形状下的对应判据)──
     ("B1", B,
-     "      if (cmd.conversationId === null) {\n        return {\n          ok: true,\n          conversation: createConversation(db, { id: this.deps.newId(\"s\"), createdAt: this.deps.now() }),\n        };",
-     "      if (cmd.conversationId === null) {\n        const reused = latestOpenConversation(db);\n        return {\n          ok: true,\n          conversation: reused ?? createConversation(db, { id: this.deps.newId(\"s\"), createdAt: this.deps.now() }),\n        };",
+     "    if (conversationId === null) {\n      return {\n        ok: true,\n        conversation: createConversation(db, { id: this.deps.newId(\"s\"), createdAt: this.deps.now() }),\n      };",
+     "    if (conversationId === null) {\n      const reused = listSessions(db, null)[0];\n      return {\n        ok: true,\n        conversation: reused ?? createConversation(db, { id: this.deps.newId(\"s\"), createdAt: this.deps.now() }),\n      };",
      [W_HUB_NEW],
-     "`null`(新开一条)复用了最近一条 ⇒ 「新对话」永远开不出来"),
+     "`null`(新开一条)复用了最近一条 ⇒ 「新对话」永远开不出来(批 4:`null` 每次都新开一条、"
+     "不复用别人的对话;`latestOpenConversation` 随旧形状删了,这里用 `listSessions(db, null)[0]` 表达同一种坏)"),
     ("B2", B,
-     "          ok: false, code: \"not_found\", projectId: null, conversationId: cmd.conversationId,\n",
-     "          ok: true, conversation: latestOpenConversation(db) ?? createConversation(db, { id: this.deps.newId(\"s\"), createdAt: this.deps.now() }),\n",
+     "        ok: false, code: \"not_found\", conversationId,\n",
+     "        ok: true, conversation: createConversation(db, { id: this.deps.newId(\"s\"), createdAt: this.deps.now() }),\n",
      [W_HUB_MISSING],
-     "对话不存在时退回「最近一条」⇒ 消息落进一条甲方没在看的对话"),
+     "对话不存在时悄悄新开一条 ⇒ 消息落进一条甲方没在看的对话(批 4:不存在 ⇒ 必须拒 `not_found`,"
+     "不许退回别处、更不许替他造一条;这一条锚在 resolveSend,resolveInterrupt 的同款由 B8 盯)"),
     ("B3", B,
-     "      if (\"projectId\" in cmd && cmd.projectId !== undefined) {",
-     "      if (false) {",
+     "    const conversationId = conversationIdOf(cmd);\n    if (fieldOf(cmd, \"projectId\") !== undefined) {",
+     "    const conversationId = conversationIdOf(cmd);\n    if (false) {",
      [W_HUB_BOTH],
-     "两个形状同时给时猜以新形状为准"),
+     "两个形状同时给时猜以新形状为准(拆掉 resolveSend 里「带了 projectId ⇒ bad_command」的拒收 —— "
+     "批 4:旧形状一律拒收,不猜以哪个为准,猜错的后果是消息落进另一条对话)"),
     ("B4", B,
-     "      if (conv === null || conv.projectId !== projectId) {",
-     "      if (conv === null) {",
-     [W_HUB_LEGACY_LINE],
-     "过渡形状不校验「这条对话在不在这个项目里」"),
+     "    const conversationId = requiredConversationIdOf(cmd);\n    if (fieldOf(cmd, \"projectId\") !== undefined) {",
+     "    const conversationId = requiredConversationIdOf(cmd);\n    if (false) {",
+     [W_HUB_INTERRUPT_LEGACY],
+     "旧判据「过渡形状按项目校验会话归属」随旧形状退役(批 4 删了按项目的翻译,没有对应物);"
+     "换锚成 interrupt 侧的同一条纪律:带旧 `projectId` 的 interrupt 不再一律拒收 ⇒ "
+     "带着两个坐标的指令被猜成「停那条对话挂的项目」—— 「停哪里」不许猜"),
     ("B5", B,
-     "      const conv = latestOpenConversation(db)\n        ?? createConversation(db, { id: this.deps.newId(\"s\"), createdAt: this.deps.now() });\n      return { ok: true, conversation: conv };",
-     "      const conv = createConversation(db, { id: this.deps.newId(\"s\"), createdAt: this.deps.now() });\n      return { ok: true, conversation: conv };",
-     [W_HUB_LEGACY_NULL],
-     "旧的接待入口每次都新开一条,不落到最近那条"),
+     "  return isConversationId(v) || v === null ? v : undefined;",
+     "  return v === undefined ? null : isConversationId(v) ? v : undefined;",
+     [W_HUB_MISSING_ARG],
+     "旧判据「接待入口落到最近那条」被取代(批 4:`null` 就是每次新开一条,不复用);"
+     "换锚成同一处的另一半:缺 `conversationId` 被当成 `null` 悄悄新开一条 ⇒ 平台替甲方猜了目标"
+     "(指令不完整 ⇒ 必须 `bad_command`,不建行)"),
     ("B6", B,
      "            if (this.handlers.onUserMessageQueued !== undefined) {",
      "            if (false) {",
      [W_E2E_QUEUE, W_LATCH_QUEUE, W_BQ],
      "忙时回到拒收(`code:busy`)⇒ 甲方那句话哪儿都没落"),
     ("B7", B,
-     "      return { ok: true, target: { kind: \"scope\", scope: scopeOf(conv.projectId, conv.id) } };",
-     "      return { ok: true, target: { kind: \"scope\", scope: { conversationId: conv.id } } };",
+     "    return { ok: true, target: { scope: scopeOf(conv.projectId, conv.id) } };",
+     "    return { ok: true, target: { scope: { conversationId: conv.id } } };",
      [W_HUB_INTERRUPT],
      "挂在项目里的对话上按停止只停这一条(项目里所有对话共用一把闩,停却不同步)"),
     ("B8", B,
-     "    if (conv === null || conv.projectId !== null) {\n      return {\n        ok: false, code: \"not_found\", projectId: null, conversationId: cmd.sessionId,",
-     "    if (conv === null) {\n      return {\n        ok: false, code: \"not_found\", projectId: null, conversationId: cmd.sessionId,",
-     [W_HUB_LEGACY_NULL],
-     "旧入口带 sessionId 时不校验「必须是没挂项目的对话」"),
+     "    const conv = getSession(this.deps.db, conversationId);\n    if (conv === null) {",
+     "    const conv = getSession(this.deps.db, conversationId);\n    if (false) {",
+     [W_HUB_INTERRUPT],
+     "interrupt 指向不存在的对话不再报 `not_found`(在 `scopeOf` 上炸成 handler_failed)⇒ "
+     "「对话不存在」被说成「指令处理失败」(旧判据「旧入口校验 sessionId 必须是没挂项目的对话」随旧形状退役;"
+     "新模型里 interrupt 认任何一条对话,挂了项目停整个项目(B7),剩下的校验就是「存在 ⇒ not_found」)"),
     # ── transport/views.ts / http.ts:按对话的运行态 ──
     ("V1", V,
      "  return liveViewOf((t) => turnInScope(t, scope), now, runtime);",
@@ -251,10 +265,11 @@ MUTATIONS = [
      [W_E2E_BUDGET, W_E2E_STOP],
      "甲方亲自开口的那一轮不带之前没带上的话 ⇒ 那几句从此谁也不带"),
     ("S14", S,
-     "            : scopeKey(turn.scope) === scopeKey(target.scope);",
-     "            : true;",
+     "          if (scopeKey(turn.scope) !== scopeKey(target.scope)) return false;",
+     "          if (false) return false;",
      [W_E2E_ISOLATE],
-     "按对话来的停止连坐到别的没挂项目的对话"),
+     "按对话来的停止连坐到别的没挂项目的对话(宿主 onInterrupt 的过滤不再认上下文 —— "
+     "与 hub.resolveInterrupt 同一个键,判据读的是登记里的 scope)"),
     ("S15", S,
      "    return `${scopeKey(scope)}::${sessionId}::${agentId}`;",
      "    return `${sessionId}::${agentId}`;",

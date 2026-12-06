@@ -26,7 +26,7 @@
  *    (行动区常驻显示,折叠不静默);加载中 ⇒ 既不出项也不说读不到。
  * 5. 已收口项目的提问**只数不渲染**(scopeClientQuestions 同一道筛)。
  */
-import type { Turn } from "@/stores/chat";
+import type { Turn } from "./turn";
 import type {
   AwaitingAcceptanceView,
   AnsweredClientQuestionView,
@@ -49,11 +49,11 @@ export type ActionItem =
 /**
  * 流里的塌缩事实行(不可操作,留在发生时刻)。
  *
- * `scope`(可选,2026-12-05)= 这条事实属于哪个项目 —— 那条流跨项目之后,一条事实可能
- * 落在**别的项目**的两句话之间,不标出来就不知道它在说谁。只看一个项目时不需要
- * (给不给由 `entities/bmStream.ts` 的 `bmStreamFactsOf` 决定)。
+ * (2026-12-05 到 12-06 之间它有一个可选的 `scope` = 项目名 —— 那条流跨项目,一条事实
+ * 可能落在别的项目的两句话之间。2026-12-06 起流就是一条对话,页头写着是哪个项目,
+ * 那一位没有生产者了,随之退场。)
  */
-export type StreamFact = StreamFactBody & { readonly scope?: string };
+export type StreamFact = StreamFactBody;
 
 type StreamFactBody =
   | { kind: "answered"; at: number; id: string; question: string; consumed: boolean }

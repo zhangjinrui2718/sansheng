@@ -37,7 +37,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { MemberView, ProjectRole, TriggerTodoKind } from "@shared/types/platform";
 import { channelContextOf, channelOf, partitionTurns, type ChannelContext } from "@/lib/data";
 import { InternalProcessDisclosure, layerBlocks, TurnView } from "@/features/chat/MessageList";
-import type { Turn } from "@/stores/chat";
+import type { Turn } from "@/entities/turn";
 
 const MEMBERS: MemberView[] = [
   { id: "bm", role: "business_manager", displayName: "业务经理", specialization: null },

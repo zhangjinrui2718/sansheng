@@ -293,7 +293,7 @@ describe("② 三个来源(内存回合 / 库里的活 / 排空器的待办)各�
     // user/assistant/system)。一个恒为 null 的字段比没有字段更坏:它让人以为
     // 「这个角色从没动过手」。
     //
-    // 现在这条边只有一个来源:WS 广播(前端 `stores/chat.ts` 的 `inFlight`)。
+    // 现在这条边只有一个来源:WS 广播(前端 `stores/conversations.ts` 的 `inFlight`)。
     const res = await app().request(`/api/projects/${P}/live`);
     const { live } = (await res.json()) as { live: ProjectLiveView };
     for (const a of live.agents) {

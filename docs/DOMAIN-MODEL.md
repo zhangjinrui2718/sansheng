@@ -16,8 +16,11 @@
 > = 对话挂的项目(没挂项目 = 这条对话自己,`runtime/turnScope.ts`)、立项时所在的对话就地变成项目对话、
 > 没挂项目的对话里忙时也排队并由宿主续跑(`queued_client_messages.attempts`,migration 044)、
 > `GET /api/conversations/:id/live`。旧的 `send { projectId, sessionId? }` 是**过渡形状**(服务端在
-> `transport/hub.ts` 的 `resolveSend` 翻译,批 4 删;前端此刻仍发它)。**页面契约那几节还停在
-> 重构之前的形态**,整体重写排在批 6;判据与批次台账在 `AGENTS.md`「领域模型重构」各批那一节。
+> `transport/hub.ts` 的 `resolveSend` 翻译 —— 批 4 已删,前端发的是新形状)。
+> ⚠️ **2026-12-06(批 4)**:前端已按对话重接(业务经理页 = 对话历史 + 单条对话,`stores/chat.ts` 拆成三域),
+> 过渡形状与六条旧读面已删。**页面契约只更新了对话页那一节与 WS 契约**;其余页面仍是 2026-11-17 的形态
+> (项目 / 工作项 / 成员 / 交付物自批 1 起是项目详情的分段),整体重写排在批 6;
+> 判据与批次台账在 `AGENTS.md`「领域模型重构」各批那一节。
 
 ---
 
@@ -276,9 +279,13 @@ erDiagram
    甲方按过停止的不自动续跑;10 秒兜底定时器多扫一条 SQL(`openConversationsWithQueued`)。
    甲方亲自开口的那一轮把没处置的排队话**全部**带上,不看尝试次数。
 
-## 5. 页面契约表(现状,2026-11-17)
+## 5. 页面契约表(2026-11-17 现状;对话页一节已按 2026-12-06 领域模型重构批 4 更新,其余页面待批 6 整体重写)
 
 ### 全局壳(App/TopBar)
+
+> ⚠️ 下面这一段是 2026-11-17 的形态,读的时候按这几条更正:导航是 3 项(业务经理 / 项目 / 记忆,2026-12-05);
+> 界面里**没有「当前项目」**,也没有 `?project=` 坐标(2026-12-06)—— 项目页的 `?project=` 是页面自己的状态,
+> 对话页的地址是 `?conversation=`;没有「0 项目 ⇒ 自动进接待」。整段待批 6 重写。
 
 - **展示**:五页签(对话/工作项/成员/记忆/设置)+ `?`(关于);`project` 与 `harness`
   **无页签**(项目页入口 = 对话页头部「详情」链接;harness 入口 = 成员页 harness 卡);
@@ -288,17 +295,20 @@ erDiagram
 - **行为**:路由(未知回落对话页);`?project=` 落地切项目一次、过期即清;WS 单例
   (断线横幅、重连对账);0 项目 ⇒ 自动进接待。
 
-### 对话页 `#/chat`(无地址参数,当前项目在 store)
+### 对话页(导航上叫「业务经理」)`#/chat?conversation=<id | new>`(2026-12-06 · 领域模型重构批 4)
 
-> **2026-11-20 v5**:右栏收件箱退场,工作台恒两栏(左栏 + 对话面);四类
-> 「等你表态」卡(提问/收口提议/验收/计划确认)按**锚定时刻**归并进主对话线
-> (`lib/streamCards.ts` 判据;`?member=` 式深链接不涉及),完结后原地塌缩成
-> 一行事实。取数实例(详情 5s + 提问台账 + 工作项)唯一落点 = `ChatSurface`。
+对话归甲方与业务经理,挂在哪个项目**可空**(项目对话每个项目恰一条;交付对话每份交付物一条;其余是没挂项目的
+对话)。裸 `#/chat` = 最近的一条没归档的对话;`?conversation=new` = 新对话(发出第一句才建行)。
+地址是唯一真相(`app/conversationAddress.ts` 的 `decideConversationAddress`),界面里没有「当前项目」。
+四类「等你表态」卡的判据不动(`entities/streamCards.ts`):未完结的在行动区,完结的在消息里塌缩成一行事实。
 
 | 区块 | 展示(读) | 接受 | 行为 |
 |---|---|---|---|
-| 左栏 | 项目列表(`GET /api/projects`)+状态 pill+待答 N;展开后会话线(`GET /api/sessions`);接待入口;索引错误 | `+ 新建`;点项目/线;`+ 新对话线` | 切项目(选 main);切线(`GET …/messages?sessionId=`);`POST /api/projects/:id/sessions`;接待态读 `GET /api/intake/messages` |
-| 对话面 | 消息流(项目线或接待线)+ **流内表态卡**(主对话线;锚:提问 createdAt / 交付 deliveredAt / 裁决 at / 未确认工作项 createdAt)+ 塌缩事实行(已答复·consumedAt 两态 / 已接受·要改 / 已确认开工·批次);思考/工具折叠;平台通知折成计数;断线红横幅;状态灯;「项目此刻」行;头部 band(计划)已退场 | 文本(Enter 发送);■ 停止/Esc;卡上:验收 备注+接受/要改(`POST /api/artifacts/:id/verdict`)、提问 选项回填/文本(`POST /api/client-questions/:id/answer`)、计划 确认开工(`POST …/works/confirm`)、收口 同意/先不收(`POST …/close/consent`) | WS `send`/`interrupt`(channel=client);卡完结塌缩不删除;验收展开 = `InlineDeliverableBody`(bodyMode 分发,懒加载) |
+| 左栏:对话历史 | `GET /api/conversations?archived=1`:按最后一条消息的时刻分组(今天 / 7 天内 / 更早);每行 = 标题(服务端算)/ 相对时间 / 未读点 / 「等你 N」(那条对话挂的项目的 待答 + 待验收,读 `GET /api/projects` 的计数);「已归档」一组、默认收起。读不到 ≠ 没有:没查过 / 加载中 / 真的没有 / 读失败(带重试,手上那一份照常显示) | 点一行;「+ 新对话」;行上「归档」/「取回」 | 点行 / 新对话只转发给 App 改地址;归档 `PATCH /api/conversations/:id { archived }` 后重拉列表;当前这条有未读 ⇒ 本地先清零、再 `POST /api/conversations/:id/read` |
+| 页头 | 标题(项目对话 = 项目名;交付对话 = 交付物标题;其余 = 第一句话的前 24 个字;草稿 =「新对话」);挂了项目 ⇒「项目详情」链接;「项目此刻」一行 | 「项目详情」链接;■ 中断 / Esc | 中断走 WS `interrupt { conversationId, channel: "client" }` |
+| 行动区(全局) | `GET /api/bm/actions`:所有项目的四类表态各一行;当前对话所属项目的那几行排最前、不标项目名;其余带项目名、是真链接(去那个项目的项目对话);零待办整区不出现 | 答问 / 验收 / 收口 / 确认开工(四个 HTTP 端点与 v5 相同) | 完结的表态在消息里塌缩成一行事实 |
+| 消息 | `GET /api/conversations/:id/messages`(`limit` / `beforeAt`+`beforeId` 往回翻 / `afterAt`+`afterId` 增量;一页 200)+ 在飞的轮(WS)+ 塌缩的表态事实行;平台通知折成计数行;断线横幅 + 重连对账 | 「加载更早」;文本(Enter 发送) | WS `send { conversationId, content }`(乐观上屏 → 回显换成真 id;回执超时撤回并如实说);没取回过 / 读不到 / 空是三种屏;手上有东西但最新一段没取到 ⇒ 底部一行如实说 |
+| 输入区 | 连接态;「正在回答 · 现在发的话会补进这一轮 · Esc 中断」 | 文本;Esc | 草稿的第一句 `conversationId: null`,服务端建行后地址换成 `?conversation=<id>`;首屏还没决定打开哪一条、或草稿的第一句还在路上时不许发 |
 
 ### 项目页 `#/project`(读 `?blocker=`)
 
@@ -386,10 +396,10 @@ erDiagram
 ## 6. WS 契约
 
 **客户端命令(4)**:`send { conversationId, content }`(`conversationId: null` = 新开一条,事件里带回 id;
-**过渡形状** `{ projectId, content, sessionId? }`:projectId 可空 = 最近一条没挂项目的对话,sessionId 可省 =
-那个项目的项目对话 —— 批 4 删)· `answer_client_question`(协议在,UI 走 HTTP)·
-`interrupt { conversationId, channel? }`(过渡形状 `{ projectId, channel? }`;channel 可省=旧超集,UI 恒带
-client)· `ping`。
+对话不存在 ⇒ `not_found`,不退回别处;带着旧的 `projectId` ⇒ `bad_command` —— 批 3 到批 4 之间并存过的
+过渡形状 `{ projectId, content, sessionId? }` **批 4 已删**)· `answer_client_question`(协议在,UI 走 HTTP)·
+`interrupt { conversationId, channel? }`(`channel` 可省 = 旧超集,UI 恒带 client;过渡形状 `{ projectId, channel? }`
+已删)· `ping`。
 
 **服务端事件**:`ready` `pong` `message_start`(turn/broadcast 两形)`delta`
 `thinking_delta` `message_end`(带 usage)`tool_start` `tool_end` `agent_end`

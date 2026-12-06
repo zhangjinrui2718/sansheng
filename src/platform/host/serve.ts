@@ -1675,18 +1675,16 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
   // `(上下文, agent)` 上 —— 否则三个角色会抢同一条会话,而那种错会表现成
   // 「项目经理用 worker 的工具面说话」。
   //
-  // 上下文里的 `null` 仍然是**接待会话**(第一个项目之前),不引入哨兵值;
-  // 编码成键只在池子内部用。
+  // 没挂项目的对话:上下文就是这条对话自己(`runtime/turnScope.ts` 的 `scopeOf`),
+  // 不引入哨兵值;编码成键只在池子内部用。
   const sessions = new Map<string, RuntimeSession<RuntimeEvent>>();
 
   /**
-   * 该上下文里**主对话**的 id —— 排空器触发的回合与内部角色的工作会话都用它。
+   * 该项目的**项目对话**的 id —— 排空器触发的回合与内部角色的工作会话都用它。
    *
-   * ⚠️ 它**惰性建出**一条会话:排空器第一次叫醒某个角色时,项目里可能还没有任何
-   * 会话行。而 `ensureSession` 对 `channel='client'` 有明确的回退(落回项目内部
-   * 会话,理由见 `hub.ts` 里那个函数),所以这里建出来的**永远是 `internal` 主
-   * 会话** —— 不会凭空造出一条「甲方通道」会话,那会让「哪条对话是哪场交付开的」
-   * 重新变成猜的。
+   * ⚠️ 它**惰性建出**一条对话:排空器第一次叫醒某个角色时,项目里可能还没有那条
+   * 项目对话。建出来的**永远是项目对话**(`kind='project'`,判据只有 `ensureMainSession`
+   * 一处)—— 不会凭空造出一条交付对话,那会让「哪条对话是哪场交付开的」重新变成猜的。
    *
    * ⚠️ **为什么待办不落在甲方开的线上**:待办是**项目级**的(「有工作项做完了」
    * 这件事不属于某一条对话),而甲方开的线是**他自己的**。让排空器去动某一条
@@ -2006,14 +2004,11 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
         // 对话停整个项目、没挂项目的只停这一条 —— 判据读的是登记里的 `scope`,不拆键
         // (键的第一段是项目 id 还是对话 id,光看键分不出来)。
         const hit = [...inflight.entries()].filter(([, turn]) => {
-          const inTarget = target.kind === "unattached"
-            ? typeof turn.scope !== "string"
-            : scopeKey(turn.scope) === scopeKey(target.scope);
-          if (!inTarget) return false;
+          if (scopeKey(turn.scope) !== scopeKey(target.scope)) return false;
           if (channel === undefined) return true;
           return channelForAgent(db, turn.agentId) === channel;
         });
-        const where = target.kind === "unattached" ? "没挂项目的对话" : scopeLabel(target.scope);
+        const where = scopeLabel(target.scope);
         if (hit.length === 0) {
           // 幂等:没有正在跑的回合(用户连点两次、或回合刚好结束、或带了
           // `channel` 而在跑的是别的角色)不是错误。但**必须留一行日志** ——
@@ -2956,7 +2951,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
         ...(ownRole !== null ? { ownRepoRoot: agentWorkspaceRoot(workspaceRootOf(), ownRole) } : {}),
         // ── 用量那两行接线(见 `RunTurnOptions.sessionId` 的已知缺口)───────
         //
-        // `sessionId` 就在作用域里(`ensureSession` 刚算出来的那条),`runTurn`
+        // `sessionId` 就在作用域里(`ensureMainSession` 刚算出来的那条),`runTurn`
         // 自己**不知道也不该猜**它(同一个项目里可以有多条会话,按
         // `(projectId, agentId)` 反推会得到一个「看起来对、换一个场景就错」的值)。
         //

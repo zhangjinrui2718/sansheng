@@ -39,6 +39,7 @@ import { createGitWorkspace } from "../../src/platform/workspace/git.js";
 import { dispatch } from "../../src/platform/tools/registry.js";
 import type { ToolRunContext, ToolResult } from "../../src/platform/tools/types.js";
 import { notifyDesktop } from "../../src/platform/host/notify.js";
+import { projectConversationId } from "./_conversations.js";
 import type Database from "better-sqlite3";
 
 vi.mock("../../src/platform/host/notify.js", async (importOriginal) => {
@@ -491,7 +492,7 @@ describe("被中断的执行回合 · 宿主级(2026-11-28 真机:平台掐掉�
       await waitFor(h, "工程师的回合跑起来", () => cwSessions(h).length >= 1 && h.prompts.some((p) => p.role === "coding_worker"));
       const endsBefore = events.filter((e) => e.type === "agent_end").length;
       // 不带 channel = 停掉这个项目里正在跑的每一个回合(CLI / 测试用的那个超集)
-      ws.send(JSON.stringify({ type: "interrupt", projectId: h.projectId }));
+      ws.send(JSON.stringify({ type: "interrupt", conversationId: projectConversationId(h.db, h.projectId) }));
       await waitFor(h, "回合收尾(agent_end)", () => events.filter((e) => e.type === "agent_end").length > endsBefore);
       await new Promise((r) => setTimeout(r, 150));
       // 被**人**停掉的活不是 provider 拒的:留在原状态等下一次派发,而不是被记成终态

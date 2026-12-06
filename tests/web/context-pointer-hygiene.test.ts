@@ -1,5 +1,5 @@
 /**
- * 上下文指针的卫生(migration 024 的后续)
+ * 上下文指针的卫生(migration 024 的后续;2026-12-06 领域模型重构批 4 按单条对话改写)
  *
  * ── 真机事故(2026-10-06 22:14)────────────────────────────────────
  *
@@ -9,176 +9,127 @@
  * 库里的现场:那句话**落库了**(接待会话里),业务经理也确实在跑(3 分 50 秒后
  * 开了 v2 项目)。所以不是「没收到」也不是「没执行」——是**界面这一侧**。
  *
- * 根因是 `startIntake()` **没有清 `sessionId`**:
- *
- *   1. 用户在项目 A 的对话里(`sessionId` = A 的主对话);
- *   2. 点左栏「接待会话」→ `startIntake()` → `projectId=null`、
- *      `intakeActive=true`,**但 `sessionId` 还留着 A 的那条**;
- *   3. 发消息 → `sendMessage` 把 **A 的 sessionId** 一起发出去,
- *      而 `projectId` 是 `null`;
- *   4. 服务端 `handleUserMessage` 校验归属:
- *      `getSession(A的会话).projectId !== null` ⇒ **`code: not_found`**,
- *      消息被拒;
- *   5. 用户看到的是**自己的乐观上屏气泡**,然后什么都没有 ——
- *      而「被服务端拒收」这件事**没有任何反馈**。
+ * 根因是 `startIntake()` **没有清 `sessionId`**:用户从项目 A 的对话切回接待会话,
+ * `projectId=null`、`intakeActive=true`,**但 `sessionId` 还留着 A 的那条** ⇒ 发消息时
+ * 把 A 的会话 id 一起发出去 ⇒ 服务端校验归属失败(`code: not_found`),消息被拒 ⇒
+ * 用户只看到自己的乐观上屏气泡,然后什么都没有。
  *
  * ⚠️ 这条链路**不需要任何异常**:每一个动作都是正常点击。所以它极难被发现,
  * 而它的表现(「发了没人应」)与「服务端挂了」一模一样。
  *
- * 修法两层(下面两条用例各钉一层):
- *   · `startIntake()` 必须把 `sessionId` / `sessions` **一起清掉**;
- *   · `sendMessage` 在**接待会话**里**根本不发** `sessionId` ——
- *     接待会话全局**只有一条**(迁移里的部分唯一索引),没有「选哪条」这回事,
- *     带上它只会多一条能错的路径。
+ * ── 2026-12-06:那起事故在新模型下长什么样 ────────────────────────
+ * 「当前」只有一样:**此刻打开的那条对话**(`conversationId`);发送只带
+ * `{ conversationId, content }`。旧的三件套(`projectId` / `intakeActive` / `sessionId`)
+ * 与 `startIntake()` 都退场 —— 「换上下文时漏清一个指针」这类 bug **没有第二个指针可漏**。
+ * 仍然要钉的(每条各是一次真机事故的形状):
+ *
+ *   ① 从一条对话切到「新对话」草稿 ⇒ 发出去的 `conversationId` 是 `null`,**不带上一条的 id**;
+ *   ② 在某条对话里 ⇒ 发出去的就是它的 id(正样本自检:① 不是因为「压根没发出去」才绿);
+ *   ③ 没挂项目的对话里立项 ⇒ 这条对话**自己变成**项目对话(人不被切走、消息一条没搬),
+ *      而且**带一句解释** —— 静默换掉界面就是「没人回应」的来源;
+ *   ④ 在别的对话里立项 ⇒ 不拽走,给一条「去它的对话」的链接;
+ *   ⑤ 提示不跟着人走到别的对话里(换一条就清),发消息之后也消失。
+ *   ⑥ 中断指令同样只带对话 id;新对话草稿里没有可停的东西 ⇒ 不发。
  */
-import { beforeEach, describe, expect, it, afterEach, vi } from "vitest";
-import { useChatStore } from "../../web/src/stores/chat";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Turn } from "../../web/src/entities/turn";
+import { applyEvent } from "../../web/src/stores/events";
+import { useConversationsStore } from "../../web/src/stores/conversations";
+import { useProjectsStore } from "../../web/src/stores/projects";
+import { attachFakeSocket, openFixtureConversation, resetStores } from "./_store";
 
-interface Sent { type: string; projectId: string | null; content: string; sessionId?: string }
-
-let sent: Sent[] = [];
+const turn = (id: string): Turn => ({
+  id, projectId: null, sessionId: "c_free", role: "user",
+  blocks: [{ kind: "text", text: id }], startedAt: 1, agentId: null,
+  origin: { source: "turn", trigger: { kind: "user" } },
+});
 
 beforeEach(() => {
-  sent = [];
-  useChatStore.setState({
-    socket: {
-      sendToProject: (projectId: string | null, content: string, sessionId?: string) => {
-        sent.push({
-          type: "send", projectId, content,
-          ...(sessionId !== undefined ? { sessionId } : {}),
-        });
-        // ⚠️ **契约**:`sendToProject` 返回「有没有发出去」
-        // (`web/src/lib/ws.ts` 的 `PlatformSocket.sendToProject(): boolean`)。
-        // 返回 `undefined` 会被 store 当成「没发出去」⇒ 那句话不会乐观上屏。
-        return true;
-      },
-      send: () => true,
-      getStatus: () => "open",
-      onStatus: () => () => undefined,
-      on: () => {},
-      close: () => {},
-    } as never,
+  resetStores();
+});
+
+describe("①② 发出去的只带「此刻打开的那条对话」", () => {
+  it("从一条对话切到「新对话」草稿 ⇒ 发出去的 conversationId 是 null,不带上一条的 id", async () => {
+    openFixtureConversation({ id: "c_A", projectId: "pA" });
+    const socket = attachFakeSocket();
+    // 切到新对话(地址 `?conversation=new` 落到 store 的那一步)
+    await useConversationsStore.getState().openConversation(null);
+    expect(useConversationsStore.getState().sendMessage("谈一个新项目")).toBe(true);
+    expect(socket.sent).toHaveLength(1);
+    expect(socket.sent[0]).toEqual({ type: "send", conversationId: null, content: "谈一个新项目" });
+    // ⚠️ 这条是 2026-10-06 那次修的全部:**上一条对话的 id 不能带进新对话**
+    expect(JSON.stringify(socket.sent[0]), "上一条对话的 id 不能跟着发出去").not.toContain("c_A");
+  });
+
+  it("⚠️ 正样本自检:在某条对话里 ⇒ 发出去的就是它的 id,而且只有这三个键", () => {
+    openFixtureConversation({ id: "c_A", projectId: "pA" });
+    const socket = attachFakeSocket();
+    expect(useConversationsStore.getState().sendMessage("在吗")).toBe(true);
+    expect(socket.sent).toEqual([{ type: "send", conversationId: "c_A", content: "在吗" }]);
+    // 没有「项目」「会话」那两维 —— 发给谁由打开的是哪条对话决定,多一维就多一条能错的路径
+    expect(Object.keys(socket.sent[0] as object).sort()).toEqual(["content", "conversationId", "type"]);
+  });
+
+  it("⑥ 中断指令同样只带对话 id;新对话草稿里没有可停的东西 ⇒ 不发、返回 false", () => {
+    openFixtureConversation({ id: "c_A", projectId: "pA" });
+    const socket = attachFakeSocket();
+    expect(useConversationsStore.getState().sendInterrupt()).toBe(true);
+    expect(socket.sent).toEqual([{ type: "interrupt", conversationId: "c_A", channel: "client" }]);
+    socket.sent.length = 0;
+    useConversationsStore.getState().openConversation(null);
+    expect(useConversationsStore.getState().sendInterrupt()).toBe(false);
+    expect(socket.sent).toEqual([]);
   });
 });
-afterEach(() => vi.restoreAllMocks());
 
-describe("① `startIntake()` 必须清掉上一个项目的会话指针", () => {
-  it("从项目切回接待会话:`sessionId` 被清空,而全局线索引**刻意不清**", async () => {
-    // 先假装在项目 A 的对话里
-    useChatStore.setState({
-      projectId: "pA",
-      intakeActive: false,
-      sessionId: "s_A_main",
-      // ⚠️ 这里曾经是一个扁平的 `sessions: SessionSummary[]`(只装**当前**项目的线),
-      // 守卫断言它被清空。改二级目录后它变成 `sessionsByProject` —— **全局**索引
-      // (所有项目的线),左栏在所有路由下都画着它。
-      //
-      // ⇒ 守卫的**判据**从「这个数组被清空」改成「**指针**被清空、**索引**不清」。
-      // 这不是把守卫改松:`sessionsByProject` 里没有任何东西会被发出去(发送只带
-      // `projectId` + `sessionId`,见下一条 `it`),而清掉它会让**所有**项目的
-      // 二级目录同时消失 —— 拿一条可见的故障换一个看不见的风险。
-      sessionsByProject: {
-        pA: [
-          {
-            id: "s_A_main", kind: "main", title: null, channel: "internal",
-            deliverableArtifactId: null, createdAt: 1, lastMessageAt: 2,
-          },
-        ],
-      },
-    } as never);
-    vi.stubGlobal("fetch", async () => ({
-      ok: true, status: 200, statusText: "OK",
-      text: async () => JSON.stringify({ messages: [] }),
-    }));
+describe("③④ 立项之后:界面变了这件事必须有解释", () => {
+  it("★ 没挂项目的对话里立项 ⇒ 这条对话自己变成项目对话:人不被切走、消息一条没搬、带一句解释", () => {
+    openFixtureConversation({ id: "c_free", projectId: null });
+    useConversationsStore.setState({ turns: [turn("u1"), turn("a1")] });
+    applyEvent({ type: "project_opened", projectId: "p_new", name: "新项目", conversationId: "c_free" });
 
-    await useChatStore.getState().startIntake();
-
-    const s = useChatStore.getState();
-    expect(s.intakeActive).toBe(true);
-    expect(s.projectId).toBeNull();
-    // ⚠️ **这条是这次修的全部** —— 留着上一条项目的 `sessionId`,下一次发送就会
-    // 带着它出去,而服务端会以「不属于项目 null」拒收(2026-10-06 真机事故)。
-    expect(s.sessionId, "上一条项目的会话 id 不能带进接待会话").not.toBe("s_A_main");
-    // ⚠️ 索引**不该**被清:它是全局读面,清掉会让左栏每个项目的二级目录同时空掉。
-    expect(
-      s.sessionsByProject.pA?.[0]?.id,
-      "全局线索引不是上下文指针,切回接待会话不该清它",
-    ).toBe("s_A_main");
-    vi.unstubAllGlobals();
+    const s = useConversationsStore.getState();
+    // 人不被切走:还是这一条(它从没挂项目的对话变成了 p_new 的项目对话)
+    expect([s.conversationId, s.draft]).toEqual(["c_free", false]);
+    expect(s.meta).toEqual({ kind: "project", projectId: "p_new", archivedAt: null });
+    // 消息一条没搬:手上这一份原样在(立项不再「把接待的消息迁进新项目、再删掉原对话」)
+    expect(s.turns.map((t) => t.id)).toEqual(["u1", "a1"]);
+    // 切换必须有解释 —— 说清「这段对话从现在起是这个项目的对话」;不需要「去别处」的链接
+    expect(s.contextNotice).toEqual({
+      text: "已立项「新项目」—— 这段对话从现在起是这个项目的对话。",
+      conversationId: null,
+    });
+    // 两个列表都要重拉(项目列表多了它;历史里这一行的类别 / 标题变了)
+    expect(useProjectsStore.getState().projectsRevision).toBe(1);
+    expect(s.conversationsRevision).toBe(1);
+    expect(s.error).toBeNull();
   });
 
-  it("接待会话里发出的 `send` **不带** `sessionId`", async () => {
-    // 接待会话全局只有一条 —— 带上 id 只会多一条能错的路径。
-    useChatStore.setState({
-      projectId: null, intakeActive: true, sessionId: null, sessionsByProject: {},
-    } as never);
-    useChatStore.getState().sendMessage("谈一个新项目");
-    expect(sent).toHaveLength(1);
-    expect(sent[0]!.projectId).toBeNull();
-    expect(
-      Object.prototype.hasOwnProperty.call(sent[0]!, "sessionId"),
-      "接待会话的 send 不该带 sessionId",
-    ).toBe(false);
+  it("在一条已经挂了项目的对话里又立了一个 ⇒ 不拽走;解释后面跟一条去它(新项目的对话)的链接", () => {
+    openFixtureConversation({ id: "c_p1", projectId: "p1" });
+    applyEvent({ type: "project_opened", projectId: "p_new", name: "新项目", conversationId: "c_new" });
+
+    const s = useConversationsStore.getState();
+    expect(s.conversationId).toBe("c_p1");
+    expect(s.meta).toMatchObject({ kind: "project", projectId: "p1" });
+    expect(s.contextNotice).toEqual({ text: "已立项「新项目」。", conversationId: "c_new" });
+    expect(useProjectsStore.getState().projectsRevision).toBe(1);
+    expect(s.conversationsRevision).toBe(1);
   });
 
-  it("立项后的切换**带一句解释** —— 静默搬走对话就是「没人回应」的来源", async () => {
-    // 服务端会把接待会话的消息整体迁进新项目并删掉接待会话(C4 的设计)。
-    // 迁移是对的,但用户刚经历的是「我发了句话、等了很久、界面变了」。
-    // ⇒ 切换必须**有解释**;否则那是一次无来由的上下文变更。
-    useChatStore.setState({ projectId: null, intakeActive: true, sessionId: null, sessions: [] });
-    const sessions = [{
-      id: "s_new", kind: "main" as const, title: null, channel: "internal" as const,
-      deliverableArtifactId: null, createdAt: 1, lastMessageAt: 2,
-    }];
-    vi.stubGlobal("fetch", async (url: string) => {
-      const path = String(url).replace("/api", "").split("?")[0] ?? "";
-      const body = path.endsWith("/sessions")
-        ? { projectId: "p_new", sessions }
-        : { projectId: "p_new", messages: [] };
-      return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) };
-    });
-
-    useChatStore.getState().applyEvent({
-      type: "project_opened", projectId: "p_new", name: "新项目",
-    });
-    await new Promise((r) => setTimeout(r, 0));
-    await new Promise((r) => setTimeout(r, 0));
-
-    const s = useChatStore.getState();
-    expect(s.projectId).toBe("p_new");
-    expect(s.intakeActive).toBe(false);
-    expect(s.contextNotice, "切换必须有解释").toBeTruthy();
-    expect(s.contextNotice).toContain("新项目");
-    expect(s.contextNotice, "要说明对话被搬走了,而不只是「切了个项目」")
-      .toContain("搬");
-    vi.unstubAllGlobals();
+  it("⑤a 换一条对话 ⇒ 上一条的解释不跟着走", async () => {
+    openFixtureConversation({ id: "c_p1", projectId: "p1" });
+    applyEvent({ type: "project_opened", projectId: "p_new", name: "新项目", conversationId: "c_new" });
+    expect(useConversationsStore.getState().contextNotice).not.toBeNull();
+    await useConversationsStore.getState().openConversation("c_p2");
+    expect(useConversationsStore.getState().contextNotice).toBeNull();
   });
 
-  it("发消息后提示消失 —— 它已经完成使命,不该一直挂着", () => {
-    useChatStore.setState({
-      projectId: "pA", intakeActive: false, sessionId: "s_A_main",
-      contextNotice: "已立项…",
-      sessions: [{
-        id: "s_A_main", kind: "main", title: null, channel: "internal",
-        deliverableArtifactId: null, createdAt: 1, lastMessageAt: 2,
-      }],
-    });
-    useChatStore.getState().sendMessage("开始吧");
-    expect(useChatStore.getState().contextNotice).toBeNull();
-  });
-
-  it("⚠️ 正样本自检:项目内发送**照旧**带 `sessionId`", () => {
-    // 少了这一条,上面那条也可能因为「压根没发出去」而绿。
-    useChatStore.setState({
-      projectId: "pA", intakeActive: false,
-      sessionId: "s_A_main",
-      sessions: [{
-        id: "s_A_main", kind: "main", title: null, channel: "internal",
-        deliverableArtifactId: null, createdAt: 1, lastMessageAt: 2,
-      }],
-    });
-    useChatStore.getState().sendMessage("在吗");
-    expect(sent[0]!.sessionId, "项目内必须带会话 id,否则发不到用户选的那条线")
-      .toBe("s_A_main");
+  it("⑤b 发消息后提示消失 —— 它已经完成使命,不该一直挂着", () => {
+    openFixtureConversation({ id: "c_free", projectId: null });
+    useConversationsStore.setState({ contextNotice: { text: "已立项「新项目」。", conversationId: null } });
+    attachFakeSocket();
+    expect(useConversationsStore.getState().sendMessage("开始吧")).toBe(true);
+    expect(useConversationsStore.getState().contextNotice).toBeNull();
   });
 });

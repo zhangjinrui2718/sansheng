@@ -29,6 +29,7 @@ import { join } from "node:path";
 import { WebSocket, type WebSocketServer } from "ws";
 import type { AgentSession, AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { createPlatformHost, type PlatformHost } from "../../src/platform/host/serve.js";
+import { createConversation } from "../../src/platform/storage/repo/conversations.js";
 import { attachHub } from "../../src/platform/transport/hub.js";
 import { listProviders } from "../../src/platform/runtime/agentRuntime/pi/providers.js";
 import type { CreateSessionFn } from "../../src/platform/runtime/agentRuntime/pi/session.js";
@@ -114,6 +115,8 @@ function makeFakeSession(): {
 async function startHost(options: { sessionDelayMs: number }): Promise<{
   fake: ReturnType<typeof makeFakeSession>;
   send: (cmd: unknown) => void;
+  /** 这条没挂项目的对话(协议按 id 说话;批 4 起没有 `projectId: null` 那个形状)。 */
+  convId: string;
   events: () => ReadonlyArray<{ type: string }>;
 }> {
   const fake = makeFakeSession();
@@ -152,6 +155,7 @@ async function startHost(options: { sessionDelayMs: number }): Promise<{
   return {
     fake,
     send: (cmd: unknown) => ws!.send(JSON.stringify(cmd)),
+    convId: createConversation(host.booted.deps.db, { id: "s_open_interrupt_before", createdAt: 1 }).id,
     events: () => seen,
   };
 }
@@ -174,12 +178,12 @@ const intakeBusy = (): boolean => host!.hub.runningTurns().some((t) => t.project
 
 describe("中断 · 落在建会话那段时间里的「停止」", () => {
   it("这一轮**不跑**(不发模型请求、不花 token),而 `agent_end` 照发(前端要把灯收回)", async () => {
-    const { fake, send, events } = await startHost({ sessionDelayMs: 600 });
+    const { fake, send, events, convId } = await startHost({ sessionDelayMs: 600 });
 
-    send({ type: "send", projectId: null, content: "你好" });
+    send({ type: "send", conversationId: convId, content: "你好" });
     // 会话还在建(服务端已经占上忙闩)⇒ 此刻按「停止」。
     await waitFor("回合已经起来(会话在建)", () => intakeBusy() === true);
-    send({ type: "interrupt", projectId: null });
+    send({ type: "interrupt", conversationId: convId });
 
     // 回合收尾:忙闩放开。
     await waitFor("回合收尾(busy=false)", () => intakeBusy() === false);
@@ -194,8 +198,8 @@ describe("中断 · 落在建会话那段时间里的「停止」", () => {
   });
 
   it("⚠️ **负样本**:没有按下停止时,那一轮**照跑**(别把「建会话慢」当成「不跑」)", async () => {
-    const { fake, send } = await startHost({ sessionDelayMs: 200 });
-    send({ type: "send", projectId: null, content: "你好" });
+    const { fake, send, convId } = await startHost({ sessionDelayMs: 200 });
+    send({ type: "send", conversationId: convId, content: "你好" });
     await waitFor("回合真的跑起来(prompt 被调用)", () => fake.state.promptCalls === 1);
   });
 });

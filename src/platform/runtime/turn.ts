@@ -449,11 +449,11 @@ export interface RunTurnOptions {
   /**
    * **这条回合跑在哪条会话里**(`project_sessions.id`),写进 `turn_usage.session_id`。
    *
-   * ⚠️ **`runTurn` 自己不知道它,也不去猜**:同一个项目里可以有多条会话
-   * (`internal` + 每场交付一条 `client`),按 `(projectId, agentId)` 反推是哪一条
+   * ⚠️ **`runTurn` 自己不知道它,也不去猜**:同一个项目里可以有多条对话
+   * (项目对话 + 每场交付一条交付对话),按 `(projectId, agentId)` 反推是哪一条
    * 会得到**一个看起来对、换一个场景就错**的答案 —— 而错的那个 `session_id`
-   * 在事后无法与正确的区分。所以只能由**调用方**传(它手里就是 `ensureSession`
-   * 的返回值)。
+   * 在事后无法与正确的区分。所以只能由**调用方**传(它手里就是 `ensureMainSession` /
+   * `openDeliverableSession` 的返回值)。
    *
    * 缺省不传 ⇒ 落 `NULL`。⚠️ `NULL` 在 018 里的含义是「接待会话,或那条会话已被
    * 删」;「调用方没传」是第三种含义,会与它撞在一起 —— 这是个**已知的诚实缺口**,

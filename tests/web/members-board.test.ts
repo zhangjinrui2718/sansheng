@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { MemberActivityView, MemberView } from "../../shared/types/platform";
-import type { Turn } from "../../web/src/stores/chat";
+import type { Turn } from "../../web/src/entities/turn";
 import { MemberBoard, liveLineOf } from "../../web/src/components/members/MemberCard";
 import { formatAge } from "../../web/src/components/members/activity";
 

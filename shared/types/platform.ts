@@ -185,8 +185,9 @@ export interface ProjectSummary {
   /**
    * 这个项目的**项目对话**(`kind='project'`,每个项目恰一条)的 id(migration 043)。
    * ⚠️ **可省**:还没有那条对话时(项目刚建、一个字没说过)与读面没算它时都不出现 ——
-   * 不是 `null` 的第三种意思。前端要去那条对话时用 `#/chat?project=<id>` 间接指,
-   * 不拼这个 id。
+   * 不是 `null` 的第三种意思。前端要去那条对话时经 `app/router.ts` 的
+   * `toProjectConversation`:带了这个 id 就直接给那条对话的地址;没带才退到按项目的
+   * 旧地址 `#/chat?project=<id>`(由地址助手重定向到项目对话)。
    */
   conversationId?: string;
   name: string;
@@ -739,19 +740,17 @@ export type MessageOrigin =
 export interface SessionMessageView {
   id: string;
   /**
-   * 这条消息属于哪个项目;**`null` = 接待会话**。
-   *
-   * 接待会话是那条 `project_id IS NULL` 的会话(全局唯一一条,见
-   * `migrations/012_intake_session.sql`):甲方在第一个项目存在之前先与业务经理
-   * 在这里把诉求谈清楚。它不是「没有项目的消息」,而是一个**有身份的**会话 ——
-   * 只是它的身份不是项目。
+   * 这条消息所属的对话挂在哪个项目;**`null` = 没挂项目的对话**(谈新项目、随口聊;
+   * 043 之前叫「接待会话」、全局只许一条,现在可以有很多条)。它不是「没有项目的消息」,
+   * 而是一条**有身份**的对话 —— 身份在 `sessionId` 上,只是它的身份不是项目。
    */
   projectId: string | null;
   /**
-   * 这条消息落在**哪条对话线**上(migration 024)。
+   * 这条消息落在**哪条对话**上(就是 `project_sessions.id`;migration 024 起必填)。
    *
-   * ⚠️ **前端必须按它过滤**:一个项目下面可以有多条线,而按 `projectId` 过滤会
-   * 把**所有线**混进同一个面板 —— 那在「一个项目一条对话」的年代是对的。
+   * ⚠️ **前端必须按它过滤**:一个项目下面可以有多条对话(项目对话 + 每份交付物一条),
+   * 而按 `projectId` 过滤会把**所有对话**混进同一个面板 —— 那在「一个项目一条对话」的
+   * 年代是对的。业务经理页主区显示的是「打开的那一条」。
    */
   sessionId: string;
   /** null = 甲方说的话 */
@@ -881,7 +880,7 @@ export interface MemberActivityView {
    * ⚠️ 库里实际会出现的 kind 只有 `user` / `assistant` / `system`(**`tool` 从不
    * 落库** —— 工具调用只走 WS 广播,见 `host/serve.ts` 的 `bridge`)。所以这一格
    * 答的是「它最后一次**留下痕迹**是什么时候」,不是「它最后一次调了什么工具」。
-   * 正在调什么工具由**前端**从 WS 的在飞轮里读(`stores/chat.ts` 的 `inFlight`
+   * 正在调什么工具由**前端**从 WS 的在飞轮里读(`stores/conversations.ts` 的 `inFlight`
    * 里那些 `kind: "tool"` 的块)—— 那是唯一有这个信息的地方。
    *
    * 曾经这里有一个 `lastTool` 字段,在真机库上**恒为 `null`**(没有写入方),
@@ -940,13 +939,13 @@ export interface ProjectLiveView {
 
 /**
  * **一条对话**的运行态(`GET /api/conversations/:id/live`;2026-12-05 领域模型重构批 3 起
- * 按对话读,`/api/intake/live` 是它在过渡期的旧入口)。
+ * 按对话读。过渡期的旧入口 `/api/intake/live` 已于批 4 退役)。
  *
  * ── 为什么它必须存在(2026-10-07 真机)────────────────────────────
  *
  * 对话页顶部那盏灯(`surfaceStatusOf`)此前**只**由 WS 实时事件推出来:
  * `message_start` 建轮 ⇒ `delta` 追加 ⇒ `agent_end` 收口。而 WS 是**没有回放**的,
- * 于是「刷新页面」或「切走再切回来」(`selectProject` 会清 `inFlight`)之后,
+ * 于是「刷新页面」之后(WS 没有回放;2026-10-07 时切走再切回来 `selectProject` 也会清 `inFlight`),
  * 一个**还在跑**的回合在屏幕上变成「就绪」—— 甲方以为它没在动,其实它正在动。
  *
  * 「此刻」的读面因此每个上下文都要有一条:项目有 `GET /projects/:id/live`,
@@ -965,12 +964,6 @@ export interface ConversationLiveView {
   /** 逐条现场 —— `trigger` 决定该显示「推演中」还是「内部推进中」 */
   turns: Array<{ agentId: string; elapsedMs: number; trigger: TurnTrigger }>;
 }
-
-/**
- * ⚠️ **过渡期的旧名字**,批 4 随 `/api/intake/*` 一起删:前端读那条旧入口
- * (`lib/api.ts` 的 `getIntakeLive`)用的还是它。形状与 `ConversationLiveView` 相同。
- */
-export type IntakeLiveView = ConversationLiveView;
 
 /**
  * **一件工件的正文**(`GET /api/artifacts/:id/content`)。
@@ -1531,41 +1524,10 @@ export interface ProjectSessionsResponse {
   projectId: string;
   sessions: SessionSummaryView[];
 }
-
-/**
- * `GET /api/sessions` —— **全部项目的会话**,一次取齐。
- *
- * ── 为什么需要它(而不是左栏去逐个项目问)────────────────────
- *
- * `GET /api/projects/:id/sessions` 只回答「**当前**项目底下有哪些线」—— 它服务
- * 的是对话页里那条选择器。左栏要显示**每一个**项目的线,逐个问就是 N+1 次请求,
- * 而左栏在所有路由下都挂着(不只是对话页),那个 N 会一直付。
- *
- * ⇒ 这一条是**左栏二级目录的唯一数据源**:项目列表给第一层,这条给第二层。
- *
- * ⚠️ **不含接待会话**(`project_id IS NULL`)。接待会话在左栏里是独立入口,
- * 不属于任何项目 —— 混进来会让它在界面上出现两次。
- */
-export interface SessionIndexEntry extends SessionSummaryView {
-  /** 归属项目。**恒非空** —— 接待会话不在这个索引里。 */
-  projectId: string;
-}
-
-export interface SessionsIndexResponse {
-  /** 每条都按「主对话在前,其余按最近活跃度」排好序 —— 次序在服务端定,前端不重排。 */
-  sessions: SessionIndexEntry[];
-}
-
-/**
- * `GET /api/intake/messages` —— **接待会话**(第一个项目之前)的一条连续对话。
- *
- * `projectId` 恒为 `null`:那不是「缺失」,而是这条会话的身份(它还不属于任何项目)。
- * 前端据此把这段对话渲染在接待面板里,而不是某个项目面板里。
- */
-export interface IntakeMessagesResponse {
-  projectId: null;
-  messages: SessionMessageView[];
-}
+// ⚠️ `GET /api/sessions`(全部项目的线,一次取齐)与 `GET /api/intake/messages`、
+// `/api/intake/usage`、`/api/intake/live`、`GET /api/bm/messages` 已于 2026-12-06(领域模型重构批 4)
+// 退役:对话历史走 `GET /api/conversations`,一条对话的消息走 `/api/conversations/:id/messages`,
+// 没挂项目的对话的运行态走 `/api/conversations/:id/live`。它们的类型随端点一起删。
 
 /**
  * `GET /api/projects/:id/member-conversations` —— 成员页的「他产生了什么对话」清单。
@@ -1737,7 +1699,7 @@ export interface UsageByDayView extends UsageBucketView {
 }
 
 /**
- * 项目(**或接待会话**)的用量聚合 ——「合计 / 今日 / 按角色 / 最近 7 天」都由它支撑。
+ * 一个项目的用量聚合 ——「合计 / 今日 / 按角色 / 最近 7 天」都由它支撑。
  *
  * ── 为什么 `totals` 与 `allTime` 是两件事 ─────────────────────────
  *
@@ -1752,7 +1714,11 @@ export interface UsageByDayView extends UsageBucketView {
  * ⚠️ `?limit=` **只截 `byDay`**,`totals` / `allTime` / `byAgent` 永远是窗口内/全历史的真值。
  */
 export interface ProjectUsageView {
-  /** `null` = **接待会话**(还没有项目)—— 那笔账也是真的,必须读得到 */
+  /**
+   * 这笔账记在哪个项目头上;`null` = **没挂项目的对话**花的(它也是真的账)。
+   * ⚠️ 2026-12-06 起没有读面给 `null` 那一种(`GET /api/intake/usage` 随 `/api/intake/*`
+   * 退役,按对话读用量的端点还没有)—— 已知缺口,记在 `transport/http.ts` 的用量那一段。
+   */
   projectId: string | null;
   /** 窗口:含今日共 `days` 个本地日历日,`[since, until]` 闭区间(毫秒) */
   window: { days: number; since: number; until: number };
@@ -1786,7 +1752,7 @@ export interface ProjectUsageView {
   updatedAt: number | null;
 }
 
-/** `GET /api/projects/:id/usage` 与 `GET /api/intake/usage` 的响应。 */
+/** `GET /api/projects/:id/usage` 的响应。 */
 export interface ProjectUsageResponse {
   usage: ProjectUsageView;
 }
@@ -1824,6 +1790,9 @@ export interface TurnUsageView {
 export type ClientCommand =
   /**
    * 对业务经理说一句话 —— 发到**哪条对话**(领域模型重构批 3,2026-12-05)。
+   * **协议里只有这一种发话形状**:批 3 到批 4 之间并存过一个按项目的旧形状
+   * (`{ projectId, sessionId? }`),2026-12-06 随前端切换一起删 —— 还按旧形状发的
+   * 客户端(没刷新的旧页面)收到 `bad_command`,不猜它想发给谁。
    *
    * 对话归甲方与业务经理,挂在哪个项目可空。在没挂项目的对话里与他谈新项目,
    * 谈拢之后**它自己立项**:这条对话随即变成那个项目的项目对话(消息一条不搬),
@@ -1840,19 +1809,6 @@ export type ClientCommand =
       content: string;
       conversationId: string | null;
     }
-  /**
-   * ⚠️ **过渡形状,批 4 删**:按项目说(`projectId: null` = 最近一条没挂项目的对话)。
-   * 批 3 起前端还在用它,服务端在 `transport/hub.ts` 里把它翻译成上面那个形状 ——
-   * 每个提交都是绿的。它不再是协议的一部分:**别在新代码里用**。
-   * `sessionId` 可省(= 那个项目的项目对话),服务端校验它属于这个项目 ——
-   * 不校验就是「一条对话可以被任意项目引用」,消息会落进一个甲方看不见的地方。
-   */
-  | {
-      type: "send";
-      content: string;
-      projectId: string | null;
-      sessionId?: string;
-    }
   /** 回答一个等甲方拍板的问题 —— 走 resolveClientQuestion,落 decision 工件 */
   | { type: "answer_client_question"; questionId: string; answer: string }
   /**
@@ -1862,13 +1818,6 @@ export type ClientCommand =
   | {
       type: "interrupt";
       conversationId: string;
-      /** 只停业务经理正在跑的回合(前端两个停止入口一律带);缺省 = 这个上下文里所有正在跑的回合。 */
-      channel?: "client";
-    }
-  /** ⚠️ 过渡形状,批 4 删:按项目停(`projectId: null` = 所有没挂项目的对话)。 */
-  | {
-      type: "interrupt";
-      projectId: string | null;
       /**
        * 收窄中断的范围(2026-11-10 用户裁决:「我说的停止,是指我和业务经理沟通
        * 的时候,当前的对话能终止下来,而不是终止整个项目在做的事情」):
@@ -2108,11 +2057,11 @@ export type TurnTrigger =
  * `TurnTrigger` 的**判别那一维**(前端 / 读面只需要它)。
  *
  * 判据只读 `kind`:通道分离问的是「这一轮为什么存在」,而 `todoKind` 是「哪一类
- * 待办」—— 后者既不参与判定,也没有任何一个前端读者(`web/src/stores/chat.ts` 的
+ * 待办」—— 后者既不参与判定,也没有任何一个前端读者(`web/src/stores/conversations.ts` 的
  * `isTurnTrigger` 与 `web/src/lib/data.ts` 的 `channelOf` 都只读 `kind`)。
  * 所以它**不落库**(`migrations/019_message_origin.sql` 只存 `trigger_kind`),
  * 前端那条 `TurnOrigin` 也收窄到这一维 —— 契约上的三段联合(WS 封套 / 落库行 /
- * 前端轮)因此是**同一个形状**,`web/src/stores/chat.ts` 的 `TurnOrigin` 直接
+ * 前端轮)因此是**同一个形状**,`web/src/entities/turn.ts` 的 `TurnOrigin` 直接
  * 就是下面那个 `MessageOrigin`。
  */
 export type TurnTriggerKind = TurnTrigger["kind"];
@@ -2190,13 +2139,14 @@ export interface BroadcastMessageStart {
  * 每条带项目的事件都有 `projectId` —— 前端据此把流分派到正确的项目面板
  * (jev:按项目分组呈现)。
  *
- * ⚠️ **`projectId: null` 的含义是「接待会话」,不是「没有项目」** ——
- * 无项目上下文的事件(`ready` / `pong` / `client_question`)根本没有这个字段。
- * 这个区分是刻意的:接待会话是**一条真的会话**(它的消息落库、它有自己的历史),
- * 只是它还不属于任何项目;把它与「没有项目上下文」混成一个值,前端就再也分不清
- * 「这条流是接待对话」还是「这条流不属于任何对话」。
- * `eventProjectId()` 对接待会话返回 `null`(与无项目事件一致)—— 因为前端对
- * 接待流的处置与「无项目」是一致的:它只按当前上下文累积,不做项目分派。
+ * ⚠️ **`projectId: null` 的含义是「这条对话没挂项目」,不是「没有项目」** ——
+ * 无项目上下文的事件(`ready` / `pong`)根本没有这个字段。
+ * 这个区分是刻意的:没挂项目的对话是**一条真的对话**(它的消息落库、它有自己的历史),
+ * 只是它不属于任何项目;把它与「没有上下文」混成一个值,前端就再也分不清
+ * 「这条流是某条对话的」还是「这条流不属于任何对话」。
+ * 消息类事件上还有**必填的 `sessionId`(= 对话 id)**:没挂项目的对话可以有很多条,
+ * 光靠 `projectId: null` 分不出是哪一条 —— 前端按它过滤,不靠项目分派。
+ * `eventProjectId()` 对它们返回 `null`(与无项目事件一致)。
  *
  * ── 说话者身份(`agentId`)只出现在**能建轮**的两个事件上 ──────────
  *
@@ -2277,7 +2227,7 @@ export type ServerEvent =
        * 字段名以 `pi-ai/dist/types.d.ts` 的 `Usage` 为准:**没有** `inputTokens` /
        * `outputTokens`。
        *
-       * ⚠️ **前端要跟着改**(`web/src/stores/chat.ts` 的 `currentUsage` 只累加
+       * ⚠️ **前端要跟着改**(`web/src/stores/connection.ts` 的 `currentUsage` 只累加
        * input+output,`web/src/components/chat/MessageList.tsx` 只显示 in/out)
        * —— 那两个文件不在本次改动的可碰清单里,所以本契约先行、界面在 T5 跟上。
        *
@@ -2334,7 +2284,7 @@ export type ServerEvent =
    * 「按项目分组呈现」是这个界面的基本裁决,而一条**不带 `projectId`** 的实时
    * 事件在多项目并行时会被前端按当前上下文累积 —— 于是 A 项目花的 token 会被
    * 记到 B 项目头上(bug② 那一类跨项目污染)。所以这里**必须**带 `projectId`,
-   * 而**`null` 是它的一种合法取值**(接待会话:那笔账还没有项目,见 018)。
+   * 而**`null` 是它的一种合法取值**(没挂项目的对话:那笔账不记在任何项目头上,见 018)。
    *
    * 这与 `message_start` / `tool_start` 的 `agentId` 是同一条纪律:
    * **类型上必填,不是可选** —— 可选 = 漏填也编译得过,而漏填的表现是静默的。
@@ -2448,7 +2398,7 @@ type _MessageStartHasExactlyTwoSources = AssertTrue<
 
 /**
  * 事件属于哪个上下文。返回 `null` = 不属于任何项目
- * (无项目事件,或**接待会话** —— 见上面 `ServerEvent` 的说明)。
+ * (无项目事件,或**没挂项目的对话** —— 见上面 `ServerEvent` 的说明)。
  */
 export function eventProjectId(ev: ServerEvent): string | null {
   return "projectId" in ev && typeof ev.projectId === "string" ? ev.projectId : null;
@@ -2460,14 +2410,16 @@ export function eventProjectId(ev: ServerEvent): string | null {
 // 这份表是**前后端的共同约定**:前端照它写 `lib/api.ts`,后端照它实现路由。
 // 任何一方要改,改的是这里 —— 然后两边各自编译会立刻报错。
 //
-// 设计原则(与两条经校准的裁决一致):
-//   - **项目为中心**:没有 `/api/conversations*`。对话就是项目的。
-//     **唯一的例外是 `GET /api/intake/messages`** —— 它是「第一个项目之前」那条
-//     接待会话的历史。它没有项目可以挂,所以不能走 `/api/projects/:id/messages`;
-//     但它也不是「对话可以独立于项目存在」的翻案:全局**只有一条**接待会话
-//     (由迁移 012 的部分唯一索引机械保证),项目一旦立起来它就结束了。
+// 设计原则:
+//   - **对话是一等实体**(2026-12-05 领域模型重构,迁移 043;此前「项目为中心、没有
+//     `/api/conversations*`」):对话归甲方与业务经理,挂在哪个项目**可空**——
+//     没挂项目的对话(谈新项目、随口聊)、项目对话(每项目恰一条)、交付对话(每份交付物一条)。
+//     读面在 `/api/conversations*`;`GET /api/projects/:id/messages` 留给项目「记录」段读内部记录。
+//     ⚠️ 2026-12-06(批 4)退役:`GET /api/bm/messages`(2026-12-04 的跨项目流)、
+//     `/api/intake/messages|usage|live`(「接待会话」——全局只有一条的那个前提已不成立)、
+//     `GET /api/sessions`、`POST /api/projects/:id/sessions`(「另开一条」由新对话取代)。
+//   - **对话只归档不删除**(记录一条不丢):`PATCH /api/conversations/:id` 只认 `{ archived }`。
 //   - **harness 只读**(scope=readonly,p=0.990):只有 GET,没有 PUT / reset。
-//   - **每项目一条连续对话**(chat=one,p=0.82):没有「新建会话」这个动作。
 //
 //   GET    /api/health                        → HealthResponse
 //   GET    /api/config                        → AppConfigResponse
@@ -2487,8 +2439,10 @@ export function eventProjectId(ev: ServerEvent): string | null {
 //   GET    /api/projects                      → { projects: ProjectSummary[] }
 //   POST   /api/projects                      → { project: ProjectSummary } [201]
 //                                                ⚠️ **不是 UI 的立项路径**。立项的
-//                                                正常动作是业务经理在接待会话里调
-//                                                `project_open`(见 WS 的 project_opened)。
+//                                                正常动作是业务经理在一条没挂项目的
+//                                                对话里调 `project_open`(见 WS 的
+//                                                project_opened:那条对话随即变成
+//                                                这个项目的项目对话,消息一条不搬)。
 //                                                这条端点留着供 API/维护用途,前端不调它。
 //   GET    /api/projects/:id                  → { project: ProjectDetail }
 //   GET    /api/projects/:id/works            → { works: WorkView[] }
@@ -2502,6 +2456,13 @@ export function eventProjectId(ev: ServerEvent): string | null {
 //                                                `?limit=` 只截 `byDay`(截断时
 //                                                `byDayTruncated: true`)。
 //   GET    /api/projects/:id/messages         → MessagesResponse
+//                                                ⚠️ 读的是这个项目的**全部**记录
+//                                                (`?sessionId=` 可收窄到一条对话)——
+//                                                项目详情「记录」段用它。业务经理页
+//                                                读的是下面 `/api/conversations/:id/messages`。
+//   GET    /api/projects/:id/sessions         → ProjectSessionsResponse
+//                                                这个项目有哪几条对话(项目对话在前)。
+//                                                ⚠️ 前端已无读者(批 4);留给 API / 测试。
 //   GET    /api/projects/:id/member-conversations → MemberConversationsResponse
 //                                                「谁产生了什么对话」:按 agent_id
 //                                                **在 SQL 里** GROUP BY(条数是真值,
@@ -2537,17 +2498,21 @@ export function eventProjectId(ev: ServerEvent): string | null {
 //                                                `missing` 是逐条 stat 出来的,
 //                                                不受遍历上限影响。
 //                                                项目不存在 → 404。
-//   ── 接待会话(第一个项目之前)──
-//   GET    /api/intake/messages               → IntakeMessagesResponse
-//                                                无需先建项目就能拉到与业务经理的
-//                                                那一段对话历史(刷新不丢上下文)。
-//   GET    /api/intake/usage                  → ProjectUsageResponse
-//                                                **接待会话那笔账**(`project_id`
-//                                                为 NULL,`usage.projectId` 也是
-//                                                `null`)。与上面同一条理由:
-//                                                它是产品里**第一个花钱的回合**,
-//                                                只写不读等于「数据在手边没有读者」。
-//                                                没有接待会话时返回全零,不是 404。
+//   ── 对话(一等实体,migration 043)──
+//   GET    /api/conversations                 → ConversationsResponse
+//                                                对话历史:`?archived=1` 连归档的一起给。
+//                                                标题服务端算好(交付对话 = 交付物标题 /
+//                                                项目对话 = 项目名 / 其余 = 甲方第一句话的
+//                                                前 24 个字);一条消息都没有的对话不在列表里。
+//   GET    /api/conversations/:id/messages    → ConversationMessagesResponse
+//                                                一条对话的消息,游标翻页。对话不存在 ⇒ 404,
+//                                                **不是空列表**。
+//   PATCH  /api/conversations/:id             { archived: boolean } → ConversationSummaryView
+//                                                归档 / 取消归档(没有删除)。
+//   POST   /api/conversations/:id/read        → { id, lastReadAt }
+//   GET    /api/conversations/:id/live        → { live: ConversationLiveView }
+//                                                「此刻有没有人在这个上下文里跑」——
+//                                                与「忙」是同一个键(`TurnScope`)。
 //   ── 工件 ──
 //   GET    /api/artifacts/:id                 → { artifact: ArtifactView }
 //                                                正文**不再随工件返回**(2026-10-08
@@ -2620,7 +2585,10 @@ export function eventProjectId(ev: ServerEvent): string | null {
 //   /api/knowledge/chunks?q=&projectId=&limit=      (limit 默认 20、上限 100)
 //   /api/projects/:id/usage?days=&limit=            (days 默认 7、上限 365;
 //                                                    limit 只截 byDay,默认 = days)
-//   /api/intake/usage?days=&limit=                  (同上)
+//   /api/conversations?archived=1
+//   /api/conversations/:id/messages?limit=&beforeAt=&beforeId=&afterAt=&afterId=
+//                                                    (limit 默认 200;游标两半必须成对,
+//                                                     只给一半 / 解析不了 ⇒ 当第一页)
 //
 // **没有** `/api/works` 与 `/api/artifacts`(不带项目)这两个平级列表 ——
 // 工作项与工件**总是属于某个项目**,跨项目的同类列表没有使用场景,而提供
@@ -2779,25 +2747,17 @@ export type ProviderFailoverKind = "failover" | "brake" | "other";
  * 根本没有「当前项目」这个前提。判据改为读这份全局目录。
  */
 /**
- * 业务经理跨项目流里的一条消息(2026-12-04 · 批 1.1)。
+ * 一条对话里的一条消息(`GET /api/conversations/:id/messages`)。
  *
- * 在 `SessionMessageView` 上补两个**给人看的坐标**:`projectName`(这句说的是哪个
- * 项目;`null` = 接待会话)与 `sessionLabel`(哪个项目的哪条线)。
+ * 在 `SessionMessageView` 上补两个**给人看的坐标**:`projectName`(这条对话挂在哪个
+ * 项目;`null` = 没挂项目)与 `sessionLabel`(这条对话叫什么)。
+ * (2026-12-04 的跨项目流退役之后,这两个坐标留在单条对话的读面上。)
  */
 export interface BmMessageView extends SessionMessageView {
   projectName: string | null;
   sessionLabel: string;
-  /** 哪一种对话:项目对话不标线名,其余才标(与对话页同一条减法) */
+  /** 哪一种对话 */
   sessionKind: ConversationKind;
-}
-
-/**
- * 业务经理那条流的**一页**:按 `(createdAt, id)` 升序的消息 + 这个窗口之前
- * 还有没有更早的(`more` 为真时可以用最旧那条当游标再取一页)。
- */
-export interface BmMessagesResponse {
-  messages: BmMessageView[];
-  more: boolean;
 }
 
 /**
@@ -2816,8 +2776,10 @@ export interface ConversationSummaryView {
   projectId: string | null;
   projectName: string | null;
   /**
-   * 这条对话显示成什么(**读面已经兜底过,前端不再拼**):交付对话 = 交付物标题;
-   * 项目对话 = 项目名;其余 = 自己的标题,没有就是 `null`(读那一页时前端取第一句话)。
+   * 这条对话显示成什么(**服务端算好,前端不再拼**):交付对话 = 交付物标题;
+   * 项目对话 = 项目名;没挂项目的对话 = 自己的标题,没有就是**甲方说的第一句话的前
+   * 24 个字**;一句话都还没说 ⇒ `null`(前端如实叫「对话」,不编名字)。
+   * 单条读面(`ConversationMessagesResponse.conversation.title`)走同一个判据。
    */
   title: string | null;
   deliverableArtifactId: string | null;
@@ -2836,13 +2798,19 @@ export interface ConversationsResponse {
   conversations: ConversationSummaryView[];
 }
 
-/** 一条对话的消息的一页(`GET /api/conversations/:id/messages`)—— 与业务经理那条流同一套游标。 */
+/**
+ * 一条对话的消息的一页(`GET /api/conversations/:id/messages`):按 `(createdAt, id)` 升序的
+ * 消息 + 这个窗口之前还有没有更早的(`more` 为真时可以用最旧那条当游标再取一页)。
+ * `conversation.title` 与列表同一个判据 —— 页头的名字不依赖「这一条在列表里」。
+ */
 export interface ConversationMessagesResponse {
   conversation: {
     id: string;
     kind: ConversationKind;
     projectId: string | null;
     archivedAt: number | null;
+    /** 与列表同一个判据(`ConversationSummaryView.title`)—— 页头的名字不依赖「这一条在列表里」。 */
+    title: string | null;
   };
   messages: BmMessageView[];
   more: boolean;

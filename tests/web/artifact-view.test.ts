@@ -68,10 +68,14 @@ describe("② 验收卡的「查看正文」(懒加载,bodyMode 唯一分发)", 
     // V2(2026-11-21):验收操作从流内卡搬进**行动区**(输入区上方),判据不变。
     const rail = renderToStaticMarkup(
       createElement(ActionRail, {
-        actions: [{ projectId: "p1", projectName: "项目一", item: { type: "acceptance", at: 1, a: acc } }],
+        // 行动区是全局的:每行带着「属于哪个项目 / 是不是当前对话所属项目 / 去那个项目的对话落在哪」
+        actions: [{
+          projectId: "p1", projectName: "项目一", active: true, conversationId: "c1",
+          item: { type: "acceptance", at: 1, a: acc },
+        }],
         unavailable: null,
         plans: new Map(),
-        showProject: false,
+        linkOf: () => "#/chat?conversation=c1",
       }),
     );
     expect(rail).toContain("验收");

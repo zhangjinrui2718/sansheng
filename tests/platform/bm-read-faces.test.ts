@@ -1,24 +1,26 @@
 /**
- * 业务经理跨项目读面(2026-12-04 · 批 1.1;2026-12-05 随批 1.2 改成全局窗口)
+ * 业务经理页的两份读面(2026-12-04 · 批 1.1;2026-12-06 批 4 随「跨项目的流」退役改成按对话)
  *
  * ── 这两份读面证明什么 ──────────────────────────────────────────
  *
- * 「业务经理管很多项目、项目是一份列表、对话不再按项目分」在**存储**上做不到
- * (消息归属项目只能经会话一跳,工件 / 提问 / 裁决 / 唤醒 / 职责的 `project_id` 全是
- * NOT NULL)—— 所以本轮做的是**读面**:一条跨项目的流 + 每个项目一份表态事实。
- * 这里钉的是读面本身的五条:
+ * 「业务经理管很多项目、项目是一份列表」在**读面**上是两件事:一条对话的消息
+ * (`conversationMessagesOf`,`GET /api/conversations/:id/messages`)+ 每个项目一份表态事实
+ * (`listBmActions`)。这里钉的是读面本身的这几条:
  *
- *   ① **跨项目归并 + 全序**:所有会话(含接待)按 `(createdAt, id)` 排成一条,
- *      每条自带 `projectId` / `sessionId`(既有)+ `projectName` / `sessionLabel` /
- *      `sessionKind`(新补);
- *   ② **窗口是全局的**:所有会话合起来最新 `limit` 条(一条合并的时间线,
- *      「最新 N 条」说的就是这条线上的最新 N 条);`more` 说还有没有更早的;
- *   ③ **窗口切在「可能上甲方通道」的行上**:内部待办叫醒的回合不进窗口 ——
- *      不然它们把上得了屏的消息挤出窗口,而且按项目数放大;
- *   ④ **游标翻页不重不漏**(含同毫秒的现场);
- *   ⑤ **表态事实按项目分家**:每个项目的 `questions` / `answered` / 工作项里
+ *   ① **一条对话的全序与坐标**:按 `(createdAt, id)` 升序,每条自带 `projectId` /
+ *      `sessionId`(既有)+ `projectName` / `sessionLabel` / `sessionKind`;头上有服务端
+ *      算好的 `title`;对话不存在 ⇒ `null`(端点 404);
+ *   ② **窗口是这条对话的最新 `limit` 条**,`more` 说还有没有更早的;
+ *      **窗口切在「可能上甲方通道」的行上**:内部待办叫醒的回合不进窗口 ——
+ *      不然它们把上得了屏的消息挤出窗口;
+ *   ③ **游标翻页不重不漏**(含同毫秒的现场;两个方向);
+ *   ④ **表态事实按项目分家**:每个项目的 `questions` / `answered` / 工作项里
  *      **只有它自己的**(串了项目 = 把乙项目的待办显示在甲项目名下)。
  *
+ * ⚠️ 2026-12-04 那条「跨项目的流」(`listClientFacingMessages`,把所有项目的消息并成
+ * 一条时间线)已于批 4 退役:对话历史是**列表**,主区是**一条对话**。切页那一套
+ * (窗口 + 两个方向的游标 + 预筛)原样留给单条对话,下面钉的就是它。
+
  * ⚠️ 判据不在这里:哪些是「待你动作」、哪些塌缩成一行事实,仍然只在
  * `web/src/entities/streamCards.ts`;预筛与前端 `channelOf` 的一致性由
  * `tests/web/bm-stream-surface.test.ts` 跨边界钉住。
@@ -37,7 +39,7 @@ import {
   appendSessionMessage, insertSession,
 } from "../../src/platform/storage/repo/sessions.js";
 import {
-  BM_STREAM_PAGE, listClientFacingMessages, listBmActions,
+  BM_STREAM_PAGE, conversationMessagesOf, listBmActions,
 } from "../../src/platform/transport/views.js";
 
 let db: ReturnType<typeof openPlatformMemoryDb>;
@@ -108,29 +110,38 @@ function say(
   });
 }
 
-type Query = Parameters<typeof listClientFacingMessages>[1];
+type Query = NonNullable<Parameters<typeof conversationMessagesOf>[2]>;
 
-function ids(q: Query): string[] {
-  return listClientFacingMessages(db, q).messages.map((m) => m.id);
+/** 一条对话的那一页(夹具里固定读 `s1`);对话不存在时 `page()` 自己抛,免得断言空转。 */
+function page(q: Query = {}, conversationId = "s1") {
+  const r = conversationMessagesOf(db, conversationId, q);
+  if (r === null) throw new Error(`夹具里的对话 ${conversationId} 不存在`);
+  return r;
 }
+const ids = (q: Query = {}): string[] => page(q).messages.map((m) => m.id);
 
-describe("① listClientFacingMessages · 归并 / 全序 / 坐标", () => {
-  it("两个项目 + 接待会话的消息归并成一条,每条带项目名与会话标签", () => {
+describe("① conversationMessagesOf · 一条对话的全序 / 坐标 / 不存在", () => {
+  it("升序;每条带项目名与这条对话的标签;头上有服务端算好的标题", () => {
     insertSession(db, { id: "s1", projectId: "p1", createdAt: T, kind: "project" });
-    insertSession(db, { id: "s2", projectId: "p2", createdAt: T, kind: "project" });
-    insertSession(db, { id: "s0", projectId: null, createdAt: T, kind: "open" });
-    say("s1", "m1", "甲的第一句", T + 10);
-    say("s2", "m2", "乙的第一句", T + 20);
-    say("s0", "m0", "接待里的话", T + 30, { agentId: null });
-
-    const { messages } = listClientFacingMessages(db);
-    expect(messages.map((r) => r.id)).toEqual(["m1", "m2", "m0"]);
-    expect(messages[0]).toMatchObject({
+    say("s1", "m2", "后说的", T + 20);
+    say("s1", "m1", "先说的", T + 10);
+    const r = page();
+    expect(r.messages.map((x) => x.id)).toEqual(["m1", "m2"]);
+    expect(r.messages[0]).toMatchObject({
       projectId: "p1", sessionId: "s1", projectName: "甲项目", sessionLabel: "主对话", sessionKind: "project",
     });
-    expect(messages[1]).toMatchObject({ projectId: "p2", projectName: "乙项目" });
-    // 接待会话没有项目 —— `projectName` 是 null(不是空串,也不是「未命名」)
-    expect(messages[2]).toMatchObject({ projectId: null, projectName: null });
+    // 标题 = 项目名(项目对话)—— 与对话列表同一个判据,页头不依赖「这一条在列表里」
+    expect(r.conversation).toMatchObject({ id: "s1", kind: "project", projectId: "p1", title: "甲项目" });
+  });
+
+  it("没挂项目的对话:`projectName` 是 null(不是空串,也不是「未命名」);标题 = 甲方第一句话的前 24 个字", () => {
+    insertSession(db, { id: "s1", projectId: null, createdAt: T, kind: "open" });
+    say("s1", "m0", "我想做一个   能自动复盘的交易系统,顺便把  数据 也管起来", T, { agentId: null });
+    say("s1", "m1", "好,我先确认几件事", T + 1);
+    const r = page();
+    expect(r.messages.every((x) => x.projectId === null && x.projectName === null)).toBe(true);
+    // 折叠空白后取前 24 个字(「…数据 」后面那个空格在截断处 ⇒ 去掉),超出加省略号
+    expect(r.conversation.title, "空白折叠、按字符截到 24 个").toBe("我想做一个 能自动复盘的交易系统,顺便把 数据…");
   });
 
   it("同一毫秒的几条按 id 二次排序(全序:两次调用结果一样)", () => {
@@ -141,56 +152,56 @@ describe("① listClientFacingMessages · 归并 / 全序 / 坐标", () => {
     say("s1", "m_a", "先写、id 最小", T);
     say("s1", "m_c", "再写、id 最大", T);
     say("s1", "m_b", "最后写、id 居中", T);
-    const first = ids({});
-    expect(first, "同毫秒的第二键必须是 id(不是写入顺序)").toEqual(["m_a", "m_b", "m_c"]);
-    expect(ids({}), "两次读一模一样(不漂)").toEqual(first);
+    expect(ids(), "同毫秒的第二键必须是 id(不是写入顺序)").toEqual(["m_a", "m_b", "m_c"]);
+    expect(ids(), "两次读一模一样(不漂)").toEqual(["m_a", "m_b", "m_c"]);
   });
 
-  it("交付线的标签用交付物标题;没起名的线是「对话」;主对话不标", () => {
-    // 交付线引用工件(外键)⇒ 工件先建
+  it("标签:交付对话用交付物标题;没起名的对话是「对话」;项目对话不标线名", () => {
+    // 交付对话引用工件(外键)⇒ 工件先建
     insertArtifact(db, {
       id: "art_1", projectId: "p1", conversationId: null, kind: "deliverable", status: "accepted",
       authorAgentId: "cw", title: "T+1 模拟盘服务",
       bodyPath: "artifacts/art_1.md", bodySha256: "f".repeat(64), bodyBytes: 3,
       metadataJson: null, createdAt: T, updatedAt: T,
     });
-    insertSession(db, { id: "s1", projectId: "p1", createdAt: T, kind: "project" });
     insertSession(db, { id: "s2", projectId: "p1", createdAt: T, kind: "open", title: null });
-    insertSession(db, {
-      id: "s3", projectId: "p1", createdAt: T, kind: "open", title: null,
-      channel: "client", deliverableArtifactId: "art_1",
-    });
-    say("s1", "m1", "主对话", T + 1);
+    insertSession(db, { id: "s3", projectId: "p1", createdAt: T, kind: "delivery", deliverableArtifactId: "art_1" });
     say("s2", "m2", "另开的线", T + 2);
     say("s3", "m3", "交付说明", T + 3, { originSource: "broadcast", triggerKind: null });
-    const rows = listClientFacingMessages(db).messages;
-    expect(rows.map((r) => r.sessionLabel)).toEqual(["主对话", "对话", "T+1 模拟盘服务"]);
-    expect(rows.map((r) => r.sessionKind)).toEqual(["project", "open", "open"]);
+    expect(page({}, "s2").messages[0]).toMatchObject({ sessionLabel: "对话", sessionKind: "open" });
+    // 标题是**服务端**算的:这条对话还没有标题字段,页头拿到的却是交付物的名字
+    expect(page({}, "s3").conversation.title).toBe("T+1 模拟盘服务");
+    expect(page({}, "s3").messages[0]).toMatchObject({ sessionLabel: "T+1 模拟盘服务", sessionKind: "delivery" });
+  });
+
+  it("对话不存在 ⇒ `null`(端点回 404 —— **不是空列表**:空列表在界面上与「还没说话」长得一样)", async () => {
+    insertSession(db, { id: "s1", projectId: "p1", createdAt: T, kind: "project" });
+    expect(conversationMessagesOf(db, "s_nope", {})).toBeNull();
+    const res = await app().request("/api/conversations/s_nope/messages");
+    expect(res.status).toBe(404);
+    const ok = await app().request("/api/conversations/s1/messages");
+    expect(ok.status).toBe(200);
   });
 });
 
-describe("② 窗口是全局的 · more", () => {
-  it("★ 最新 N 条说的是**这条合并时间线**上的最新 N 条(不是每会话各 N 条)", () => {
+describe("② 窗口是这条对话的最新 N 条 · more · 预筛", () => {
+  it("★ 最新 N 条 + `more` 说还有没有更早的;全取回来了 ⇒ more 为假", () => {
     insertSession(db, { id: "s1", projectId: "p1", createdAt: T, kind: "project" });
-    insertSession(db, { id: "s2", projectId: "p2", createdAt: T, kind: "project" });
-    // 乙项目那条会话很吵(5 条),甲项目只有 1 条(最早)
-    for (let i = 0; i < 5; i++) say("s2", `b${i}`, `乙 ${i}`, T + 100 + i);
-    say("s1", "a0", "甲唯一的一句", T + 1);
-
-    const two = listClientFacingMessages(db, { limit: 2 });
-    expect(two.messages.map((m) => m.id), "全局最新 2 条").toEqual(["b3", "b4"]);
-    expect(two.more, "更早的还有(甲那一句在窗口外)").toBe(true);
-
-    const all = listClientFacingMessages(db, { limit: 6 });
-    expect(all.messages.map((m) => m.id)).toEqual(["a0", "b0", "b1", "b2", "b3", "b4"]);
-    expect(all.more, "全取回来了 ⇒ 没有更早的").toBe(false);
+    for (let i = 0; i < 5; i++) say("s1", `b${i}`, `第 ${i} 句`, T + 100 + i);
+    const two = page({ limit: 2 });
+    expect(two.messages.map((m) => m.id), "最新 2 条").toEqual(["b3", "b4"]);
+    expect(two.more, "更早的还有").toBe(true);
+    const all = page({ limit: 6 });
+    expect(all.messages.map((m) => m.id)).toEqual(["b0", "b1", "b2", "b3", "b4"]);
+    expect(all.more).toBe(false);
+    expect(BM_STREAM_PAGE, "缺省一页 200(前端 CONVERSATION_PAGE 与它同一个数)").toBe(200);
   });
 
   it("limit ≤ 0 ⇒ 一条都不要、more 为假(不是「不设上限」)", () => {
     insertSession(db, { id: "s1", projectId: "p1", createdAt: T, kind: "project" });
     say("s1", "m1", "一句", T);
-    expect(listClientFacingMessages(db, { limit: 0 })).toEqual({ messages: [], more: false });
-    expect(listClientFacingMessages(db, { limit: -5 })).toEqual({ messages: [], more: false });
+    expect(page({ limit: 0 })).toEqual({ conversation: expect.any(Object), messages: [], more: false });
+    expect(page({ limit: -5 }).messages).toEqual([]);
   });
 
   it("★ 预筛:内部待办叫醒的回合不进窗口 —— 不然它们把上得了屏的消息挤出去", () => {
@@ -208,10 +219,9 @@ describe("② 窗口是全局的 · more", () => {
     }
     // 正样本自检:这些行**真的在库里**(否则「窗口里没有它们」不是因为预筛)
     expect(db.prepare(`SELECT COUNT(*) AS n FROM session_messages`).get()).toEqual({ n: 61 });
-
-    const page = listClientFacingMessages(db, { limit: 50 });
-    expect(page.messages.map((m) => m.id), "只回得上甲方通道的那一类").toEqual(["u0"]);
-    expect(page.more).toBe(false);
+    const r = page({ limit: 50 });
+    expect(r.messages.map((m) => m.id), "只回得上甲方通道的那一类").toEqual(["u0"]);
+    expect(r.more).toBe(false);
   });
 
   it("预筛留下的是**超集**:播报 / 平台通知 / 面向甲方的待办 / 019 之前的存量行都在", () => {
@@ -223,27 +233,33 @@ describe("② 窗口是全局的 · more", () => {
     say("s1", "legacy", "019 之前的存量行", T + 4, { originSource: null, triggerKind: null });
     // 022 之前的待办行没有类别 —— 前端对它「一律进内部通道」⇒ 同样不进窗口
     say("s1", "todo_no_kind", "022 之前的待办行", T + 5, { triggerKind: "todo", todoKind: null });
-    expect(ids({})).toEqual(["bc", "sys", "ho", "legacy"]);
+    expect(ids()).toEqual(["bc", "sys", "ho", "legacy"]);
+  });
+
+  it("别的对话的消息不进来(一条对话由 id 指名,没有按项目筛这回事)", () => {
+    insertSession(db, { id: "s1", projectId: "p1", createdAt: T, kind: "project" });
+    insertSession(db, { id: "s2", projectId: "p1", createdAt: T, kind: "open" });
+    say("s1", "a0", "项目对话里的", T + 1);
+    say("s2", "b0", "另一条线上的", T + 2);
+    expect(ids()).toEqual(["a0"]);
+    expect(page({}, "s2").messages.map((m) => m.id)).toEqual(["b0"]);
   });
 });
 
 describe("③ 游标翻页", () => {
   function seedFive(): void {
     insertSession(db, { id: "s1", projectId: "p1", createdAt: T, kind: "project" });
-    insertSession(db, { id: "s2", projectId: "p2", createdAt: T, kind: "project" });
-    say("s1", "a0", "甲 0", T + 1);
-    say("s2", "b1", "乙 1", T + 2);
-    say("s2", "b2", "乙 2", T + 3);
-    say("s1", "a3", "甲 3", T + 4);
-    say("s2", "b4", "乙 4", T + 5);
+    for (const [id, at] of [["a0", 1], ["b1", 2], ["b2", 3], ["a3", 4], ["b4", 5]] as const) {
+      say("s1", id, id, T + at);
+    }
   }
 
   it("★ 一页页往回翻:严格更早、不重不漏,翻到头 more 为假", () => {
     seedFive();
     const seen: string[] = [];
     let cursor: Query = {};
-    for (let page = 0; page < 10; page++) {
-      const r = listClientFacingMessages(db, { limit: 2, ...cursor });
+    for (let p = 0; p < 10; p++) {
+      const r = page({ limit: 2, ...cursor });
       seen.push(...r.messages.map((m) => m.id));
       if (!r.more) break;
       const oldest = r.messages[0]!;
@@ -257,11 +273,9 @@ describe("③ 游标翻页", () => {
   it("同毫秒的现场:游标落在中间那一对上,不漏也不重", () => {
     insertSession(db, { id: "s1", projectId: "p1", createdAt: T, kind: "project" });
     for (const id of ["a", "b", "c", "d"]) say("s1", `m_${id}`, id, T);
-    const first = listClientFacingMessages(db, { limit: 2 });
+    const first = page({ limit: 2 });
     expect(first.messages.map((m) => m.id)).toEqual(["m_c", "m_d"]);
-    const second = listClientFacingMessages(db, {
-      limit: 2, beforeAt: first.messages[0]!.createdAt, beforeId: first.messages[0]!.id,
-    });
+    const second = page({ limit: 2, beforeAt: first.messages[0]!.createdAt, beforeId: first.messages[0]!.id });
     expect(second.messages.map((m) => m.id)).toEqual(["m_a", "m_b"]);
     expect(second.more).toBe(false);
   });
@@ -275,21 +289,21 @@ describe("③ 游标翻页", () => {
   it("★ 增量游标(afterAt / afterId):只取严格晚于那个坐标的 —— 前端「手上最新那条之后」", () => {
     seedFive();
     // 手上是 [a0, b1];之后新落库的是 [b2, a3, b4]
-    const r = listClientFacingMessages(db, { afterAt: T + 2, afterId: "b1" });
+    const r = page({ afterAt: T + 2, afterId: "b1" });
     expect(r.messages.map((m) => m.id), "仍然升序交出去").toEqual(["b2", "a3", "b4"]);
     expect(r.more, "那个方向没有了").toBe(false);
     // 手上已经是最新的 ⇒ 空(增量取回的常态:大多数时候什么都没有)
-    expect(listClientFacingMessages(db, { afterAt: T + 5, afterId: "b4" })).toEqual({ messages: [], more: false });
+    expect(page({ afterAt: T + 5, afterId: "b4" })).toMatchObject({ messages: [], more: false });
   });
 
   it("增量游标的窗口贴着游标,不是最新的那几条:more 说「那个方向还有」", () => {
     insertSession(db, { id: "s1", projectId: "p1", createdAt: T, kind: "project" });
     for (let i = 0; i < 6; i++) say("s1", `m${i}`, `第 ${i} 句`, T + i);
     // 手上最新是 m0;之后新落库 5 条,一页只取 2 ⇒ 取**紧挨着游标**的两条,不是最新的两条
-    const r = listClientFacingMessages(db, { afterAt: T, afterId: "m0", limit: 2 });
+    const r = page({ afterAt: T, afterId: "m0", limit: 2 });
     expect(r.messages.map((m) => m.id)).toEqual(["m1", "m2"]);
     expect(r.more, "更新的还有 ⇒ 前端接着从 m2 往后取").toBe(true);
-    const next = listClientFacingMessages(db, { afterAt: r.messages[1]!.createdAt, afterId: "m2", limit: 2 });
+    const next = page({ afterAt: r.messages[1]!.createdAt, afterId: "m2", limit: 2 });
     expect(next.messages.map((m) => m.id)).toEqual(["m3", "m4"]);
     expect(next.more).toBe(true);
   });
@@ -304,19 +318,6 @@ describe("③ 游标翻页", () => {
       ids({ limit: 2, beforeAt: T, beforeId: "m_c", afterAt: T, afterId: "m_a" }),
       "两个方向同时给 ⇒ 往回翻优先(取比 m_c 早的)",
     ).toEqual(["m_a", "m_b"]);
-  });
-
-  it("增量游标同样只看那个项目(范围与游标都跟着 `project=`)", () => {
-    seedFive();
-    expect(ids({ projectId: "p1", afterAt: T + 1, afterId: "a0" })).toEqual(["a3"]);
-  });
-
-  it("只看一个项目:`project=` 过滤之后窗口与游标都只在这一个项目里", () => {
-    seedFive();
-    expect(ids({ projectId: "p1" })).toEqual(["a0", "a3"]);
-    expect(listClientFacingMessages(db, { projectId: "p1" }).more).toBe(false);
-    // 不存在的项目 ⇒ 空而 more 为假(不是报错,也不是别的项目的消息)
-    expect(listClientFacingMessages(db, { projectId: "p_nope" })).toEqual({ messages: [], more: false });
   });
 });
 
@@ -398,7 +399,7 @@ describe("④ listBmActions · 表态事实按项目分家", () => {
   });
 });
 
-describe("⑤ HTTP 面 · GET /api/bm/*", () => {
+describe("⑤ HTTP 面 · GET /api/conversations/:id/messages 与 /api/bm/actions", () => {
   function seedTwo() {
     insertSession(db, { id: "s1", projectId: "p1", createdAt: T, kind: "project" });
     insertSession(db, { id: "s2", projectId: "p2", createdAt: T, kind: "project" });
@@ -406,17 +407,18 @@ describe("⑤ HTTP 面 · GET /api/bm/*", () => {
     say("s1", "a0", "甲唯一的一句", T + 1);
   }
   const firstTwo = ["b3", "b4"];
+  const url = "/api/conversations/s2/messages";
 
-  it("/api/bm/messages:不传参数 ⇒ 缺省窗口;`?limit=2` 生效并带 `more`;解析不了的值退回缺省", async () => {
+  it("不传参数 ⇒ 缺省窗口;`?limit=2` 生效并带 `more`;解析不了的值退回缺省", async () => {
     seedTwo();
     const a = app();
-    const all = await a.request("/api/bm/messages");
+    const all = await a.request(url);
     expect(all.status).toBe(200);
     const allBody = (await all.json()) as { messages: unknown[]; more: boolean };
-    expect(allBody.messages, "不传 limit ⇒ 缺省窗口(200)装得下这 6 条").toHaveLength(6);
+    expect(allBody.messages, "不传 limit ⇒ 缺省窗口(200)装得下这 5 条").toHaveLength(5);
     expect(allBody.more).toBe(false);
 
-    const ok = await a.request("/api/bm/messages?limit=2");
+    const ok = await a.request(`${url}?limit=2`);
     const body = (await ok.json()) as { messages: Array<{ id: string; projectName: string }>; more: boolean };
     expect(body.messages.map((m) => m.id)).toEqual(firstTwo);
     expect(body.messages[0]!.projectName).toBe("乙项目");
@@ -424,39 +426,39 @@ describe("⑤ HTTP 面 · GET /api/bm/*", () => {
 
     // `abc` / 空 ⇒ 缺省窗口(不是 0 条:那会把「参数写错」显示成「一条消息都没有」)
     for (const bad of ["abc", ""]) {
-      const res = await a.request(`/api/bm/messages?limit=${bad}`);
+      const res = await a.request(`${url}?limit=${bad}`);
       const b = (await res.json()) as { messages: unknown[] };
-      expect(b.messages, `limit=${JSON.stringify(bad)}`).toHaveLength(6);
+      expect(b.messages, `limit=${JSON.stringify(bad)}`).toHaveLength(5);
     }
     // 游标写坏(非数字 / 只给一半)⇒ 当第一页,不 500
-    for (const q of ["beforeAt=abc&beforeId=b4", "beforeAt=1700000000104", "beforeId=b4"]) {
-      const res = await a.request(`/api/bm/messages?limit=2&${q}`);
+    for (const q of ["beforeAt=abc&beforeId=b4", "beforeAt=1700000000102", "beforeId=b4"]) {
+      const res = await a.request(`${url}?limit=2&${q}`);
       expect(res.status, q).toBe(200);
       expect(((await res.json()) as { messages: Array<{ id: string }> }).messages.map((m) => m.id), q)
         .toEqual(firstTwo);
     }
   });
 
-  it("/api/bm/messages?afterAt=…&afterId=… :只取比它更新的(增量取回);写坏 ⇒ 当第一页", async () => {
+  it("?afterAt=…&afterId=… :只取比它更新的(增量取回);写坏 ⇒ 当第一页", async () => {
     seedTwo();
     const a = app();
-    const newer = await a.request("/api/bm/messages?afterAt=1700000000001&afterId=a0&limit=2");
+    const newer = await a.request(`${url}?afterAt=1700000000101&afterId=b1&limit=2`);
     expect(newer.status).toBe(200);
     const body = (await newer.json()) as { messages: Array<{ id: string }>; more: boolean };
-    expect(body.messages.map((m) => m.id)).toEqual(["b0", "b1"]);
+    expect(body.messages.map((m) => m.id)).toEqual(["b2", "b3"]);
     expect(body.more).toBe(true);
 
-    for (const q of ["afterAt=abc&afterId=a0", "afterAt=1700000000001", "afterId=a0", "afterAt=&afterId="]) {
-      const res = await a.request(`/api/bm/messages?limit=2&${q}`);
+    for (const q of ["afterAt=abc&afterId=b1", "afterAt=1700000000101", "afterId=b1", "afterAt=&afterId="]) {
+      const res = await a.request(`${url}?limit=2&${q}`);
       expect(res.status, q).toBe(200);
       expect(((await res.json()) as { messages: Array<{ id: string }> }).messages.map((m) => m.id), q)
         .toEqual(firstTwo);
     }
   });
 
-  it("/api/bm/messages?project=… :只看那个项目", async () => {
+  it("一条对话由 `:id` 指名:别处的消息不进来;那条流留下的 `?project=` 不再是参数(带着它也只回这一条)", async () => {
     seedTwo();
-    const res = await app().request("/api/bm/messages?project=p1");
+    const res = await app().request("/api/conversations/s1/messages?project=p2");
     const body = (await res.json()) as { messages: Array<{ id: string; projectId: string }> };
     expect(body.messages.map((m) => m.id)).toEqual(["a0"]);
     expect(body.messages.every((m) => m.projectId === "p1")).toBe(true);

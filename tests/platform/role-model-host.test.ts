@@ -35,6 +35,7 @@ import {
 } from "../../src/platform/runtime/providerBrake.js";
 import { listAttempts } from "../../src/platform/storage/repo/dispatch.js";
 import type { CreateSessionFn } from "../../src/platform/runtime/agentRuntime/pi/session.js";
+import { projectConversationId } from "./_conversations.js";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 async function until(cond: () => boolean, ms = 8000): Promise<boolean> {
@@ -332,7 +333,7 @@ describe("③ 模型解析不出来 ⇒ 报错点名是哪个角色", () => {
     ensureOrg(db, 1);
     insertProject(db, { id: "p1", name: "p1", client: "甲方", goal: "g", status: "active", createdAt: 1 });
     ensureProjectOrg(db, "p1", 1);
-    ws!.send(JSON.stringify({ type: "send", projectId: "p1", content: "在吗" }));
+    ws!.send(JSON.stringify({ type: "send", conversationId: projectConversationId(host!.booted.deps.db, "p1"), content: "在吗" }));
     await until(() => events.some((e) => (e.error as { code?: string } | undefined)?.code === "no_model"));
     const ev = events.find((e) => (e.error as { code?: string } | undefined)?.code === "no_model");
     const msg = String((ev?.error as { message?: string } | undefined)?.message ?? "");
@@ -374,7 +375,7 @@ describe("⑤ 成功只清那一条:别的条目的退避不受影响", () => {
     expect(providerBrakeIsBraked("prov_a", Date.now())).toBe(true);
     expect(providerBrakeIsBraked("prov_b", Date.now())).toBe(true);
 
-    ws!.send(JSON.stringify({ type: "send", projectId: "p1", content: "在吗" }));
+    ws!.send(JSON.stringify({ type: "send", conversationId: projectConversationId(host!.booted.deps.db, "p1"), content: "在吗" }));
     await until(() => turns.some((t) => t.role === "business_manager"));
 
     expect(providerBrakeIsBraked("prov_b", Date.now()), "它用的那条通了 ⇒ 解除").toBe(false);

@@ -301,7 +301,7 @@ export const KNOWN_GAPS: readonly KnownGap[] = [
   {
     what: "「进行中」只在连接着的时候看得见",
     why: "它来自 WS 在飞轮,不是在库里的第二份真相 —— 断流时这一块会空",
-    where: "web/src/stores/chat.ts 的 inFlight · members/AgentConversations.tsx",
+    where: "web/src/stores/conversations.ts 的 inFlight · members/AgentConversations.tsx",
   },
   {
     what: "供应商降级是平台级的",

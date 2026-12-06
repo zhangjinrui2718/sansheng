@@ -1,5 +1,5 @@
 /**
- * T4 · 前端**取数**层(`web/src/lib/api.ts` 的两条用量函数)
+ * T4 · 前端**取数**层(`web/src/lib/api.ts` 的用量函数)
  *
  * ── 为什么只测 URL,不测数字 ────────────────────────────────────
  *
@@ -10,12 +10,17 @@
  *
  *   ① `days` / `limit` **透传**了没(`undefined` 一律不发,让后端用它自己的默认值
  *      —— 前端替后端选窗口 = 两处会漂的真相);
- *   ② `projectId` 与 null(**接待会话**)走的是**两条不同的端点**
- *      (`/projects/:id/usage` vs `/intake/usage`),而不是「项目 id 传空串」;
+ *   ② 项目用量走的是 `/projects/:id/usage`,**不是**「项目 id 传空串」;
  *   ③ 非 2xx 仍然抛带 `code` 的 `ApiError`(与全仓其余端点同一条错误语义)。
+ *
+ * ── 2026-12-06(领域模型重构批 4):哪几条退役、为什么 ────────────
+ * 「接待会话走 `/api/intake/usage`(不是 projects/空)」这一条**退役**:
+ * 「接待会话」已被「没挂项目的对话」取代,而**没挂项目的对话的用量现在没有读面**
+ * (`getIntakeUsage` 已随 `/api/intake/*` 端点一起删除;已知缺口,如实记,不补)。
+ * ② 由此改成只钉「项目用量有自己的端点、id 要编码」;`getProjectUsage` 本身没动。
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, getIntakeUsage, getProjectUsage } from "../../web/src/lib/api.js";
+import { ApiError, getProjectUsage } from "../../web/src/lib/api.js";
 import { fmtTokens } from "../../web/src/lib/vocab.js";
 
 interface Seen {
@@ -51,10 +56,12 @@ afterEach(() => {
 });
 
 describe("用量取数 · 路径与查询串", () => {
-  it("项目用量走 `/api/projects/:id/usage`,projectId 要 URL 编码", async () => {
+  it("项目用量走 `/api/projects/:id/usage`,projectId 要 URL 编码(不是「项目 id 传空串」)", async () => {
     const seen = stubApi({ "/projects/p%2F1/usage": EMPTY_USAGE });
     await getProjectUsage("p/1");
     expect(seen.map((s) => s.url)).toEqual(["/api/projects/p%2F1/usage"]);
+    // 「项目用量」与「没挂项目的对话」没有共享一条端点 —— 后者根本没有用量读面(见文件头)。
+    expect(seen.every((s) => s.url.includes("/projects/"))).toBe(true);
   });
 
   it("★ 不传 days / limit ⇒ **一个查询参数都不发**(让后端用它自己的默认值)", async () => {
@@ -72,14 +79,6 @@ describe("用量取数 · 路径与查询串", () => {
       "/api/projects/p-1/usage?days=1",
       "/api/projects/p-1/usage?days=7&limit=3",
     ]);
-  });
-
-  it("★ 接待会话走 `/api/intake/usage`(**不是** projects/空)", async () => {
-    const seen = stubApi({ "/intake/usage": EMPTY_USAGE, "/intake/usage?days=7": EMPTY_USAGE });
-    await getIntakeUsage();
-    await getIntakeUsage({ days: 7 });
-    expect(seen.map((s) => s.url)).toEqual(["/api/intake/usage", "/api/intake/usage?days=7"]);
-    expect(seen.every((s) => !s.url.includes("/projects/"))).toBe(true);
   });
 
   it("契约字段原样带回来(`cacheRead` 在;**没有 `cost`**)", async () => {

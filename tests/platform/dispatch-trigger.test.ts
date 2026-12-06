@@ -24,6 +24,7 @@ import { join } from "node:path";
 import { WebSocket, type WebSocketServer } from "ws";
 import type { AgentSession, AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { createPlatformHost, type PlatformHost } from "../../src/platform/host/serve.js";
+import { projectConversationId } from "./_conversations.js";
 import { attachHub } from "../../src/platform/transport/hub.js";
 import { listProviders } from "../../src/platform/runtime/agentRuntime/pi/providers.js";
 import { insertAgent } from "../../src/platform/storage/repo/agents.js";
@@ -189,7 +190,7 @@ describe("触发边界 · 接待会话的立项**不叫**组织起来", () => {
     const h = await startHost();
     const db = h.db();
 
-    h.send({ type: "send", projectId: null, content: "我想做一个语音机器人的调研,直接立项吧" });
+    h.send({ type: "send", conversationId: null, content: "我想做一个语音机器人的调研,直接立项吧" });
 
     // 立项真的发生了(否则下面「没人被叫醒」是一句空话)
     expect(await until(() => (db.prepare(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }).n === 1)).toBe(true);
@@ -207,13 +208,13 @@ describe("触发边界 · 接待会话的立项**不叫**组织起来", () => {
     const h = await startHost();
     const db = h.db();
 
-    h.send({ type: "send", projectId: null, content: "我想做一个语音机器人的调研,直接立项吧" });
+    h.send({ type: "send", conversationId: null, content: "我想做一个语音机器人的调研,直接立项吧" });
     expect(await until(() => (db.prepare(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }).n === 1)).toBe(true);
     await sleep(400);
     const projectId = (db.prepare(`SELECT id FROM projects LIMIT 1`).get() as { id: string }).id;
 
     // 用户切进新项目,说了第一句话
-    h.send({ type: "send", projectId, content: "开工" });
+    h.send({ type: "send", conversationId: projectConversationId(db, projectId), content: "开工" });
     expect(
       await until(
         () => (db.prepare(`SELECT COUNT(*) AS n FROM dispatch_attempts WHERE project_id = ?`).get(projectId) as { n: number }).n > 0,
@@ -243,7 +244,7 @@ describe("硬上界不会被门铃的重跑绕过(真机跑出来的洞)", () =>
     }
 
     // 门铃(用户在这个项目里说一句话 → 回合结束后的 nudge)
-    h.send({ type: "send", projectId: "pj_x", content: "开工" });
+    h.send({ type: "send", conversationId: projectConversationId(db, "pj_x"), content: "开工" });
 
     // 排空自己跑出来的工具门铃会把「重跑」置真 —— 那正是这个洞。等它充分暴露:
     expect(
@@ -320,7 +321,7 @@ describe("A1 · 说话者身份在每条驱动路径上都传对(不硬编码 bm
     const seen = collectStarts();
 
     // ① 接待会话:用户那句 → 业务经理立项(含它的 tool_start)
-    h.send({ type: "send", projectId: null, content: "我想做一个语音机器人的调研,直接立项吧" });
+    h.send({ type: "send", conversationId: null, content: "我想做一个语音机器人的调研,直接立项吧" });
     expect(
       await until(() => (db.prepare(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }).n === 1),
     ).toBe(true);
@@ -335,7 +336,7 @@ describe("A1 · 说话者身份在每条驱动路径上都传对(不硬编码 bm
 
     // ② 项目内说一句 → 回合结束敲铃 → 排空器叫起**别的角色**(pm / worker)
     const projectId = (db.prepare(`SELECT id FROM projects LIMIT 1`).get() as { id: string }).id;
-    h.send({ type: "send", projectId, content: "开工" });
+    h.send({ type: "send", conversationId: projectConversationId(db, projectId), content: "开工" });
 
     expect(
       await until(() => seen.starts.some((s) => s.role === "assistant" && s.agentId !== bmId)),
@@ -375,7 +376,7 @@ describe("A1 · 说话者身份在每条驱动路径上都传对(不硬编码 bm
     });
 
     const seen = collectStarts();
-    h.send({ type: "send", projectId: "pj_a", content: "开工" });
+    h.send({ type: "send", conversationId: projectConversationId(db, "pj_a"), content: "开工" });
 
     expect(await until(() => seen.starts.some((s) => s.role === "assistant"))).toBe(true);
     // 这条工作项派给了 wk1、前置为空 ⇒ 排空器会走 `runWorkInSession`(worker 那条)

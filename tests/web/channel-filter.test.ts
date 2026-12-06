@@ -36,7 +36,7 @@ import {
   type ChannelContext,
 } from "@/lib/data";
 import { ConversationStream, contentSignalOf } from "@/features/chat/MessageList";
-import type { Turn } from "@/stores/chat";
+import type { Turn } from "@/entities/turn";
 
 /**
  * 手搓的轮:`Turn` 的必填字段一个都不能少。

@@ -155,6 +155,15 @@ describe("② 项目列表:四态分开(真渲染)", () => {
     expect(html).not.toContain("onclick");
   });
 
+  it("行尾「对话」:列表带着这个项目的项目对话 id ⇒ 直接是那一条对话的地址(批 4,不绕重定向)", () => {
+    const html = renderList({ projects: [project({ conversationId: "c_1" })], loading: false, error: null });
+    expect(html).toContain('href="#/chat?conversation=c_1"');
+    expect(html).not.toContain("#/chat?project=");
+    // ⚠️ 负样本自检:空串不是「知道是哪一条」(服务端不会给,给了也不许拼出 `conversation=`)
+    const blank = renderList({ projects: [project({ conversationId: "" })], loading: false, error: null });
+    expect(blank).toContain('href="#/chat?project=p_1"');
+  });
+
   it("⚠️ 还在加载 ⇒ 「加载中…」,不说「还没有项目」(列表没到 ≠ 没有)", () => {
     const html = renderList({ projects: [], loading: true, error: null });
     expect(html).toContain("加载中…");
@@ -236,6 +245,17 @@ describe("③ 接线:详情只取一次,六个分段都有落点", () => {
     expect(shell).not.toMatch(/useChatStore\(/);
     expect(source("features/projects/ProjectsPage.tsx")).not.toMatch(/useChatStore\(/);
     expect(source("features/projects/ProjectsPage.tsx")).toContain("projectScreenOf({ projectId, notFound: detailState.notFound })");
+  });
+
+  it("⚠️ 详情页头的「对话」带着这条项目对话(知道是哪一条就直接给那一条的地址,不绕重定向);不知道时才走旧的按项目的地址", () => {
+    const shell = source("features/projects/ProjectDetailPage.tsx");
+    expect(
+      shell,
+      "「对话」是这个项目回到业务经理那儿的入口 —— 地址由 toProjectConversation 生成,带上项目列表给的那条对话 id",
+    ).toContain("href={toHash(toProjectConversation({ id: projectId, conversationId }))}");
+    // 这个 id 从项目列表按 id 查(界面里没有「当前项目」),不写死、不从别的 store 拿
+    expect(shell).toMatch(/useProjectsStore\(\s*\(s\) => s\.projects\.find\(\(p\) => p\.id === projectId\)\?\.conversationId,?\s*\)/);
+    expect(shell).not.toMatch(/toProjectConversation\(\{ id: projectId \}\)/);
   });
 
   it("六个分段:名字都有、互不相同、外壳对每一个都有分支", () => {

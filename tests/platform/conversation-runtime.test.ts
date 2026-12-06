@@ -7,8 +7,9 @@
  * 批 2(043)让「对话」在库里成了一等实体;批 3 让**运行时**也按它说话:
  *
  *   · **发到哪条对话**只有一处判据(`transport/hub.ts` 的 `resolveSend`):
- *     `send { conversationId }`(`null` = 新开一条);旧的 `send { projectId, sessionId? }`
- *     是过渡形状,在同一处翻译(批 4 删);
+ *     `send { conversationId }`(`null` = 新开一条)。批 3 到批 4 之间并存过一个按项目的
+ *     过渡形状(`{ projectId, sessionId? }`),**批 4(2026-12-06)已删** —— 还按它发的
+ *     (没刷新的旧页面)收到 `bad_command`,枢纽不猜它想发给谁;
  *   · **「忙」与会话池的键 = 对话挂的项目,没挂项目就是这条对话自己**
  *     (`runtime/turnScope.ts`)—— 两条没挂项目的对话各跑各的,互不算忙;
  *   · **立项不改写历史**:没挂项目的对话里立了项 ⇒ 这条对话**变成**那个项目的项目对话
@@ -245,7 +246,9 @@ describe("② `send` 按对话 —— 发到哪条对话只有枢纽这一处判
     const err = f.sock.of("error")[0]!;
     expect(err.error).toMatchObject({ code: "not_found" });
     expect(err.conversationId).toBe("s_missing");
-    expect(err.projectId).toBeNull();
+    // 批 4 起错误的坐标只有 `conversationId`(对话不存在 ⇒ 它挂在哪个项目也不知道,
+    // 以前这里写死的 `projectId: null` 是「没挂项目」的意思 —— 那是编的)
+    expect(err).not.toHaveProperty("projectId");
     expect(listSessions(f.db, null), "一次失败的发送不许留下新建的对话").toHaveLength(3);
   });
 
@@ -260,57 +263,42 @@ describe("② `send` 按对话 —— 发到哪条对话只有枢纽这一处判
     expect(listSessions(f.db, null), "一次失败的发送不许留下新建的对话").toHaveLength(3);
   });
 
-  it("过渡形状(批 4 删):`projectId` + 省略 `sessionId` ⇒ 那个项目的项目对话(没有就惰性建一条 `kind='project'`)", async () => {
+  it("旧形状(按项目,批 4 删)⇒ 一律 `bad_command`:不落、不建行、不猜是哪条对话", async () => {
     f = makeHub(true);
-    await f.send({ type: "send", projectId: "pA", content: "在吗" });
-    expect(f.delivered[0]!.conversation.id).toBe("s_pa_main");
-    await f.send({ type: "send", projectId: "pB", content: "新项目" });
-    const made = f.delivered[1]!.conversation;
-    expect(made.projectId).toBe("pB");
-    expect(made.kind).toBe("project");
-  });
-
-  it("过渡形状:`sessionId` 给了就是那条(必须挂在这个项目里);不在 ⇒ `not_found`;项目不存在 ⇒ `not_found`", async () => {
-    f = makeHub(true);
-    await f.send({ type: "send", projectId: "pA", sessionId: "s_pa_line", content: "在那条线上说" });
-    expect(f.delivered[0]!.conversation.id).toBe("s_pa_line");
-
-    f.delivered.length = 0;
-    await f.send({ type: "send", projectId: "pB", sessionId: "s_pa_line", content: "拿别的项目的线" });
-    expect(f.delivered).toEqual([]);
-    expect(f.sock.of("error").at(-1)).toMatchObject({
-      projectId: "pB", conversationId: "s_pa_line", error: { code: "not_found" },
-    });
-
-    await f.send({ type: "send", projectId: "p_missing", content: "项目不存在" });
-    expect(f.delivered).toEqual([]);
-    expect(f.sock.of("error").at(-1)).toMatchObject({ projectId: "p_missing", error: { code: "not_found" } });
-  });
-
-  it("过渡形状:`projectId: null`(旧「接待」)⇒ 最近一条没挂项目的对话(没有就新建);带 `sessionId` 就 是那条(必须没挂项目)", async () => {
-    f = makeHub(true);
-    // s_open_old 归档了 ⇒ 「最近」是 s_open_b(新的在前,归档的不算)
-    await f.send({ type: "send", projectId: null, content: "旧的接待入口" });
-    expect(f.delivered[0]!.conversation.id).toBe("s_open_b");
-    await f.send({ type: "send", projectId: null, sessionId: "s_open_a", content: "指定一条" });
-    expect(f.delivered[1]!.conversation.id).toBe("s_open_a");
-
-    f.delivered.length = 0;
-    await f.send({ type: "send", projectId: null, sessionId: "s_pa_line", content: "挂了项目的不算" });
-    expect(f.delivered).toEqual([]);
-    expect(f.sock.of("error").at(-1)).toMatchObject({
-      projectId: null, conversationId: "s_pa_line", error: { code: "not_found" },
-    });
-  });
-
-  it("过渡形状:一条没挂项目的对话都没有 ⇒ `projectId: null` 新建一条(不是 `not_found`)", async () => {
-    f = makeHub(true);
-    for (const id of ["s_open_a", "s_open_b", "s_open_old"]) {
-      f.db.prepare(`DELETE FROM project_sessions WHERE id = ?`).run(id);
+    const before = listSessions(f.db, null).length + listSessions(f.db, "pA").length + listSessions(f.db, "pB").length;
+    // 没刷新的旧页面还会这么发:三种写法都曾是合法的过渡形状
+    for (const cmd of [
+      { type: "send", projectId: "pA", content: "在吗" },
+      { type: "send", projectId: null, content: "旧的接待入口" },
+      { type: "send", projectId: "pA", sessionId: "s_pa_line", content: "在那条线上说" },
+    ]) {
+      await f.send(cmd);
     }
-    await f.send({ type: "send", projectId: null, content: "第一句" });
-    expect(f.delivered).toHaveLength(1);
-    expect(f.delivered[0]!.conversation.projectId).toBeNull();
+    expect(f.delivered, "一条都不许交出去 —— 猜错的后果是消息落进另一条对话").toEqual([]);
+    expect(f.sock.of("error").map((e) => (e.error as { code: string }).code)).toEqual(["bad_command", "bad_command", "bad_command"]);
+    expect(f.sock.of("error").every((e) => !("conversationId" in e)), "不知道是哪条 ⇒ 不带 conversationId").toBe(true);
+    expect(
+      listSessions(f.db, null).length + listSessions(f.db, "pA").length + listSessions(f.db, "pB").length,
+      "被拒的发送不许留下新建的对话",
+    ).toBe(before);
+    // 项目不存在也**不再**是 `not_found`:那是在猜「它想发给哪个项目」
+    f.sock.of("error").length = 0;
+    await f.send({ type: "send", projectId: "p_missing", content: "项目不存在" });
+    expect(f.sock.of("error")[0]!.error).toMatchObject({ code: "bad_command" });
+  });
+
+  it("缺 `conversationId`、或它不是对话 id / null ⇒ `bad_command`(不建行)", async () => {
+    f = makeHub(true);
+    for (const cmd of [
+      { type: "send", content: "没说是哪条" },
+      { type: "send", conversationId: 42, content: "不是字符串" },
+      { type: "send", conversationId: "", content: "空串不是 id" },
+    ]) {
+      await f.send(cmd);
+    }
+    expect(f.delivered).toEqual([]);
+    expect(f.sock.of("error").map((e) => (e.error as { code: string }).code)).toEqual(["bad_command", "bad_command", "bad_command"]);
+    expect(listSessions(f.db, null), "空串不许被当成「新建一条」").toHaveLength(3);
   });
 });
 
@@ -359,21 +347,26 @@ describe("② 忙不忙 / 停哪里 —— 键 = 对话挂的项目,没挂项目
     await f.send({ type: "interrupt", conversationId: "s_pa_line" });
     await f.send({ type: "interrupt", conversationId: "s_missing" });
     expect(f.interrupts).toEqual([
-      { target: { kind: "scope", scope: { conversationId: "s_open_a" } }, channel: "client" },
-      { target: { kind: "scope", scope: "pA" }, channel: undefined },
+      { target: { scope: { conversationId: "s_open_a" } }, channel: "client" },
+      { target: { scope: "pA" }, channel: undefined },
     ]);
     expect(f.sock.of("error")).toHaveLength(1);
     expect(f.sock.of("error")[0]).toMatchObject({ conversationId: "s_missing", error: { code: "not_found" } });
   });
 
-  it("过渡形状的 `interrupt`:带项目 id ⇒ 那个项目;`projectId: null` ⇒ 「所有没挂项目的对话」(旧入口把它们并成一条)", async () => {
+  it("旧形状的 `interrupt`(带 `projectId`,批 4 删)⇒ `bad_command`,一个回合都不停;两个都给 ⇒ 不猜", async () => {
     f = makeHub(true);
-    await f.send({ type: "interrupt", projectId: "pA" });
-    await f.send({ type: "interrupt", projectId: null, channel: "client" });
-    expect(f.interrupts).toEqual([
-      { target: { kind: "scope", scope: "pA" }, channel: undefined },
-      { target: { kind: "unattached" }, channel: "client" },
-    ]);
+    for (const cmd of [
+      { type: "interrupt", projectId: "pA" },
+      { type: "interrupt", projectId: null, channel: "client" },
+      { type: "interrupt", projectId: "pA", conversationId: "s_pa_main" },
+      { type: "interrupt" },
+    ]) {
+      await f.send(cmd);
+    }
+    expect(f.interrupts, "「停所有没挂项目的对话」这个目标已经不存在;更不许猜是哪一处").toEqual([]);
+    expect(f.sock.of("error").map((e) => (e.error as { code: string }).code)).toEqual(["bad_command", "bad_command", "bad_command", "bad_command"]);
+    expect(f.sock.of("error")[2]).toMatchObject({ conversationId: "s_pa_main" });
   });
 });
 
@@ -788,7 +781,7 @@ describe("③ 按对话发话", () => {
     const h = await startHost();
     h.send({ type: "send", conversationId: "s_missing", content: "发往不存在的地方" });
     await until("not_found 到达", () => h.errors("not_found").length === 1);
-    expect(h.errors("not_found")[0]).toMatchObject({ conversationId: "s_missing", projectId: null });
+    expect(h.errors("not_found")[0]).toMatchObject({ conversationId: "s_missing" });
     expect(h.sessions, "没有会话被建出来").toHaveLength(0);
     expect(h.of("message_start")).toEqual([]);
   });
@@ -1252,6 +1245,9 @@ describe("④ 运行态读面的两半(`toConversationLiveView`,不起宿主)", 
       { projectId: null, conversationId: "sA", agentId: BM, startedAt: T0 + 999, trigger: user },
     ]));
     expect(backwards.turns[0]!.elapsedMs).toBe(0);
+    // 这个 0 与「读不到」的那个 0 **含义不同**(这里是「读到了、确实没人跑」)⇒ `runtime` 必须分开报
+    expect(toConversationLiveView({ id: "sA", projectId: null }, NOW, snap([])))
+      .toEqual({ at: NOW, runtime: "host", runningTurns: 0, turns: [] });
   });
 });
 
@@ -1420,5 +1416,24 @@ describe("④ 删掉的东西不许回来(源码哨兵)", () => {
     expect(dispatcherSrc).toContain('renderQueuedClientMessagesTask(db, todo.refs)');
     expect(serveSrc).toContain("renderQueuedClientMessagesTask(db, rows.map((r) => r.id))");
     expect(serveSrc).toContain("renderUserTurnWithQueued(db, leftover.map((r) => r.id), content)");
+  });
+
+  it("批 4 删掉的旧读面与过渡形状没有回来:按项目取甲方消息 / 接待读面 / 全局会话索引 / 另开一条 / `ensureSession` 本体", () => {
+    const httpSrc = codeLinesOf(
+      readFileSync(new URL("../../src/platform/transport/http.ts", import.meta.url), "utf8"),
+    );
+    for (const gone of [
+      '"/api/bm/messages"',                    // 甲方消息按对话读(GET /api/conversations/:id/messages)
+      '"/api/intake/',                       // 「接待会话」那三条读面(没挂项目的对话按对话读)
+      '"/api/sessions"',                     // 全局会话索引(GET /api/conversations 取代)
+      '"/api/projects/:id/sessions", async', // 「另开一条」(新对话取代;只读的 GET 留着)
+    ]) {
+      expect(httpSrc, gone).not.toContain(gone);
+    }
+    expect(hubSrc, "`ensureSession` 本体已删(只留 ensureMainSession,按 kind 认)").not.toMatch(/export function ensureSession\(/);
+    // 正样本:这条哨兵不是空的 —— 留用的那几条读面确实还在
+    expect(httpSrc).toContain('"/api/bm/actions"');
+    expect(httpSrc).toContain('"/api/conversations/:id/messages"');
+    expect(httpSrc).toContain('app.get("/api/projects/:id/sessions"');
   });
 });

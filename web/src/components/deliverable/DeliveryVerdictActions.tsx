@@ -29,7 +29,7 @@ import {
   DELIVERY_VERDICT_TONE,
   fmtTime,
 } from "@/lib/vocab";
-import { useChatStore } from "@/stores/chat";
+import { useProjectsStore } from "@/stores/projects";
 
 export function DeliveryVerdictActions({
   artifactId,
@@ -51,7 +51,7 @@ export function DeliveryVerdictActions({
    */
   compact?: boolean;
 }) {
-  const submitVerdict = useChatStore((s) => s.submitVerdict);
+  const submitVerdict = useProjectsStore((s) => s.submitVerdict);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -68,7 +68,7 @@ export function DeliveryVerdictActions({
       // 服务端四条拒收都带可执行的处置(不是交付物 / 已收口 / 还没交付给你 /
       // 理由太长)。store 把 message 放进了 `error`,这里如实显示 ——
       // 一个点了没反应的按钮比一句「为什么不行」坏得多。
-      setFailed(useChatStore.getState().error?.message ?? "没能提交 —— 这次裁决没有落库。");
+      setFailed(useProjectsStore.getState().error?.message ?? "没能提交 —— 这次裁决没有落库。");
       return;
     }
     setNote("");

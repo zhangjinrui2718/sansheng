@@ -10,6 +10,12 @@
  *      所以这里跨边界对一遍(`validateCadence` 是服务端那份)。
  *   ④ 读失败由 `DataState` 说(「加载失败」),不渲染成「还没有职责」—— 外壳那一层
  *      没法静态渲染,用源码级哨兵钉住;列表与表单是只收参数的,真渲染。
+ *
+ * ── 2026-12-06(领域模型重构批 4):这次迁移换了什么键 ─────────────
+ * `stores/chat.ts` 拆成三域:④ 里那一条接线哨兵指向的回合刷新信号从
+ * `useChatStore((s) => s.projectRevision)` 换成项目域的
+ * `useProjectsStore((s) => s.projectRevision)`(`web/src/lib/data.ts` 的
+ * `useDuties` 现在读它)。其余判据一条没动。
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -253,7 +259,8 @@ describe("职责 · 接线(源码级哨兵)", () => {
     expect(section).toContain("useDuties(");
     const data = read("web/src/lib/data.ts");
     const hook = data.slice(data.indexOf("export function useDuties("));
-    expect(hook.slice(0, hook.indexOf("}\n}"))).toContain("useChatStore((s) => s.projectRevision)");
+    // 批 4:回合刷新信号在项目域(`stores/projects.ts`),不再有单一的大 store。
+    expect(hook.slice(0, hook.indexOf("}\n}"))).toContain("useProjectsStore((s) => s.projectRevision)");
     expect(hook.slice(0, hook.indexOf("}\n}"))).toContain("[revision, extra]");
   });
 

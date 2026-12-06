@@ -15,7 +15,7 @@ import { Help } from "@/components/ui/Help";
 import { RedInline } from "@/components/ui/primitives";
 import { DataState, remoteOf } from "@/components/ui/DataState";
 import { useSettingsStore } from "@/stores/settings";
-import { useChatStore } from "@/stores/chat";
+import { useProjectsStore } from "@/stores/projects";
 import { useFeishuStatus } from "@/lib/data";
 import { errorMessage } from "@/lib/api";
 import { fmtTime } from "@/lib/vocab";
@@ -63,7 +63,7 @@ export function FeishuSection() {
       await saveSettings({ ...settings, feishu: next });
       setFolderDraft(null);
       // 交付物页读「开关开着没有」与「飞书通不通」—— 让它重拉。
-      useChatStore.setState((s) => ({ projectsRevision: s.projectsRevision + 1 }));
+      useProjectsStore.setState((s) => ({ projectsRevision: s.projectsRevision + 1 }));
     } catch (e) {
       setProblem(errorMessage(e));
     } finally {

@@ -6,7 +6,7 @@
  * 2026-11-10 用户报:「和业务经理聊天的时候 没有停止对话的能力」。
  *
  * 前端那一侧的修法是:中断入口的可见性改读**服务端那份运行态**
- * (`GET /api/intake/live` / `GET /live`)。⇒ **这条链子的服务端那一端必须真的成立**:
+ * (`GET /api/conversations/:id/live` / `GET /api/projects/:id/live`)。⇒ **这条链子的服务端那一端必须真的成立**:
  *
  *   ① 甲方那条消息真的让业务经理跑起来时,`/live` 必须**报出**这一轮
  *      (带 `trigger: {kind:"user"}` —— 前端靠它分「甲方通道」与「内部」);
@@ -15,7 +15,8 @@
  *      (**自信的假话**:看起来能停,其实停不了)。
  *
  * ⚠️ 这两条**不是**读实现自己的中间变量算出来的:这里走**真 HTTP 端点**
- * (`GET /api/intake/live`)与**真 WS 指令**(`interrupt`),中间只假了 SDK 会话
+ * (`GET /api/conversations/:id/live`)与**真 WS 指令**(`interrupt`,按对话 id),
+ * 中间只假了 SDK 会话
  * (假会话不自己收敛 —— 它只在 `abort()` 时收敛,于是那一轮会一直「在跑」,
  * 正好是本文件要观察的现场)。
  */
@@ -31,7 +32,8 @@ import { createPlatformHost, type PlatformHost } from "../../src/platform/host/s
 import { attachHub } from "../../src/platform/transport/hub.js";
 import { listProviders } from "../../src/platform/runtime/agentRuntime/pi/providers.js";
 import type { CreateSessionFn } from "../../src/platform/runtime/agentRuntime/pi/session.js";
-import type { IntakeLiveView } from "@shared/types/platform.js";
+import type { ConversationLiveView } from "@shared/types/platform.js";
+import { createConversation } from "../../src/platform/storage/repo/conversations.js";
 
 let dataDir: string;
 let host: PlatformHost | undefined;
@@ -125,7 +127,9 @@ function makeFakeSession(): {
 async function startHost(): Promise<{
   fake: ReturnType<typeof makeFakeSession>;
   send: (cmd: unknown) => void;
-  live: () => Promise<IntakeLiveView>;
+  /** 这条没挂项目的对话(协议按 id 说话;`live()` 读的就是它)。 */
+  convId: string;
+  live: () => Promise<ConversationLiveView>;
   /** 这条 WS 收到的全部事件(断言「中断不该报 error」时要看)。 */
   events: Array<Record<string, unknown>>;
 }> {
@@ -139,6 +143,8 @@ async function startHost(): Promise<{
     version: "test",
     createSession,
   });
+  // 这条用例里那条没挂项目的对话(批 4 起没有 `/api/intake/live` —— 运行态按对话读)
+  const convId = createConversation(host.booted.deps.db, { id: "s_open_interrupt_live", createdAt: 1 }).id;
   const started = serve({ fetch: host.app.fetch, port: 0, hostname: "127.0.0.1" });
   server = started as unknown as Server;
   await new Promise<void>((r) => started.once("listening", () => r()));
@@ -163,9 +169,10 @@ async function startHost(): Promise<{
     fake,
     events,
     send: (cmd: unknown) => ws!.send(JSON.stringify(cmd)),
+    convId,
     live: async () => {
-      const res = await fetch(`${baseUrl}/api/intake/live`);
-      const body = (await res.json()) as { live: IntakeLiveView };
+      const res = await fetch(`${baseUrl}/api/conversations/${convId}/live`);
+      const body = (await res.json()) as { live: ConversationLiveView };
       return body.live;
     },
   };
@@ -182,14 +189,14 @@ async function waitFor(label: string, pred: () => boolean, timeoutMs = 5000): Pr
 
 describe("中断 · 运行态快照与它必须对得上", () => {
   it("甲方那条消息真的跑起来 ⇒ `/live` 报出这一轮(带 `trigger: {kind:\"user\"}`)", async () => {
-    const { fake, send, live } = await startHost();
+    const { fake, send, live, convId } = await startHost();
 
     // 起点:一个人都没在跑(快照是**读到了**的 0,不是「读不到」)
     const before = await live();
     expect(before.runtime).toBe("host");
     expect(before.turns).toEqual([]);
 
-    send({ type: "send", projectId: null, content: "你好" });
+    send({ type: "send", conversationId: convId, content: "你好" });
     await waitFor("回合真的开始跑", () => fake.state.promptCalls === 1);
 
     const during = await live();
@@ -203,12 +210,12 @@ describe("中断 · 运行态快照与它必须对得上", () => {
   });
 
   it("中断之后 ⇒ 这一轮**从快照里消失**(否则界面一直亮着一个按了没用的按钮)", async () => {
-    const { fake, send, live } = await startHost();
-    send({ type: "send", projectId: null, content: "你好" });
+    const { fake, send, live, convId } = await startHost();
+    send({ type: "send", conversationId: convId, content: "你好" });
     await waitFor("回合真的开始跑", () => fake.state.promptCalls === 1);
     expect((await live()).turns).toHaveLength(1);
 
-    send({ type: "interrupt", projectId: null });
+    send({ type: "interrupt", conversationId: convId });
     await waitFor("abort() 真的被调到", () => fake.state.abortCalls === 1);
 
     // 闩释放之后,快照必须回到「一个人都没在跑」
@@ -222,11 +229,11 @@ describe("中断 · 运行态快照与它必须对得上", () => {
   });
 
   it("模型还没开口就被中断 ⇒ **不报「这一回合没有回答甲方」**(2026-11-28 真机:按一次停止就弹一条 error)", async () => {
-    const { fake, send, events } = await startHost();
-    send({ type: "send", projectId: null, content: "你好" });
+    const { fake, send, events, convId } = await startHost();
+    send({ type: "send", conversationId: convId, content: "你好" });
     await waitFor("回合真的开始跑", () => fake.state.promptCalls === 1);
 
-    send({ type: "interrupt", projectId: null });
+    send({ type: "interrupt", conversationId: convId });
     await waitFor("abort() 真的被调到", () => fake.state.abortCalls === 1);
     await waitFor("回合收尾(agent_end)", () => events.some((e) => e.type === "agent_end"));
     // 收尾之后的广播(error 与 agent_end 在同一个同步段里发出,这里再让出一拍)

@@ -17,7 +17,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Help } from "@/components/ui/Help";
 import { DataState, remoteListOf } from "@/components/ui/DataState";
 import { EmptyState, Pill, RedInline } from "@/components/ui/primitives";
-import { useChatStore } from "@/stores/chat";
+import { useProjectsStore } from "@/stores/projects";
 import * as api from "@/lib/api";
 import { errorMessage } from "@/lib/api";
 import { useDuties } from "@/lib/data";
@@ -183,7 +183,7 @@ export function DutySection() {
   function refresh(): void {
     setExtra((n) => n + 1);
     // 新建会多出一个项目、暂停 / 启用会改项目状态 —— 左栏那份列表也要重拉
-    useChatStore.setState((s) => ({ projectsRevision: s.projectsRevision + 1 }));
+    useProjectsStore.setState((s) => ({ projectsRevision: s.projectsRevision + 1 }));
   }
 
   async function submit(): Promise<void> {

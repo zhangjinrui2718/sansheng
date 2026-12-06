@@ -6,7 +6,7 @@
  * UI 标签」的规则也不一致。这里统一成几何字形。
  */
 import { useState } from "react";
-import type { Block } from "@/stores/chat";
+import type { Block } from "@/stores/conversations";
 
 interface Props {
   block: Extract<Block, { kind: "tool" }>;

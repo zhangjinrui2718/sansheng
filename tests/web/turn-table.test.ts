@@ -26,22 +26,21 @@
  * 的已知边界)。**流式期间「同时看到两轮」是 A3 的渲染改动** —— 本文件只钉数据层。
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { inFlightTurns, useChatStore } from "../../web/src/stores/chat.js";
+import { applyEvent } from "../../web/src/stores/events.js";
+import { useConnectionStore } from "../../web/src/stores/connection.js";
+import { inFlightTurns, useConversationsStore } from "../../web/src/stores/conversations.js";
+import { openFixtureConversation, resetStores } from "./_store";
 
 const P = "p-turn-table";
+/** 此刻打开的这条对话(挂在 P 上)—— 消息类事件的 `sessionId` 说的是它。 */
+const C = "c-turn-table";
 /** 业务经理 / 项目经理 —— 两个不同作者,用来验 `agentId` 真的分得开(§2.10.2)。 */
 const BM = "ag_bm";
 const PM = "ag_pm";
 
 beforeEach(() => {
-  useChatStore.setState({
-    turns: [],
-    inFlight: {},
-    inFlightOrder: [],
-    currentTurn: null,
-    lastUserEchoId: null,
-    currentUsage: { input: 0, output: 0 },
-  });
+  resetStores();
+  openFixtureConversation({ id: C, projectId: P });
 });
 
 /** 只取断言关心的三样:轮的身份、谁说的、块。 */
@@ -51,62 +50,58 @@ function shape(turns: ReadonlyArray<{ id: string; agentId: string | null; blocks
 
 describe("A2 · §2.10.3 那段序列必须产出两轮", () => {
   it("msgA 的正文 + msgB 的播报各自独立,不再是合并的一条", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "msgA", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
-    s.applyEvent({ type: "delta", projectId: P, messageId: "msgA", text: "AAA" });
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "msgA", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "msgA", text: "AAA" });
     // 回合中途的播报:一整套独立信封
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "msgB", role: "assistant", agentId: BM , source: "broadcast"});
-    s.applyEvent({ type: "delta", projectId: P, messageId: "msgB", text: "播报" });
-    s.applyEvent({ type: "message_end", projectId: P, messageId: "msgB" });
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "msgB", role: "assistant", agentId: BM , source: "broadcast"});
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "msgB", text: "播报" });
+    applyEvent({ type: "message_end", projectId: P, sessionId: C, messageId: "msgB" });
     // 播报之后,msgA 的正文继续流
-    s.applyEvent({ type: "delta", projectId: P, messageId: "msgA", text: "BBB" });
-    s.applyEvent({ type: "agent_end", projectId: P, ts: 0 });
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "msgA", text: "BBB" });
+    applyEvent({ type: "agent_end", projectId: P, sessionId: C, ts: 0 });
 
-    expect(shape(useChatStore.getState().turns)).toEqual([
+    expect(shape(useConversationsStore.getState().turns)).toEqual([
       { id: "msgA", agentId: BM, blocks: [{ kind: "text", text: "AAABBB" }] },
       { id: "msgB", agentId: BM, blocks: [{ kind: "text", text: "播报" }] },
     ]);
   });
 
   it("流式期间两轮**同时**在轮表里(数据层不丢字;屏幕上同时看到两轮 = A3)", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "msgA", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
-    s.applyEvent({ type: "delta", projectId: P, messageId: "msgA", text: "AAA" });
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "msgB", role: "assistant", agentId: BM , source: "broadcast"});
-    s.applyEvent({ type: "delta", projectId: P, messageId: "msgB", text: "播报" });
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "msgA", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "msgA", text: "AAA" });
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "msgB", role: "assistant", agentId: BM , source: "broadcast"});
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "msgB", text: "播报" });
 
-    expect(shape(inFlightTurns(useChatStore.getState()))).toEqual([
+    expect(shape(inFlightTurns(useConversationsStore.getState()))).toEqual([
       { id: "msgA", agentId: BM, blocks: [{ kind: "text", text: "AAA" }] },
       { id: "msgB", agentId: BM, blocks: [{ kind: "text", text: "播报" }] },
     ]);
     // 还没收口 —— 一条都不该提前进 turns
-    expect(useChatStore.getState().turns).toEqual([]);
+    expect(useConversationsStore.getState().turns).toEqual([]);
   });
 });
 
 describe("A2 · 同一 messageId 连续追加 / 不同 messageId 交错互不污染", () => {
   it("同一 messageId 的 delta 连续追加到同一轮", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "m1", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m1", text: "一" });
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m1", text: "二" });
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m1", text: "三" });
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "m1", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m1", text: "一" });
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m1", text: "二" });
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m1", text: "三" });
 
-    expect(useChatStore.getState().inFlight["m1"]?.blocks).toEqual([
+    expect(useConversationsStore.getState().inFlight["m1"]?.blocks).toEqual([
       { kind: "text", text: "一二三" },
     ]);
   });
 
   it("两条消息交错到达:各自只进自己那一轮", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "m1", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "m2", role: "assistant", agentId: PM , source: "turn", trigger: { kind: "todo", todoKind: "execute_work" }});
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m1", text: "1" });
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m2", text: "2" });
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m1", text: "3" });
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m2", text: "4" });
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "m1", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "m2", role: "assistant", agentId: PM , source: "turn", trigger: { kind: "todo", todoKind: "execute_work" }});
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m1", text: "1" });
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m2", text: "2" });
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m1", text: "3" });
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m2", text: "4" });
 
-    const st = useChatStore.getState();
+    const st = useConversationsStore.getState();
     expect(st.inFlight["m1"]?.blocks).toEqual([{ kind: "text", text: "13" }]);
     expect(st.inFlight["m2"]?.blocks).toEqual([{ kind: "text", text: "24" }]);
     // 交错不改变**开始顺序**(agent_end flush 时靠它,不能用 startedAt 推)
@@ -117,14 +112,13 @@ describe("A2 · 同一 messageId 连续追加 / 不同 messageId 交错互不污
   });
 
   it("思考流与正文流交错时也各自分轮(7-I:两条流永不混流)", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "m1", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
-    s.applyEvent({ type: "thinking_delta", projectId: P, messageId: "m1", text: "想1" });
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m1", text: "说1" });
-    s.applyEvent({ type: "thinking_delta", projectId: P, messageId: "m1", text: "想2" });
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m1", text: "说2" });
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "m1", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
+    applyEvent({ type: "thinking_delta", projectId: P, sessionId: C, messageId: "m1", text: "想1" });
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m1", text: "说1" });
+    applyEvent({ type: "thinking_delta", projectId: P, sessionId: C, messageId: "m1", text: "想2" });
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m1", text: "说2" });
 
-    expect(useChatStore.getState().inFlight["m1"]?.blocks).toEqual([
+    expect(useConversationsStore.getState().inFlight["m1"]?.blocks).toEqual([
       { kind: "thinking", text: "想1" },
       { kind: "text", text: "说1" },
       { kind: "thinking", text: "想2" },
@@ -135,101 +129,99 @@ describe("A2 · 同一 messageId 连续追加 / 不同 messageId 交错互不污
 
 describe("A2 · message_end 只收口它自己那一轮", () => {
   it("收口 m2 时 m1 仍在流,且 m1 的迟到 delta 只进 m1", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "m1", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "m2", role: "assistant", agentId: BM , source: "broadcast"});
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m2", text: "播报" });
-    s.applyEvent({ type: "message_end", projectId: P, messageId: "m2" });
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "m1", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "m2", role: "assistant", agentId: BM , source: "broadcast"});
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m2", text: "播报" });
+    applyEvent({ type: "message_end", projectId: P, sessionId: C, messageId: "m2" });
 
-    const st = useChatStore.getState();
+    const st = useConversationsStore.getState();
     expect(st.inFlight["m2"]?.isStreaming).toBe(false);
     // **m1 没被顺手收口**
     expect(st.inFlight["m1"]?.isStreaming).toBe(true);
 
     // 收口之后 m1 的正文照旧进它自己那一轮,m2 一个字都不该多
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m1", text: "后半段" });
-    const st2 = useChatStore.getState();
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m1", text: "后半段" });
+    const st2 = useConversationsStore.getState();
     expect(st2.inFlight["m1"]?.blocks).toEqual([{ kind: "text", text: "后半段" }]);
     expect(st2.inFlight["m2"]?.blocks).toEqual([{ kind: "text", text: "播报" }]);
   });
 
   it("没人宣布过的 messageId:delta / thinking_delta / message_end 一律丢弃(不猜角色)", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m-ghost", text: "无主正文" });
-    s.applyEvent({ type: "thinking_delta", projectId: P, messageId: "m-ghost", text: "无主推理" });
-    s.applyEvent({
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m-ghost", text: "无主正文" });
+    applyEvent({ type: "thinking_delta", projectId: P, sessionId: C, messageId: "m-ghost", text: "无主推理" });
+    applyEvent({
       type: "message_end",
       projectId: P,
+      sessionId: C,
       messageId: "m-ghost",
-      usage: { input: 7, output: 7 },
+      usage: { input: 7, output: 7, cacheRead: 0 },
     });
 
-    const st = useChatStore.getState();
+    const st = useConversationsStore.getState();
     expect(st.turns).toEqual([]);
     expect(st.inFlight).toEqual({});
     expect(st.inFlightOrder).toEqual([]);
     expect(st.currentTurn).toBeNull();
     // 连 usage 都不记 —— 没有那一轮就没有可收的口(§2.10.3 的「收口」是逐轮的)
-    expect(st.currentUsage).toEqual({ input: 0, output: 0 });
+    expect(useConnectionStore.getState().currentUsage).toEqual({ input: 0, output: 0 });
   });
 });
 
 describe("A2 · agentId 存进轮里(A3 用它过滤与标注,A2 不做过滤)", () => {
   it("两个能建轮的事件都带上作者;agent_end flush 之后仍在", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "m-bm", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
-    s.applyEvent({ type: "delta", projectId: P, messageId: "m-bm", text: "我来收敛" });
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "m-bm", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
+    applyEvent({ type: "delta", projectId: P, sessionId: C, messageId: "m-bm", text: "我来收敛" });
     // tool_start 自己也能建轮 —— 它是 agentId 的另一个构造点(§2.10.2)
-    s.applyEvent({
+    applyEvent({
       type: "tool_start",
       projectId: P,
+      sessionId: C,
       messageId: "m-pm",
       agentId: PM,
       tool: { id: "t1", name: "decompose_project" },
     });
-    s.applyEvent({ type: "agent_end", projectId: P, ts: 0 });
+    applyEvent({ type: "agent_end", projectId: P, sessionId: C, ts: 0 });
 
-    expect(useChatStore.getState().turns.map((t) => [t.id, t.agentId])).toEqual([
+    expect(useConversationsStore.getState().turns.map((t) => [t.id, t.agentId])).toEqual([
       ["m-bm", BM],
       ["m-pm", PM],
     ]);
   });
 
   it("tool_start **不改写**已有轮的作者(身份在建轮那一刻就定了)", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "m1", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
-    s.applyEvent({
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "m1", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
+    applyEvent({
       type: "tool_start",
       projectId: P,
+      sessionId: C,
       messageId: "m1",
       // 信封上永远是同一个作者;这里故意给一个不同的值,钉住「以建轮那一刻为准」
       agentId: PM,
       tool: { id: "t1", name: "board_write" },
     });
 
-    expect(useChatStore.getState().inFlight["m1"]?.agentId).toBe(BM);
+    expect(useConversationsStore.getState().inFlight["m1"]?.agentId).toBe(BM);
   });
 
   it("tool_end 只改它自己那个 messageId 的工具卡", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: P, messageId: "m1", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
-    s.applyEvent({
-      type: "tool_start", projectId: P, messageId: "m1", agentId: BM,
+    applyEvent({ type: "message_start", projectId: P, sessionId: C, messageId: "m1", role: "assistant", agentId: BM , source: "turn", trigger: { kind: "user" }});
+    applyEvent({
+      type: "tool_start", projectId: P, sessionId: C, messageId: "m1", agentId: BM,
       tool: { id: "t1", name: "board_write" },
     });
-    s.applyEvent({
-      type: "message_start", projectId: P, messageId: "m2", role: "assistant", agentId: PM, source: "turn", trigger: { kind: "todo", todoKind: "execute_work" },
+    applyEvent({
+      type: "message_start", projectId: P, sessionId: C, messageId: "m2", role: "assistant", agentId: PM, source: "turn", trigger: { kind: "todo", todoKind: "execute_work" },
     });
-    s.applyEvent({
-      type: "tool_start", projectId: P, messageId: "m2", agentId: PM,
+    applyEvent({
+      type: "tool_start", projectId: P, sessionId: C, messageId: "m2", agentId: PM,
       tool: { id: "t2", name: "board_read" },
     });
-    s.applyEvent({
-      type: "tool_end", projectId: P, messageId: "m1",
+    applyEvent({
+      type: "tool_end", projectId: P, sessionId: C, messageId: "m1",
       tool: { id: "t1", name: "board_write", result: "ok" },
     });
 
-    const st = useChatStore.getState();
+    const st = useConversationsStore.getState();
     expect(st.inFlight["m1"]?.blocks).toEqual([
       { kind: "tool", tool: { id: "t1", name: "board_write", result: "ok" } },
     ]);
@@ -242,19 +234,21 @@ describe("A2 · agentId 存进轮里(A3 用它过滤与标注,A2 不做过滤)",
 
 // ── REST 回填那条路径(§2.10.1:「`messageToTurn` 拿到又丢掉」)──────────
 //
-// `agentId` 有两个来源:WS 建轮(上面)+ 取回业务经理那条流时的 REST 回填
-// (`loadBmStream`;2026-12-05 起对话不再按项目切)。只补前者的话,**刷新一次作者就没了**
+// `agentId` 有两个来源:WS 建轮(上面)+ 取回这条对话的消息时的 REST 回填
+// (`openConversation` → `loadConversation`;2026-12-06 起读面是单条对话的
+// `GET /api/conversations/:id/messages`)。只补前者的话,**刷新一次作者就没了**
 // —— 而 A3 要靠它标注。
 describe("A2 · REST 回填也把 agentId 带进轮里", () => {
   afterAll(() => {
     vi.unstubAllGlobals();
   });
 
-  it("loadBmStream 拉回的消息按 SessionMessageView.agentId 落轮(null = 甲方)", async () => {
-    useChatStore.getState().reset();
+  it("loadConversation 拉回的消息按 SessionMessageView.agentId 落轮(null = 甲方)", async () => {
+    resetStores();
     const routes: Record<string, unknown> = {
-      // 流读面(`GET /api/bm/messages`):行 = `SessionMessageView` + 项目名 / 线名 / 线种类
-      "/bm/messages": {
+      // 单条对话的读面(`GET /api/conversations/:id/messages`):行 = `SessionMessageView` + 项目名 / 对话标题 / 对话种类
+      "/conversations/s_main/messages": {
+        conversation: { id: "s_main", kind: "project", projectId: "p-rest", archivedAt: null, title: "已有项目" },
         messages: [
           // ⚠️ `origin` 是 `SessionMessageView` 的**必填**字段(W3-①,migration 019):
           // REST 回填现在照抄库里的封套。漏了它 `channelOf` 会抛一个看不出是哪条
@@ -274,14 +268,14 @@ describe("A2 · REST 回填也把 agentId 带进轮里", () => {
       return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(routes[path]) };
     });
 
-    await useChatStore.getState().loadBmStream("p-rest");
+    await useConversationsStore.getState().openConversation("s_main");
 
-    expect(useChatStore.getState().turns.map((t) => [t.id, t.agentId])).toEqual([
+    expect(useConversationsStore.getState().turns.map((t) => [t.id, t.agentId])).toEqual([
       ["m1", "ag_wk"],
       ["m2", null],
     ]);
     // ⚠️ 正样本自检:每条轮都记着**它落在哪条线**上(migration 024)。
     // 不写这一条,「模型在 A 线说的话出现在 B 线面板」就会长得像一段正常回复。
-    expect(useChatStore.getState().turns.map((t) => t.sessionId)).toEqual(["s_main", "s_main"]);
+    expect(useConversationsStore.getState().turns.map((t) => t.sessionId)).toEqual(["s_main", "s_main"]);
   });
 });

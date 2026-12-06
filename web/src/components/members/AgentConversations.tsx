@@ -34,7 +34,7 @@
  *
  * 忙闩答的是「**有没有回合在跑**」(宿主内存,重启即清零),它**不带 sessionId
  * 也不带内容** —— 用它只能显示一个「在跑」的灯,给不了「他在说什么」。
- * 用户要的是内容,所以这里取 WS 在飞轮(`stores/chat.ts` 的 `inFlight`),
+ * 用户要的是内容,所以这里取 WS 在飞轮(`stores/conversations.ts` 的 `inFlight`),
  * 它**带 agentId / sessionId / 正文块**。
  * ⚠️ 代价要说清:**WS 断流时这一块会空** —— 那时界面如实说「实时流读不到」,
  * 而**已完成的那部分照常显示**(它来自库,与 WS 无关)。
@@ -48,7 +48,7 @@ import { Pill } from "@/components/ui/primitives";
 import { DataState, remoteListOf } from "@/components/ui/DataState";
 import { Markdown } from "@/features/chat/Markdown";
 import { useAgentConversations } from "@/lib/data";
-import { inFlightTurns, useChatStore, type Turn } from "@/stores/chat";
+import { inFlightTurns, useConversationsStore, type Turn } from "@/stores/conversations";
 import { MESSAGE_KIND_LABEL, fmtTime } from "@/lib/vocab";
 
 /** 一条对话线的读法:**它叫什么**。`null` = 甲方没起名 ⇒ 显示「对话」,不编一个。 */
@@ -102,8 +102,8 @@ export function AgentConversations({
   const conv = useAgentConversations(projectId, agentId, sessionId);
   // ⚠️ 选择器只取**引用稳定**的字段:`inFlightTurns(s)` 每次调用都返回新数组,
   // 直接放进 selector 会让 zustand 每次都认为状态变了(与 `MessageList` 同一条)。
-  const inFlight = useChatStore((s) => s.inFlight);
-  const inFlightOrder = useChatStore((s) => s.inFlightOrder);
+  const inFlight = useConversationsStore((s) => s.inFlight);
+  const inFlightOrder = useConversationsStore((s) => s.inFlightOrder);
   const live = useMemo(
     () =>
       inFlightTurns({ inFlight, inFlightOrder }).filter(

@@ -29,7 +29,11 @@ TEST_FILES = [
 DATA = "web/src/lib/data.ts"
 COMPOSER = "web/src/features/chat/ChatComposer.tsx"
 SURFACE = "web/src/features/chat/ChatSurface.tsx"
-STORE = "web/src/stores/chat.ts"
+# (2026-12-06 领域模型重构批 4:旧的大 store `stores/chat.ts` 已删除、拆成三域 ——
+#  发送 / 中断 / 运行态补问在对话域 `stores/conversations.ts`;事件分派(error=busy、
+#  busy 拒收过期)与断线对账在跨域的 `stores/events.ts`。变异点跟着各自的家走。)
+CONV = "web/src/stores/conversations.ts"
+EVENTS = "web/src/stores/events.ts"
 WS = "web/src/lib/ws.ts"
 SERVE = "src/platform/host/serve.ts"
 
@@ -65,21 +69,22 @@ CASES = [
     ),
     (
         "M5 `runtime !== \"host\"` 不再看(把「读不到」说成「一个人都没在跑」)",
-        STORE,
-        # (2026-12-05 批 1.2 store:两个读面(接待 / 项目)收进 `liveTurnsOfContext`,
-        #  「读不到」在那儿统一交回 `null` —— 变异点跟着搬,判据还是那一条。)
+        CONV,
+        # (2026-12-06 批 4 重定锚:store 拆三域,两个读面收进对话域的 `liveTurnsOfContext`,
+        #  「读不到」在那儿统一交回 `null` —— 判据还是那一条。)
         [(
-            "  const live = (await api.getProjectLive(projectId)).live;\n"
+            "  const live = (await api.getProjectLive(target.projectId)).live;\n"
             "  if (live.runtime !== \"host\") return null;\n",
-            "  const live = (await api.getProjectLive(projectId)).live;\n",
+            "  const live = (await api.getProjectLive(target.projectId)).live;\n",
         )],
     ),
     (
         "M6 服务端说「他正忙着」不再记成运行态证据(于是又没有中断入口)",
-        STORE,
+        EVENTS,
+        # (2026-12-06 批 4 重定锚:`applyEvent` 的 error 分支搬到跨域的 `stores/events.ts`。)
         [(
-            '        if (e.error.code === "busy") {',
-            '        if (e.error.code === "__never__") {',
+            '      if (e.error.code === "busy") {',
+            '      if (e.error.code === "__never__") {',
         )],
     ),
     (
@@ -89,10 +94,11 @@ CASES = [
     ),
     (
         "M8 「他正忙着」那条拒收不过期(「他在跑」变成一句过期的事实)",
-        STORE,
+        EVENTS,
+        # (2026-12-06 批 4 重定锚:`agent_end` 的收口在 `stores/events.ts`,且只收**当前这条对话**的。)
         [(
-            '            error: s.error?.code === "busy" ? null : s.error,',
-            "            error: s.error,",
+            '              error: s.error?.code === "busy" ? null : s.error,',
+            "              error: s.error,",
         )],
     ),
     (
@@ -172,7 +178,8 @@ CASES = [
     ),
     (
         "M15 按下停止之后不再补问运行态(那盏灯与按钮一直亮着,按下去只被幂等忽略)",
-        STORE,
+        CONV,
+        # (2026-12-06 批 4 重定锚:`sendInterrupt` 在对话域 `stores/conversations.ts`。)
         [(
             "    void get().refreshRunning();\n    return true;\n  },",
             "    return true;\n  },",
@@ -223,21 +230,24 @@ CASES = [
     ),
     (
         "M19 发送失败时**不撤乐观上屏**(那句话留在屏幕上,假装到了)",
-        STORE,
+        CONV,
+        # (2026-12-06 批 4 重定锚:`sendMessage` 在对话域;发话按对话 `{ type: "send", conversationId, content }`。)
         [(
-            "    const delivered = socket.sendToProject(intakeActive ? null : projectId, text, line ?? undefined);\n"
+            "    const delivered = socket.send({ type: \"send\", conversationId, content: text });\n"
             "    if (!delivered) {",
-            "    const delivered = socket.sendToProject(intakeActive ? null : projectId, text, line ?? undefined);\n"
+            "    const delivered = socket.send({ type: \"send\", conversationId, content: text });\n"
             "    if (delivered) {",
         )],
     ),
     (
         "M20 中断失败时也回报「发出去了」(用户按了没反应,界面还说没事)",
-        STORE,
+        CONV,
+        # (2026-12-06 批 4 重定锚:`sendInterrupt` 在对话域;中断按对话
+        #  `{ type: "interrupt", conversationId, channel: "client" }`。)
         [(
-            '    const delivered = socket.interrupt(intakeActive ? null : projectId, "client");\n'
+            "    const delivered = socket.send({ type: \"interrupt\", conversationId, channel: \"client\" });\n"
             "    if (!delivered) {",
-            '    const delivered = socket.interrupt(intakeActive ? null : projectId, "client");\n'
+            "    const delivered = socket.send({ type: \"interrupt\", conversationId, channel: \"client\" });\n"
             "    if (delivered) {",
         )],
     ),
@@ -265,11 +275,12 @@ CASES = [
     ),
     (
         "M23 重连之后不对账(本地那张轮表永远留着过期的那几轮)",
-        STORE,
-        # (2026-12-05 批 1.2 store:对账改成跨上下文 —— 过期轮先攒进一个集合,`size > 0` 才收。)
+        EVENTS,
+        # (2026-12-06 批 4 重定锚:对账 `resyncAfterReconnect` 搬到跨域的 `stores/events.ts`,
+        #  过期轮先攒进一个集合,`size > 0` 才收。)
         [(
-            "    if (stale.size > 0) {\n      const kept = (",
-            "    if (stale.size < 0) {\n      const kept = (",
+            "  if (stale.size > 0) {\n    useConversationsStore.setState((s) => {",
+            "  if (stale.size < 0) {\n    useConversationsStore.setState((s) => {",
         )],
     ),
     # ── 第四波(2026-11-11):范围收窄 ─────────────────────────────
@@ -297,10 +308,12 @@ CASES = [
     ),
     (
         "M26 传输层把 channel 丢了(指令到了服务端,却退化成停全部)",
-        WS,
+        CONV,
+        # (2026-12-06 批 4 重定锚:`ws.ts` 的两个按项目便捷方法已删、只剩 `send(cmd)` 一个入口,
+        #  `channel: "client"` 由对话域的 `sendInterrupt` 放进命令 —— 「channel 原样上线」的现场跟着搬。)
         [(
-            '    return this.send({ type: "interrupt", projectId, ...(channel ? { channel } : {}) });',
-            '    return this.send({ type: "interrupt", projectId });',
+            "    const delivered = socket.send({ type: \"interrupt\", conversationId, channel: \"client\" });",
+            "    const delivered = socket.send({ type: \"interrupt\", conversationId });",
         )],
     ),
 ]

@@ -32,17 +32,16 @@
  * 的夹具都补上了 `source` / `trigger`,**判据本身一个字没改** —— 输入框与显示
  * 仍然是同一条 `channelOf`。
  *
- * ── 正负样本(本项目纪律:必须命中的 + 必须不命中的,两个都对上才算判据没坏)──
+ * ── 2026-12-06(领域模型重构批 4):这次迁移换了什么键 ────────────────
  *
- *   正样本:只有 wk 在飞 → 不是 streaming(输入框可用)
- *   正样本:bm 在飞 → 是 streaming(对方正在回答)
- *   负样本:一个内部轮 + 一个 client 轮同时在飞 → **仍然算对方在回答**
- *          (证明它不是「只要有内部轮就放行」)
- *   负样本:平台通知(kind=system)在飞 → 不算任何一侧的活动,不算对方在回答
- *
- * ⚠️ 一条**刻意钉住成因**的断言:wk 在飞时,`ChatState.status`(传输级那一位)
- * **仍然是** `"streaming"`。这一位没有消失 —— 它是「有人在跑」的真话,
- * 而「对方在回答」的判据不再读它。谁要是把判据改回「读 status」,下面第一条就红。
+ * `stores/chat.ts` 拆成三域,本文件换的是键,判据一条没动:
+ *   - 事件夹具补 `sessionId`(消息类事件必填,= 对话 id);
+ *   - 「当前上下文」从单一的「当前项目指针」换成 **(对话挂的项目,打开的那条对话)**
+ *     两个键 —— `channelActivityOf` 的调用随之带上对话 id 作线过滤(与 ChatSurface
+ *     同形);「别的项目」的样本同时换了项目与对话,两个方向的恒等比较都还在;
+ *   - 「接待会话」现场换成**没挂项目的对话**(`openFixtureConversation({ id, projectId: null })`);
+ *   - store 换域:`applyEvent` 在 `stores/events.ts`,轮表与 `status` 在
+ *     `useConversationsStore`(头部现场里那条 `stores/chat.ts` 是历史现场,原样保留)。
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { createElement } from "react";
@@ -54,17 +53,25 @@ import {
   surfaceStatusOf,
   type ChannelContext,
 } from "@/lib/data";
-import { inFlightTurns, useChatStore, type Turn } from "@/stores/chat";
+import { applyEvent } from "../../web/src/stores/events.js";
+import { inFlightTurns, useConversationsStore, type Turn } from "../../web/src/stores/conversations.js";
+import { openFixtureConversation, resetStores } from "./_store";
 import { SurfaceStatusIndicator } from "@/features/chat/ChatSurface";
 
 const PA = "p-alpha";
 const PB = "p-beta";
+/** 打开的对话(挂在 PA 上)。 */
+const C_A = "c-alpha";
+/** PB 的项目对话 —— 「PB 自己那一边」的样本用它。 */
+const C_B = "c-beta";
+/** 没挂项目的对话(旧「接待会话」现场的对应物)。 */
+const C_OPEN = "c-open";
 
 /** 真机库的四个 agent(`runtime/org.ts` 的 ORG,跨项目共用同一组 id)。 */
 const MEMBERS: MemberView[] = [
   { id: "bm", role: "business_manager", displayName: "业务经理", specialization: null },
   { id: "pm", role: "project_manager", displayName: "项目经理", specialization: null },
-  { id: "wk", role: "worker", displayName: "工程师", specialization: "engineering" },
+  { id: "wk", role: "coding_worker", displayName: "工程师", specialization: "engineering" },
   { id: "qa", role: "quality_reviewer", displayName: "质检", specialization: null },
 ];
 
@@ -72,7 +79,7 @@ const MEMBERS: MemberView[] = [
 const ROLES: Array<{ role: ProjectRole; clientFacing: boolean }> = [
   { role: "business_manager", clientFacing: true },
   { role: "project_manager", clientFacing: false },
-  { role: "worker", clientFacing: false },
+  { role: "coding_worker", clientFacing: false },
   { role: "quality_reviewer", clientFacing: false },
 ];
 
@@ -98,9 +105,10 @@ function turn(
   role: Turn["role"],
   agentId: string | null,
   projectId: string | null,
+  sessionId: string = C_A,
 ): Turn {
   return {
-    id, projectId, role, agentId,
+    id, projectId, sessionId, role, agentId,
     blocks: [{ kind: "text", text: "x" }],
     startedAt: 0,
     origin: { source: "turn", trigger: { kind: "user" } },
@@ -108,80 +116,71 @@ function turn(
 }
 
 /** 现在在飞的轮(渲染层拿到的就是这一个列表)。 */
-const live = (): Turn[] => inFlightTurns(useChatStore.getState());
+const live = (): Turn[] => inFlightTurns(useConversationsStore.getState());
 
-/** 顶层判据:原始 status + 在飞的轮 → 顶部状态。 */
-function surface(contextKey: string | null, context: ChannelContext = ctx()) {
-  return surfaceStatusOf(useChatStore.getState().status, channelActivityOf(live(), context, contextKey));
+/** 顶层判据:原始 status + 在飞的轮 → 顶部状态。两个键与 ChatSurface 同形。 */
+function surface(contextKey: string | null, sessionKey: string, context: ChannelContext = ctx()) {
+  return surfaceStatusOf(
+    useConversationsStore.getState().status,
+    channelActivityOf(live(), context, contextKey, sessionKey),
+  );
 }
 
 /** 「甲方通道正在回答」那一半判据(2026-11-25 起不再禁用输入框,只决定措辞)。 */
-function clientBusy(contextKey: string | null, context: ChannelContext = ctx()): boolean {
-  return channelActivityOf(live(), context, contextKey).client.length > 0;
+function clientBusy(contextKey: string | null, sessionKey: string, context: ChannelContext = ctx()): boolean {
+  return channelActivityOf(live(), context, contextKey, sessionKey).client.length > 0;
 }
 
 beforeEach(() => {
-  useChatStore.setState({
-    projectId: PA,
-    intakeActive: false,
-    turns: [],
-    inFlight: {},
-    inFlightOrder: [],
-    currentTurn: null,
-    lastUserEchoId: null,
-    status: "idle",
-  });
+  resetStores();
+  openFixtureConversation({ id: C_A, projectId: PA });
 });
 
 describe("bug A · 只有内部角色在跑 ⇒ 输入框可用", () => {
   it("**正样本**:只有 wk 的轮在飞 → `status !== \"streaming\"`(输入框可用)", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: PA, messageId: "m-wk", role: "assistant", agentId: "wk" , source: "turn", trigger: { kind: "todo", todoKind: "execute_work" }});
-    s.applyEvent({ type: "delta", projectId: PA, messageId: "m-wk", text: "第 1 项做完了" });
+    applyEvent({ type: "message_start", projectId: PA, sessionId: C_A, messageId: "m-wk", role: "assistant", agentId: "wk" , source: "turn", trigger: { kind: "todo", todoKind: "execute_work" }});
+    applyEvent({ type: "delta", projectId: PA, sessionId: C_A, messageId: "m-wk", text: "第 1 项做完了" });
 
     // ⚠️ 成因还在(这一位是「有人在跑」的真话)—— 但它不再是输入框的判据。
-    expect(useChatStore.getState().status).toBe("streaming");
-    expect(useChatStore.getState().status, "传输级那一位仍是 streaming 是**现状**,不是修法").not.toBe("idle");
+    expect(useConversationsStore.getState().status).toBe("streaming");
+    expect(useConversationsStore.getState().status, "传输级那一位仍是 streaming 是**现状**,不是修法").not.toBe("idle");
 
     // 判据:内部通道不是甲方通道
-    expect(surface(PA)).toBe("internal");
-    expect(surface(PA)).not.toBe("streaming");
-    expect(clientBusy(PA)).toBe(false);
+    expect(surface(PA, C_A)).toBe("internal");
+    expect(surface(PA, C_A)).not.toBe("streaming");
+    expect(clientBusy(PA, C_A)).toBe(false);
   });
 
   it("**正样本**:pm 与 qa 在跑同样是 internal(不是只有 wk 特殊)", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: PA, messageId: "m-pm", role: "assistant", agentId: "pm" , source: "turn", trigger: { kind: "todo", todoKind: "decompose_project" }});
-    s.applyEvent({ type: "message_start", projectId: PA, messageId: "m-qa", role: "assistant", agentId: "qa" , source: "turn", trigger: { kind: "todo", todoKind: "review_work" }});
-    expect(surface(PA)).toBe("internal");
-    expect(clientBusy(PA)).toBe(false);
+    applyEvent({ type: "message_start", projectId: PA, sessionId: C_A, messageId: "m-pm", role: "assistant", agentId: "pm" , source: "turn", trigger: { kind: "todo", todoKind: "decompose_project" }});
+    applyEvent({ type: "message_start", projectId: PA, sessionId: C_A, messageId: "m-qa", role: "assistant", agentId: "qa" , source: "turn", trigger: { kind: "todo", todoKind: "review_work" }});
+    expect(surface(PA, C_A)).toBe("internal");
+    expect(clientBusy(PA, C_A)).toBe(false);
   });
 
   it("**正样本**:bm 的轮在飞 → `status === \"streaming\"`(对方正在回答)", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: PA, messageId: "m-bm", role: "assistant", agentId: "bm" , source: "turn", trigger: { kind: "user" }});
-    expect(surface(PA)).toBe("streaming");
-    expect(clientBusy(PA)).toBe(true);
+    applyEvent({ type: "message_start", projectId: PA, sessionId: C_A, messageId: "m-bm", role: "assistant", agentId: "bm" , source: "turn", trigger: { kind: "user" }});
+    expect(surface(PA, C_A)).toBe("streaming");
+    expect(clientBusy(PA, C_A)).toBe(true);
 
     // 收口之后回到 idle(负样本:不许永远停在 streaming)
-    s.applyEvent({ type: "agent_end", projectId: PA, ts: 1 });
-    expect(surface(PA)).toBe("idle");
-    expect(clientBusy(PA)).toBe(false);
+    applyEvent({ type: "agent_end", projectId: PA, sessionId: C_A, ts: 1 });
+    expect(surface(PA, C_A)).toBe("idle");
+    expect(clientBusy(PA, C_A)).toBe(false);
   });
 
   it("**负样本**:一个内部轮 + 一个 client 轮同时在飞 → **仍然算对方在回答**", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: PA, messageId: "m-wk", role: "assistant", agentId: "wk" , source: "turn", trigger: { kind: "todo", todoKind: "execute_work" }});
-    s.applyEvent({ type: "message_start", projectId: PA, messageId: "m-bm", role: "assistant", agentId: "bm" , source: "turn", trigger: { kind: "user" }});
+    applyEvent({ type: "message_start", projectId: PA, sessionId: C_A, messageId: "m-wk", role: "assistant", agentId: "wk" , source: "turn", trigger: { kind: "todo", todoKind: "execute_work" }});
+    applyEvent({ type: "message_start", projectId: PA, sessionId: C_A, messageId: "m-bm", role: "assistant", agentId: "bm" , source: "turn", trigger: { kind: "user" }});
 
     // 「只要有内部轮就放行」的实现会在这里返回 false —— 那是错的:业务经理正在回你。
-    expect(clientBusy(PA), "client 在飞就是对方在回答,内部轮不改变这一条").toBe(true);
-    expect(surface(PA)).toBe("streaming");
+    expect(clientBusy(PA, C_A), "client 在飞就是对方在回答,内部轮不改变这一条").toBe(true);
+    expect(surface(PA, C_A)).toBe("streaming");
   });
 
   it("**负样本**:平台通知(`role: \"system\"`)不算任何一侧的活动,不算对方在回答", () => {
     const sys = turn("s1", "system", null, PA);
-    const act = channelActivityOf([sys], ctx(), PA);
+    const act = channelActivityOf([sys], ctx(), PA, C_A);
     expect(act.client).toEqual([]);
     expect(act.internal).toEqual([]);
     expect(act.system.map((t) => t.id)).toEqual(["s1"]);
@@ -189,53 +188,51 @@ describe("bug A · 只有内部角色在跑 ⇒ 输入框可用", () => {
   });
 
   it("**负样本**:封套没到的轮(origin=unknown)里,成员表之外的 agent → fail-closed,不算对方在回答", () => {
-    const s = useChatStore.getState();
     // ⚠️ **W2-④ 起这条 fail-closed 只对 `origin === unknown` 的轮生效**
     // (`channelOf` 的第五支)—— 封套带着 `trigger` 的轮按 trigger 判,与成员表无关。
     // `unknown` 有两个来源:① REST 回填(`messageToTurn`),② `tool_start` 抢先建轮。
     // 这里走 ②,因为它能直测 store(① 的样本在 channel-filter.test.ts)。
-    s.applyEvent({
-      type: "tool_start", projectId: PA, messageId: "m-ghost", agentId: "ag_ghost",
+    applyEvent({
+      type: "tool_start", projectId: PA, sessionId: C_A, messageId: "m-ghost", agentId: "ag_ghost",
       tool: { id: "t1", name: "board_write" },
     });
-    expect(surface(PA)).toBe("internal");
-    expect(clientBusy(PA)).toBe(false);
+    expect(surface(PA, C_A)).toBe("internal");
+    expect(clientBusy(PA, C_A)).toBe(false);
   });
 });
 
-describe("bug A · 接待会话与跨上下文(projectId === null 不是通配)", () => {
-  it("**接待会话**:没有成员表也不影响判据(那一轮是用户触发的)⇒ 仍然算对方在回答", () => {
-    useChatStore.setState({ projectId: null, intakeActive: true, inFlight: {}, inFlightOrder: [], status: "idle" });
-    const s = useChatStore.getState();
-    s.applyEvent({ type: "message_start", projectId: null, messageId: "m-i", role: "assistant", agentId: "bm" , source: "turn", trigger: { kind: "user" }});
+describe("bug A · 没挂项目的对话与跨上下文(projectId === null 不是通配)", () => {
+  it("**没挂项目的对话**:没有成员表也不影响判据(那一轮是用户触发的)⇒ 仍然算对方在回答", () => {
+    // 批 4:旧「接待会话」现场(projectId: null + intakeActive)的对应物 =
+    // 一条没挂项目的对话 —— 它有自己的 id,消息按 `sessionId` 认。
+    openFixtureConversation({ id: C_OPEN });
+    applyEvent({ type: "message_start", projectId: null, sessionId: C_OPEN, messageId: "m-i", role: "assistant", agentId: "bm" , source: "turn", trigger: { kind: "user" }});
 
     // ⚠️ **W2-④**:这一条以前靠「接待会话没有成员表 ⇒ 未知 agent 按 client」那条
     // 回退规则才成立;现在它先由 `trigger.kind === "user"` 那一支判掉,**与成员表
-    // 无关**。回退规则(unknown 轮 + 接待会话)另有样本,见 channel-filter.test.ts。
-    expect(surface(null, ctx({ agents: [], intake: true }))).toBe("streaming");
-    expect(clientBusy(null, ctx({ agents: [], intake: true }))).toBe(true);
+    // 无关**。回退规则(unknown 轮 + 没挂项目的对话)另有样本,见 channel-filter.test.ts。
+    expect(surface(null, C_OPEN, ctx({ agents: [], intake: true }))).toBe("streaming");
+    expect(clientBusy(null, C_OPEN, ctx({ agents: [], intake: true }))).toBe(true);
   });
 
-  it("**负样本**:别的项目里在飞的轮不算这里的「对方在回答」(服务端的忙闩也是按项目的)", () => {
-    const s = useChatStore.getState();
-    // 用户坐在 PA;排空器在 PB 里叫醒了业务经理(汇报待办)
-    s.applyEvent({ type: "message_start", projectId: PB, messageId: "b-bm", role: "assistant", agentId: "bm" , source: "turn", trigger: { kind: "user" }});
-    s.applyEvent({ type: "message_start", projectId: PB, messageId: "b-wk", role: "assistant", agentId: "wk" , source: "turn", trigger: { kind: "todo", todoKind: "execute_work" }});
+  it("**负样本**:别的项目里在飞的轮不算这里的「对方在回答」(服务端的忙闩也是按上下文的)", () => {
+    // 用户坐在 PA 的 C_A;排空器在 PB 的项目对话里叫醒了业务经理(汇报待办)
+    applyEvent({ type: "message_start", projectId: PB, sessionId: C_B, messageId: "b-bm", role: "assistant", agentId: "bm" , source: "turn", trigger: { kind: "user" }});
+    applyEvent({ type: "message_start", projectId: PB, sessionId: C_B, messageId: "b-wk", role: "assistant", agentId: "wk" , source: "turn", trigger: { kind: "todo", todoKind: "execute_work" }});
 
-    expect(clientBusy(PA)).toBe(false);
-    expect(surface(PA)).toBe("idle");
+    expect(clientBusy(PA, C_A)).toBe(false);
+    expect(surface(PA, C_A)).toBe("idle");
     // 而 PB 自己那一边该看见 —— 判据是**恒等比较**,两个方向都要有样本
-    expect(surface(PB)).toBe("streaming");
+    expect(surface(PB, C_B)).toBe("streaming");
   });
 
   it("**负样本**:`tool_start` 建出来的内部轮同样不算对方在回答(第二个建轮点)", () => {
-    const s = useChatStore.getState();
-    s.applyEvent({
-      type: "tool_start", projectId: PA, messageId: "m-tool", agentId: "wk",
+    applyEvent({
+      type: "tool_start", projectId: PA, sessionId: C_A, messageId: "m-tool", agentId: "wk",
       tool: { id: "t1", name: "board_write" },
     });
-    expect(clientBusy(PA)).toBe(false);
-    expect(surface(PA)).toBe("internal");
+    expect(clientBusy(PA, C_A)).toBe(false);
+    expect(surface(PA, C_A)).toBe("internal");
   });
 });
 

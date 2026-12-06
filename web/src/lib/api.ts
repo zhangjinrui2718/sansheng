@@ -12,7 +12,9 @@
  *
  * `shared/types/platform.ts` 末尾的「HTTP 接口面(冻结于 2026-10-04)」是唯一真相,
  * 本文件逐条照它实现。两条硬约束照抄在这里,免得后来人绕过:
- *   - **没有 `/api/conversations*`** —— 对话就是项目的;
+ *   - ⚠️ ~~没有 `/api/conversations*` —— 对话就是项目的~~ **2026-12-05 起作废**:
+ *     对话成为一等实体(migration 043,`GET /api/conversations*` 五条读面 / 写面);
+ *     仍然成立的是它的后半句的精神 —— 对话**不是**平级的「资源桶」:消息只经对话一跳;
  *   - **没有 `/api/works` / `/api/artifacts` 平级列表** —— 工作项与工件总是属于
  *     某个项目,提供跨项目列表等于邀请调用方绕过「项目」这个组织维度。
  *
@@ -42,12 +44,16 @@ import type {
   ArtifactStatus,
   ArtifactView,
   AskView,
-  BmMessagesResponse,
   BmProjectActions,
   BlockerView,
   ChangeView,
   ClientQuestionList,
   ClientQuestionView,
+  // 对话(一等实体,migration 043)
+  ConversationLiveView,
+  ConversationMessagesResponse,
+  ConversationsResponse,
+  ConversationSummaryView,
   DeliveryVerdict,
   // 职责(039)的读面;写面的入参类型在本文件末尾自己声明(它们不是服务端的读面)。
   DutyCadenceView,
@@ -67,7 +73,6 @@ import type {
   MemoryFragmentView,
   MessagesResponse,
   ProjectDetail,
-  IntakeLiveView,
   ProjectLiveView,
   ProjectStatus,
   ProjectSummary,
@@ -239,9 +244,10 @@ export function getProject(id: string): Promise<{ project: ProjectDetail }> {
 }
 
 /**
- * 一个项目**全部会话**的消息,按时间归并(项目页「组织运行态」卡读平台通知的全文)。
+ * 一个项目**全部对话**的消息,按时间归并(项目详情「记录」段读平台通知与内部记录的全文)。
  *
- * ⚠️ **对话页不读这条**:业务经理那条流是跨项目的,走 `getBmMessages`。
+ * ⚠️ **业务经理页不读这条**:那一页读的是单条对话(`getConversationMessages`)——
+ * 这条读面里绝大多数行是内部推演,混进甲方的对话里就是噪音。
  */
 export function getProjectMessages(id: string): Promise<MessagesResponse> {
   return request<MessagesResponse>(`/projects/${encodeURIComponent(id)}/messages`);
@@ -379,20 +385,7 @@ export function getProjectUsage(
   );
 }
 
-/**
- * **接待会话**的用量(第一个项目之前那一段)。
- *
- * 与 `getProjectUsage` 是同一个后端读函数,只是没有 projectId 可传 ——
- * 那条会话里花掉的 token 是真的(它是产品里第一个花钱的回合),
- * 不能因为「还没有项目」就查不到。没有接待会话时后端返回全零视图,不是 404。
- */
-export function getIntakeUsage(
-  opts?: { days?: number; limit?: number },
-): Promise<ProjectUsageResponse> {
-  return request<ProjectUsageResponse>(`/intake/usage${usageQuery(opts)}`);
-}
-
-/** 两条用量端点共用的查询串。`undefined` 一律不发(让后端用它的默认值)。 */
+/** 用量端点的查询串。`undefined` 一律不发(让后端用它的默认值)。 */
 function usageQuery(opts?: { days?: number; limit?: number }): string {
   const params = new URLSearchParams();
   if (opts?.days !== undefined) params.set("days", String(opts.days));
@@ -519,43 +512,15 @@ export function listAgents(): Promise<AgentDirectoryResponse> {
 }
 
 /**
- * 业务经理那条流一页取多少条(与服务端 `BM_STREAM_PAGE` 同一个数 ——
- * 两边各写一份是因为前端拿不到服务端模块;改一处就去看另一处)。
+ * 一条对话的消息一页取多少条(与服务端的 `BM_STREAM_PAGE` 同一个数 —— 前端拿不到服务端
+ * 模块,两边各写一份;改一处就去看另一处)。
  */
-export const BM_STREAM_PAGE = 200;
+export const CONVERSATION_PAGE = 200;
 
 /** 一对游标坐标:服务端按 `(createdAt, id)` 全序比较,两半缺一不可。 */
 export interface MessageCursor {
   readonly at: number;
   readonly id: string;
-}
-
-/**
- * 业务经理那条流的**一页**(跨项目;接待 + 全部项目的主对话 / 另开的线 / 交付线)。
- *
- * `projectId` 给了就只看那个项目。两个方向的游标:`before` = 手上**最旧**那条的坐标
- * (往回翻),`after` = 手上**最新**那条的坐标(增量取回新落库的)。两半必须成对,
- * 只给一半服务端当第一页,所以这里不成对干脆不带。
- */
-export function getBmMessages(q: {
-  projectId?: string | null;
-  limit?: number;
-  before?: MessageCursor | null;
-  after?: MessageCursor | null;
-} = {}): Promise<BmMessagesResponse> {
-  const p = new URLSearchParams();
-  if (q.projectId != null) p.set("project", q.projectId);
-  if (q.limit !== undefined) p.set("limit", String(q.limit));
-  if (q.before != null) {
-    p.set("beforeAt", String(q.before.at));
-    p.set("beforeId", q.before.id);
-  }
-  if (q.after != null) {
-    p.set("afterAt", String(q.after.at));
-    p.set("afterId", q.after.id);
-  }
-  const qs = p.toString();
-  return request<BmMessagesResponse>(`/bm/messages${qs === "" ? "" : `?${qs}`}`);
 }
 
 /**
@@ -568,7 +533,83 @@ export function getBmActions(): Promise<BmProjectActions[]> {
   );
 }
 
-/** 本项目成员(四个固定职能)。`ProjectDetail` 里也带 members,这一条给成员页单独用。 */export function listMembers(projectId: string): Promise<{ members: MemberView[] }> {
+// ── 对话(一等实体,migration 043;批 4 起业务经理页读它们)──────────
+//
+// 五条读面 / 写面与 `GET /api/projects` 一样是「对话这一层」的全部:列表、单条对话的消息、
+// 标已读、归档。**没有删除** —— 对话只归档不删(记录一条不丢)。
+
+/**
+ * 对话列表(`GET /api/conversations`)。`includeArchived` ⇒ 连归档的一起给
+ * (左栏「已归档」那一组读它;缺省不带)。
+ * ⚠️ **一条消息都没有的对话不在列表里**(服务端判)—— 空对话不成历史。
+ */
+export function listConversations(o: { includeArchived?: boolean } = {}): Promise<ConversationSummaryView[]> {
+  const qs = o.includeArchived === true ? "?archived=1" : "";
+  return request<ConversationsResponse>(`/conversations${qs}`).then((r) =>
+    Array.isArray(r.conversations) ? r.conversations : [],
+  );
+}
+
+/**
+ * 一条对话的消息(`before` 往回翻、`after` 增量;两个方向的游标同一套)。
+ * ⚠️ 对话不存在 ⇒ 抛 `ApiError("not_found", 404)` —— **不回空列表**(空列表在界面上
+ * 与「这条对话还没有消息」长得一样)。
+ */
+export function getConversationMessages(
+  conversationId: string,
+  q: {
+    limit?: number;
+    before?: MessageCursor | null;
+    after?: MessageCursor | null;
+  } = {},
+): Promise<ConversationMessagesResponse> {
+  const p = new URLSearchParams();
+  if (q.limit !== undefined) p.set("limit", String(q.limit));
+  if (q.before != null) {
+    p.set("beforeAt", String(q.before.at));
+    p.set("beforeId", q.before.id);
+  }
+  if (q.after != null) {
+    p.set("afterAt", String(q.after.at));
+    p.set("afterId", q.after.id);
+  }
+  const qs = p.toString();
+  return request<ConversationMessagesResponse>(
+    `/conversations/${encodeURIComponent(conversationId)}/messages${qs === "" ? "" : `?${qs}`}`,
+  );
+}
+
+/** 标已读(已读时刻只往前走)。返回服务端记下的已读时刻。 */
+export function markConversationRead(conversationId: string): Promise<number> {
+  return request<{ id: string; lastReadAt: number | null }>(
+    `/conversations/${encodeURIComponent(conversationId)}/read`,
+    { method: "POST" },
+  ).then((r) => r.lastReadAt ?? Date.now());
+}
+
+/** 归档 / 取消归档(对话唯一的「收起来」)。返回那一条最新的卡片。 */
+export function setConversationArchived(
+  conversationId: string,
+  archived: boolean,
+): Promise<ConversationSummaryView> {
+  return request<ConversationSummaryView>(`/conversations/${encodeURIComponent(conversationId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ archived }),
+  });
+}
+
+/**
+ * 一条对话的运行态:此刻有没有人在这个上下文里跑(与「忙」同一个键)。
+ * ⚠️ `runtime: "unavailable"` = **读不到**,不是「没人在跑」。
+ */
+export function getConversationLive(conversationId: string): Promise<{ live: ConversationLiveView }> {
+  return request<{ live: ConversationLiveView }>(
+    `/conversations/${encodeURIComponent(conversationId)}/live`,
+  );
+}
+
+/** 本项目成员(四个固定职能)。`ProjectDetail` 里也带 members,这一条给成员页单独用。 */
+export function listMembers(projectId: string): Promise<{ members: MemberView[] }> {
   return request<{ members: MemberView[] }>(`/projects/${encodeURIComponent(projectId)}/members`);
 }
 
@@ -605,17 +646,6 @@ export function getProjectWorkspace(projectId: string): Promise<{ workspace: Wor
  */
 export function getProjectLive(projectId: string): Promise<{ live: ProjectLiveView }> {
   return request<{ live: ProjectLiveView }>(`/projects/${encodeURIComponent(projectId)}/live`);
-}
-
-/**
- * **接待会话**的运行态(与 `getProjectLive` 同源,只是上下文是 `null`)。
- *
- * ⚠️ 2026-10-07 之前**没有这个端点**(404):对话页那盏灯只由 WS 实时事件推出来,
- * 而 WS 没有回放 ⇒ 刷新或切走再切回来之后,一个**还在跑**的回合在接待里显示成
- * 「就绪」。项目那条一直可查,接待连补救入口都没有。
- */
-export function getIntakeLive(): Promise<{ live: IntakeLiveView }> {
-  return request<{ live: IntakeLiveView }>("/intake/live");
 }
 
 // ── 待甲方答的问题 ──────────────────────────────────────────────

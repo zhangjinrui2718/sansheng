@@ -21,6 +21,17 @@
  * 页面不再有「当前项目」(项目从地址来)⇒ 「只有一个当前项目」那一组判据改成
  * 「页面不许自己持有项目」;「深链接不被抹掉」的落点从「项目变了清选中项」的效果
  * 换成「选中项首帧就读地址、没有效果去清它」。
+ *
+ * ── 2026-12-06(领域模型重构批 4):这次迁移换了什么键 ─────────────
+ * `app/deepLink.ts` 那套「项目坐标」随「一条跨项目的流」**退场**:对话页从此
+ * 有自己的地址(`#/chat?conversation=…`),地址 ↔ store 的同步是
+ * `app/conversationAddress.ts`(`useConversationAddress`,App 只挂一次)。
+ * 「`?project=` 只有一处读、页面不许切项目」的那条哨兵改指向它:`?project=` 在
+ * 那里降级为**旧地址重定向**(只在对话页读,落到那个项目的项目对话);
+ * 「页面不持有当前项目」的负样本从「不读 `useChatStore` 的 projectId」改成
+ * 「不读**任何** store 的 projectId」(项目域 store 也不持有「当前」)。
+ * 其余哨兵(关系栏挂点 / 关系词只写一次 / `?blocker=` 有人读 / 深链接不被抹掉)
+ * 落点没动,逐条核过仍成立。
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -41,7 +52,8 @@ const projectsDir = ["ProjectsPage.tsx", "ProjectDetailPage.tsx", "ProjectListPa
   .map((f) => read(`web/src/features/projects/${f}`));
 const relations = read("web/src/lib/relations.ts");
 const rail = read("web/src/components/relations/RelationsRail.tsx");
-const deepLink = read("web/src/app/deepLink.ts");
+/** 对话地址(`app/deepLink.ts` 的替代,批 4):地址 ↔ 对话 store 的同步只有这一处。 */
+const conversationAddress = read("web/src/app/conversationAddress.ts");
 const app = read("web/src/App.tsx");
 
 /** 去掉注释再找 —— 注释里写着反面教材会让 grep 命中假阳性。 */
@@ -82,15 +94,19 @@ describe("接线:地址参数真的有人读", () => {
     expect(relations).toContain('if (subject.kind === "blocker") return subject.blocker.projectId;');
   });
 
-  it("`?project=` 被两处读,各管各的 —— 对话页的范围(坐标)/ 项目页自己的状态", () => {
-    // ⚠️ 对话页:落点在 `app/deepLink.ts`（**只有一处**），由 `App.tsx` 挂一次。
+  it("`?project=` 被两处读,各管各的 —— 对话地址的旧重定向 / 项目页自己的状态", () => {
+    // ⚠️ 对话侧:落点在 `app/conversationAddress.ts`（**只有一处**），由 `App.tsx` 挂一次
+    //    （批 3 前是 `deepLink.ts` 的 `useProjectCoordinate`,已随「一条跨项目的流」退场）。
     //    改版前这一条判据落在页面里（那一页自己读 `?project=` 并切项目）⇒
     //    **用户从左栏切了项目**（地址没变）⇒ 那个效果又把他拽回去 ⇒ 「点左栏没反应」。
-    expect(deepLink).toContain('paramOf(loc, "project")');
-    expect(app).toContain("useProjectCoordinate()");
-    // 项目页:那一页**自己**读地址里的项目(不读 store),并且坐标机制在它上面停用。
+    //    「只挂一处」的纪律原样保留 —— 挂多处就会有多份「谁先改的」,地址与 store 来回抢。
+    expect(app.match(/useConversationAddress\(loc, navigate\)/g)).toHaveLength(1);
+    // `?project=` 在对话地址里降级为**旧地址重定向**,且只在对话页读（别的路由不作数 ——
+    //   旧坐标机制「在项目页停用」的那一判,今天写成 `onChat ? … : null`）。
+    expect(conversationAddress).toContain('paramOf(loc, "project")');
+    expect(conversationAddress).toContain('onChat ? paramOf(loc, "project") : null');
+    // 项目页:那一页**自己**读地址里的项目(不读 store)。
     expect(projectsPage).toContain('paramOf(loc, "project")');
-    expect(deepLink).toContain('loc.route === "projects" ? null');
     // ⚠️ 而项目页**不许**切「当前项目」—— 两处判断互相撤销。
     for (const src of projectsDir) {
       expect(stripComments(src)).not.toMatch(/selectProject\(/);
@@ -135,11 +151,15 @@ describe("接线:深链接不许被自己抹掉", () => {
 });
 
 describe("接线:页面不持有项目(没有「当前项目」)", () => {
+  // ⚠️ 负样本写**两个** store 的名字:批 4 起 `useChatStore` 已不存在(它有多少个
+  //    projectId 都无所谓了),但项目域 store 同样不持有「当前」—— 哪一个都不许被
+  //    分段页面拿来当项目来源。
   it("⚠️ 工作项分段的项目是外壳给的 prop —— 两个「当前项目」会让链接落在别的项目里", () => {
     const body = stripComments(works);
     expect(body).not.toMatch(/const \[scope, setScope\] = useState/);
     expect(body).toContain("export function WorksSection({ projectId }: { projectId: string })");
     expect(body).not.toMatch(/useChatStore\(\(s\) => s\.projectId\)/);
+    expect(body).not.toMatch(/useProjectsStore\(\(s\) => s\.projectId\)/);
     expect(body).not.toContain("selectProject(next)");
   });
 
@@ -147,6 +167,7 @@ describe("接线:页面不持有项目(没有「当前项目」)", () => {
     const body = stripComments(members);
     expect(body).toContain("export function MembersSection({ projectId }: { projectId: string })");
     expect(body).not.toMatch(/useChatStore\(\(s\) => s\.projectId\)/);
+    expect(body).not.toMatch(/useProjectsStore\(\(s\) => s\.projectId\)/);
     for (const [rel, src] of [["Works", works], ["Members", members]] as const) {
       for (const call of stripComments(src).match(/setParam\("[a-z]+"/g) ?? []) {
         expect(call, `${rel} 在改项目`).not.toMatch(/setParam\("project"/);

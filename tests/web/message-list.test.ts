@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TurnView } from "@/features/chat/MessageList";
-import type { Turn } from "@/stores/chat";
+import type { Turn } from "@/entities/turn";
 
 function turn(
   role: Turn["role"],

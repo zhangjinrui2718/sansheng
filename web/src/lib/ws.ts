@@ -1,24 +1,21 @@
 /**
- * Sansheng WebSocket client · 单连接、双向 JSON 协议(项目为中心)
+ * Sansheng WebSocket client · 单连接、双向 JSON 协议
  *
- * ── 与旧实现的区别(整份重写,不是改几行)────────────────────────────
+ * 直接消费契约 `@shared/types/platform` 的 `ClientCommand` / `ServerEvent`。
  *
- * 旧 `ChatSocket` 绑在 `shared/types/ws.ts` 上:10 个 ClientCommand、34 个
- * ServerEvent,命令里带着 `conversationId`,`load_conversation` / `bus_replay` /
- * `plan` / `abort_plan` 这些机制**在新架构里都不存在了**(对话就是项目、总线已删、
- * 计划由项目经理拆成工作项)。继续在旧 union 上打补丁,只会让类型说一套、
- * 后端做另一套。
- *
- * 现在直接消费冻结契约 `@shared/types/platform` 的 `ClientCommand` / `ServerEvent`:
- *   - 命令从 10 个收敛到 4 个;
- *   - 每条带项目的事件都有 `projectId`,前端用契约导出的 `eventProjectId()`
- *     把流分派到正确的项目面板(jev:按项目分组呈现)。
+ * ── 2026-12-06(领域模型重构批 4):按对话发话 ───────────────────────
+ * 协议只有一种发话形状:`send { conversationId, content }`(`null` = 新开一条)与
+ * `interrupt { conversationId, channel }`。此前这里有两个按项目的便捷方法
+ * (`sendToProject` / `interrupt(projectId…)`)—— 那是「对话是项目的附属品」那套模型的
+ * 形状,批 3 起由服务端翻译过渡,这一批连同服务端那段翻译一起删。
+ * **现在只有 `send(cmd)` 一个入口**,指令怎么拼只在对话域的 store 里写
+ * (`stores/conversations.ts` 的 `sendMessage` / `sendInterrupt`)。
  *
  * ── 分派纪律 ────────────────────────────────────────────────────
  *
- * `on()` 的订阅者收**全部**事件(store 需要 ready/error 这类无项目事件);
- * 需要「只关心某个项目」的调用方用 `onProject(projectId, h)` —— 它内部就是
- * `eventProjectId(ev) === projectId` 的过滤,**不在 store 里再写一遍判断**。
+ * `on()` 的订阅者收**全部**事件(`stores/events.ts` 的 `applyEvent` 是唯一入口 ——
+ * 一条连接上跑着**所有对话**的事件,按对话 / 按项目分派在那儿判);
+ * `onProject(projectId, h)` 是给「只关心某个项目」的调用方的过滤,不在 store 里再写一遍。
  *
  * 无 `projectId` 的事件(`ready` / `pong` / `client_question` / `error?`)由
  * `eventProjectId()` 返回 null,`onProject` 一律不派发 —— 这是有意的:
@@ -150,35 +147,6 @@ export class PlatformSocket {
       return true;
     }
     return false;
-  }
-
-  /**
-   * 对某个项目的业务经理说一句话。
-   *
-   * **`null` = 接待会话**(第一个项目之前,见 `@shared/types/platform` 的
-   * `ClientCommand`)。那一段里与你说话的是业务经理,它的工具面只有
-   * `project_open` 与 `memory_*` —— 谈拢之后它自己立项并广播 `project_opened`。
-   */
-  /**
-   * ⚠️ `sessionId` **可省**(migration 024):省略 = 落到该项目的主对话。
-   *
-   * 漏传的表现是「消息落到了主对话而不是你选的那条线」—— **看得见**的错
-   * (它出现在另一条线上),所以它不像服务端那七条事件那样必填。
-   */
-  sendToProject(projectId: string | null, content: string, sessionId?: string): boolean {
-    return this.send({
-      type: "send", projectId, content,
-      ...(sessionId !== undefined ? { sessionId } : {}),
-    });
-  }
-
-  /**
-   * 中断某个上下文正在跑的一轮(`null` = 接待会话)。`channel: "client"`
-   * = 只停甲方通道(业务经理)的回合 —— 前端的停止入口一律带它(2026-11-10:
-   * 「停止」是停这段对话,不是停整个项目)。
-   */
-  interrupt(projectId: string | null, channel?: "client"): boolean {
-    return this.send({ type: "interrupt", projectId, ...(channel ? { channel } : {}) });
   }
 
   /** 经 WS 回答一个等甲方拍板的问题(与 HTTP POST answer 等价,前端统一走 HTTP)。 */

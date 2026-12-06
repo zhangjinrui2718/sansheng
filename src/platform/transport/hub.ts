@@ -32,10 +32,10 @@ import type Database from "better-sqlite3";
 import type { ClientChannel, ClientQuestion } from "../client/port.js";
 import { getArtifact } from "../storage/repo/artifacts.js";
 import {
-  listSessions, insertSession, appendSessionMessage, findSessionByChannel, getSession,
-  type SessionChannel, type SessionRow,
+  listSessions, insertSession, appendSessionMessage, getSession,
+  type SessionRow,
 } from "../storage/repo/sessions.js";
-import { createConversation, latestOpenConversation } from "../storage/repo/conversations.js";
+import { createConversation } from "../storage/repo/conversations.js";
 import { scopeKey, scopeOf, type TurnScope } from "../runtime/turnScope.js";
 import { getProjectRow } from "../storage/repo/projects.js";
 import { toClientQuestionView, toTurnUsageView, toWorkView } from "./views.js";
@@ -108,21 +108,20 @@ export interface BusyTurn {
 export type { TurnScope } from "../runtime/turnScope.js";
 
 /**
- * 「停掉哪些回合」的目标。按对话来的是**一个上下文**;过渡期的旧形状
- * `interrupt { projectId: null }`(「接待」)说的是**所有没挂项目的对话**——
- * 旧的接待流把它们的消息并成一条,所以停的也得是全部。
+ * 「停掉哪些回合」的目标 = **一个上下文**(`TurnScope`:对话挂的项目;没挂项目就是
+ * 这条对话自己)。每条 `interrupt` 都指名一条对话,所以没有「全部没挂项目的对话」
+ * 这种目标 —— 那是过渡期旧形状(`interrupt { projectId: null }`)才有的事,随它一起删了。
  */
-export type InterruptTarget =
-  | { readonly kind: "scope"; readonly scope: TurnScope }
-  | { readonly kind: "unattached" };
+export type InterruptTarget = { readonly scope: TurnScope };
 
-/** `send` 指令(新旧两个形状的并集,见 `ClientCommand`)。 */
+/** `send` 指令(协议里只有一种发话形状,见 `ClientCommand`)。 */
 type SendCommand = Extract<ClientCommand, { type: "send" }>;
 /** `interrupt` 指令(同上)。 */
 type InterruptCommand = Extract<ClientCommand, { type: "interrupt" }>;
 
 /**
- * `send` 的指令解码结果:发到哪条对话;失败时带上下文(错误要弹在对的地方)。
+ * `send` 的指令解码结果:发到哪条对话;失败时带上对话 id(错误要弹在对的地方 ——
+ * 没挂项目的对话 `projectId` 都是 `null`,只靠它分不出是哪一条)。
  * `conversationId: null` = 新开一条 —— 解码时就建行,**跟着第一句话建**,不留空对话。
  */
 export type SendTarget =
@@ -131,23 +130,42 @@ export type SendTarget =
       readonly ok: false;
       readonly code: string;
       readonly message: string;
-      readonly projectId: string | null;
       readonly conversationId?: string;
     };
 
-/** 新形状的判别:`conversationId` 这一位**在**(值是字符串或 `null`)。 */
-function isConversationSend(cmd: SendCommand): cmd is Extract<SendCommand, { conversationId: string | null }> {
-  return "conversationId" in cmd
-    && (typeof cmd.conversationId === "string" || cmd.conversationId === null);
+/**
+ * 指令里那一位的原值(协议类型管不到运行期:WS 上来的是 JSON)。
+ * 旧页面没刷新时还会按批 3 之前的形状发话(带 `projectId`)—— 类型里没有它,
+ * 但线上会有,所以这里按「未定义的字段」读,不靠类型收窄。
+ */
+function fieldOf(cmd: object, key: string): unknown {
+  return key in cmd ? (cmd as Record<string, unknown>)[key] : undefined;
 }
-function isConversationInterrupt(cmd: InterruptCommand): cmd is Extract<InterruptCommand, { conversationId: string }> {
-  return "conversationId" in cmd && typeof cmd.conversationId === "string";
+
+/** 对话 id 的原值是不是一个**非空字符串**(空串不是 id —— 与前端地址里「空 = 还没定」同一条读法)。 */
+function isConversationId(v: unknown): v is string {
+  return typeof v === "string" && v !== "";
+}
+
+/**
+ * `conversationId` 那一位合法吗(`send` 认对话 id 或 `null` —— `null` 是「新开一条」;
+ * `interrupt` 只认对话 id,见 `requiredConversationIdOf`);不合法 ⇒ `undefined`。
+ */
+function conversationIdOf(cmd: object): string | null | undefined {
+  const v = fieldOf(cmd, "conversationId");
+  return isConversationId(v) || v === null ? v : undefined;
+}
+
+/** 只认对话 id 的那一版(`interrupt` 与错误上下文):「停掉全部没挂项目的对话」这个目标已经不存在。 */
+function requiredConversationIdOf(cmd: object): string | undefined {
+  const v = fieldOf(cmd, "conversationId");
+  return isConversationId(v) ? v : undefined;
 }
 
 export interface HubHandlers {
   /**
-   * 甲方发一句话。`conversation` 是枢纽解出来的**目标对话**(新形状按 id、旧形状翻译、
-   * `null` 新建)—— 宿主不再自己挑线:「发到哪条对话」只有枢纽这一处判据。
+   * 甲方发一句话。`conversation` 是枢纽解出来的**目标对话**(按 id;`null` 新建)——
+   * 宿主不自己挑线:「发到哪条对话」只有枢纽这一处判据。
    */
   readonly onUserMessage: (conversation: SessionRow, content: string) => Promise<void>;
   /**
@@ -366,11 +384,11 @@ export class PlatformHub {
           this.sendTo(ws, { type: "pong", ts: this.deps.now() });
           return;
         case "send": {
-          // ── 先解「发到哪条对话」(新旧两个形状在这一处收拢)──────────────
+          // ── 先解「发到哪条对话」(只有这一处)──────────────────────────
           const target = this.resolveSend(cmd);
           if (!target.ok) {
             this.sendTo(ws, {
-              type: "error", projectId: target.projectId,
+              type: "error",
               ...(target.conversationId !== undefined ? { conversationId: target.conversationId } : {}),
               error: { code: target.code, message: target.message },
             });
@@ -445,19 +463,11 @@ export class PlatformHub {
         }
       }
     } catch (e) {
-      // 错误要带上下文。`projectId: null` 是**没挂项目的对话**;字段整个缺席是
-      // 「与任何上下文无关」(如 JSON 解析失败)—— 前端据此决定弹在哪。
-      // `conversationId`:按对话发来的指令(新形状)带上它 —— 没挂项目的对话
-      // `projectId` 都是 `null`,只靠它分不出是哪一条。
-      const projectId =
-        "projectId" in cmd && (typeof cmd.projectId === "string" || cmd.projectId === null)
-          ? cmd.projectId
-          : undefined;
-      const conversationId =
-        "conversationId" in cmd && typeof cmd.conversationId === "string" ? cmd.conversationId : undefined;
+      // 错误要带上下文:`conversationId` = 按对话发来的指令上那个合法的 id(字段整个
+      // 缺席 = 「与任何对话无关」,如 JSON 解析失败)—— 前端据此决定弹在哪条对话。
+      const conversationId = requiredConversationIdOf(cmd);
       this.sendTo(ws, {
         type: "error",
-        ...(projectId !== undefined ? { projectId } : {}),
         ...(conversationId !== undefined ? { conversationId } : {}),
         error: { code: "handler_failed", message: e instanceof Error ? e.message : String(e) },
       });
@@ -465,115 +475,81 @@ export class PlatformHub {
   }
 
   /**
-   * `send` 发到哪条对话 —— **新旧两个形状的唯一翻译点**。
+   * `send` 发到哪条对话 —— **「发到哪条对话」只有这一处判据**。协议里只有一种发话形状:
    *
-   *   · 新形状 `{ conversationId: "s_…" }` ⇒ 那条对话(不存在 ⇒ `not_found`,**不退回
-   *     别处**:落到一条甲方看不见的对话里,比报错坏得多);
-   *   · 新形状 `{ conversationId: null }` ⇒ **新开一条**(行跟着第一句话建);
-   *   · 旧形状 `{ projectId: "p_…", sessionId? }`(过渡,批 4 删)⇒ `sessionId` 给了就
-   *     是那条(必须挂在这个项目上);没给 = 那个项目的项目对话(`ensureMainSession`,
-   *     惰性建 —— 与批 3 之前逐字相同的行为);
-   *   · 旧形状 `{ projectId: null, sessionId? }`(「接待」)⇒ 最近一条没挂项目的对话
-   *     (没有就建一条);给了 `sessionId` 就 是那条(必须没挂项目)。
+   *   · `{ conversationId: "s_…" }` ⇒ 那条对话(不存在 ⇒ `not_found`,**不退回别处**:
+   *     落到一条甲方看不见的对话里,比报错坏得多);
+   *   · `{ conversationId: null }` ⇒ **新开一条**(行跟着第一句话建,不留空对话);
+   *   · 还带着 `projectId` ⇒ `bad_command`。那是批 3 到批 4 之间并存过的旧形状
+   *     (2026-12-06 删)—— 还在按它发的客户端是**没刷新的旧页面**;两个都给时更不猜
+   *     以哪个为准:猜错的后果是消息落进另一条对话,而那看不出来。
    *
-   * ⚠️ 校验「这条对话在不在这个项目里」—— 不校验就是「一条对话可以被任意项目引用」,
-   * 消息会落进一个甲方在当前界面**看不见**的会话,而界面上什么都不显示
-   * (7-N:见不到的现场等于没有现场)。
+   * ⚠️ 逐项校验在运行期做,不靠类型:`ClientCommand` 只管编译期,WS 上来的是 JSON。
    */
   private resolveSend(cmd: SendCommand): SendTarget {
     const db = this.deps.db;
-    if (isConversationSend(cmd)) {
-      // 两个形状同时给 ⇒ **不猜**以哪个为准:猜错的后果是消息落进另一条对话,而那看不出来。
-      if ("projectId" in cmd && cmd.projectId !== undefined) {
-        return {
-          ok: false, code: "bad_command", projectId: null,
-          ...(typeof cmd.conversationId === "string" ? { conversationId: cmd.conversationId } : {}),
-          message: "send 同时给了 conversationId 与 projectId —— 不知道以哪个为准,消息没有落进去",
-        };
-      }
-      if (cmd.conversationId === null) {
-        return {
-          ok: true,
-          conversation: createConversation(db, { id: this.deps.newId("s"), createdAt: this.deps.now() }),
-        };
-      }
-      const conv = getSession(db, cmd.conversationId);
-      if (conv === null) {
-        return {
-          ok: false, code: "not_found", projectId: null, conversationId: cmd.conversationId,
-          message: `对话 ${cmd.conversationId} 不存在 —— 消息没有落进去(而不是落到别处你看不见的地方)`,
-        };
-      }
-      return { ok: true, conversation: conv };
-    }
-    // ── 过渡形状 ────────────────────────────────────────────────
-    if (typeof cmd.projectId !== "string" && cmd.projectId !== null) {
+    const conversationId = conversationIdOf(cmd);
+    if (fieldOf(cmd, "projectId") !== undefined) {
       return {
-        ok: false, code: "bad_command", projectId: null,
-        message: "send 既没有 conversationId,也没有合法的 projectId",
+        ok: false, code: "bad_command",
+        ...(typeof conversationId === "string" ? { conversationId } : {}),
+        message: conversationId === undefined
+          ? "send 带了 projectId —— 那是已经退役的旧形状(现在只认 conversationId),刷新页面再发;消息没有落进去"
+          : "send 同时给了 conversationId 与 projectId —— 不知道以哪个为准,消息没有落进去(刷新页面再发)",
       };
     }
-    if (cmd.projectId !== null) {
-      const projectId: string = cmd.projectId;
-      // 项目不存在是硬错误(与宿主此前的那句话逐字相同):往不存在的项目里写消息,
-      // 会让那条对话永远读不出来。
-      if (getProjectRow(db, projectId) === null) {
-        return { ok: false, code: "not_found", projectId, message: "项目不存在" };
-      }
-      if (cmd.sessionId === undefined) {
-        const conv = getSession(db, ensureMainSession(db, projectId, this.deps.now(), this.deps.newId));
-        return conv === null
-          ? { ok: false, code: "not_found", projectId, message: "项目对话建不出来" }
-          : { ok: true, conversation: conv };
-      }
-      const conv = getSession(db, cmd.sessionId);
-      if (conv === null || conv.projectId !== projectId) {
-        return {
-          ok: false, code: "not_found", projectId, conversationId: cmd.sessionId,
-          message:
-            `对话 ${cmd.sessionId} 不在这个项目里 —— 消息没有落进去(而不是落到某处你看不见的地方)`,
-        };
-      }
-      return { ok: true, conversation: conv };
-    }
-    if (cmd.sessionId === undefined) {
-      const conv = latestOpenConversation(db)
-        ?? createConversation(db, { id: this.deps.newId("s"), createdAt: this.deps.now() });
-      return { ok: true, conversation: conv };
-    }
-    const conv = getSession(db, cmd.sessionId);
-    if (conv === null || conv.projectId !== null) {
+    if (conversationId === undefined) {
       return {
-        ok: false, code: "not_found", projectId: null, conversationId: cmd.sessionId,
-        message: `对话 ${cmd.sessionId} 不是一条没挂项目的对话 —— 消息没有落进去`,
+        ok: false, code: "bad_command",
+        message: "send 缺 conversationId(或它不是对话 id / null)—— 消息没有落进去",
+      };
+    }
+    if (conversationId === null) {
+      return {
+        ok: true,
+        conversation: createConversation(db, { id: this.deps.newId("s"), createdAt: this.deps.now() }),
+      };
+    }
+    const conv = getSession(db, conversationId);
+    if (conv === null) {
+      return {
+        ok: false, code: "not_found", conversationId,
+        message: `对话 ${conversationId} 不存在 —— 消息没有落进去(而不是落到别处你看不见的地方)`,
       };
     }
     return { ok: true, conversation: conv };
   }
 
   /**
-   * `interrupt` 停哪个上下文 —— 与 `resolveSend` 同一对形状。
-   * 新形状按对话:挂了项目 = 那个项目(项目里所有对话共用一把闩,停也停整个项目 ——
-   * 与「忙」同一个键);没挂项目 = 只有这条对话自己。对话不存在 ⇒ `not_found`,不猜。
+   * `interrupt` 停哪个上下文:按对话 —— 挂了项目 = 那个项目(项目里所有对话共用一把闩,
+   * 停也停整个项目,与「忙」同一个键);没挂项目 = 只有这条对话自己。
+   * 对话不存在 ⇒ `not_found`;形状不对 / 带着旧的 `projectId` ⇒ `bad_command` —— 都不猜。
    */
   private resolveInterrupt(
     cmd: InterruptCommand,
   ): { readonly ok: true; readonly target: InterruptTarget } | {
       readonly ok: false; readonly code: string; readonly message: string; readonly conversationId?: string;
     } {
-    if (isConversationInterrupt(cmd)) {
-      const conv = getSession(this.deps.db, cmd.conversationId);
-      if (conv === null) {
-        return {
-          ok: false, code: "not_found", conversationId: cmd.conversationId, message: `对话 ${cmd.conversationId} 不存在`,
-        };
-      }
-      return { ok: true, target: { kind: "scope", scope: scopeOf(conv.projectId, conv.id) } };
+    const conversationId = requiredConversationIdOf(cmd);
+    if (fieldOf(cmd, "projectId") !== undefined) {
+      return {
+        ok: false, code: "bad_command",
+        ...(typeof conversationId === "string" ? { conversationId } : {}),
+        message: conversationId === undefined
+          ? "interrupt 带了 projectId —— 那是已经退役的旧形状(现在只认 conversationId),刷新页面再试"
+          : "interrupt 同时给了 conversationId 与 projectId —— 不知道停哪一处(刷新页面再试)",
+      };
     }
-    if (typeof cmd.projectId === "string") {
-      return { ok: true, target: { kind: "scope", scope: cmd.projectId } };
+    if (conversationId === undefined) {
+      return { ok: false, code: "bad_command", message: "interrupt 缺 conversationId(或它不是对话 id)" };
     }
-    return { ok: true, target: { kind: "unattached" } };
+    const conv = getSession(this.deps.db, conversationId);
+    if (conv === null) {
+      return {
+        ok: false, code: "not_found", conversationId, message: `对话 ${conversationId} 不存在`,
+      };
+    }
+    return { ok: true, target: { scope: scopeOf(conv.projectId, conv.id) } };
   }
 
   // ── 广播 ──────────────────────────────────────────────────────
@@ -676,7 +652,7 @@ export class PlatformHub {
    * `emitUsageRecorded`(回合级、带 `projectId`、由 `runTurn` 的
    * `onUsageRecorded` 驱动);这个 per-message 的字段保留原样,等宿主接线。
    *
-   * ⚠️ 接线之前先看读者:`web/src/stores/chat.ts` 的 `currentUsage` 只累加
+   * ⚠️ 接线之前先看读者:`web/src/stores/connection.ts` 的 `currentUsage` 只累加
    * `input + output`(同一处的 `cacheRead` **没有读者**)—— 只把写侧接上,
    * 缓存命中的那部分仍然不会显示(契约 2026-10-05 扩它就是为了这个)。
    */
@@ -791,7 +767,7 @@ export class PlatformHub {
         //
         // ⚠️ **这里原来是 `ensureSession(..., 'client')`**,注释写着「交付对话开出来
         // 之后,播报落在**那场交付的对话**里」—— 2026-10-07 真机上那个假设是错的:
-        // 甲方在界面上读的是**主对话**(前端 `stores/chat.ts` 默认取项目对话那条;
+        // 甲方在界面上读的是**主对话**(前端 `stores/conversations.ts` 默认取项目对话那条;
         // 043 之前 `kind === 'main'`,043 起 `kind === 'project'`),
         // 而交付线有 7 条(每份已验收交付物一条)⇒ 播报掉进最后一条交付线,
         // 甲方在他的对话里看到的字面就是「业务经理不给回复」。
@@ -874,7 +850,7 @@ export function clientFacingAgentId(db: Database.Database): string | null {
  *      `s_muxqbr6lpm924kbh`,标题「问一下进度」)。于是「取最新」会把回退目标
  *      从主对话挪到那条线程上。
  *   2. 「那条内部会话就是甲方此刻能看到的对话」——**只在项目里没有别的会话时成立**。
- *      前端默认展示的是 `kind='project'` 那条(`web/src/stores/chat.ts`;043 之前写作 `main`)。
+ *      前端默认展示的是 `kind='project'` 面那条(`web/src/stores/conversations.ts`;043 之前写作 `main`)。
  *
  * ⇒ **「甲方看得到的那条对话」请用 `ensureMainSession`**(按 `kind` 认)。
  *
@@ -926,7 +902,7 @@ export function clientFacingAgentId(db: Database.Database): string | null {
  * ⚠️ **只收挂了项目的对话**(批 3,2026-12-05):「项目对话」是项目的属性,没挂项目的
  * 对话没有「哪条是主的」这个问题 —— 甲方在那里按对话 id 说话(`send { conversationId }`),
  * 组织也不会主动往里说话。批 3 之前 `projectId === null` 在这里的意思是「最新那条
- * 没挂项目的对话」,那条取法随运行时换键一起退场(旧指令形状的翻译不经过这里)。
+ * 没挂项目的对话」,那条取法随运行时换键一起退场。
  */
 export function ensureMainSession(
   db: Database.Database,
@@ -943,44 +919,6 @@ export function ensureMainSession(
   // `channel='internal'` 与 `kind='project'` 是两个维度,后者才是「项目对话」的身份。
   const id = newId("s");
   insertSession(db, { id, projectId, createdAt: at, channel: "internal", kind: "project" });
-  return id;
-}
-
-export function ensureSession(
-  db: Database.Database,
-  projectId: string | null,
-  at: number,
-  newId: (p: string) => string,
-  channel: SessionChannel,
-): string {
-  // ⚠️ **这不是「主对话」的判据。** 它按 `(project_id, channel)` **取最新**那条,
-  // 而 2026-10-07 真机证明「最新」不等于「甲方看得到的那条」:两条漂移路径都踩过 ——
-  // ① `channel='client'`:每份已验收交付物开一条交付线(`handover`)⇒ 拿到**最后一条
-  // 交付线**;② `channel='internal'`:甲方在对话页「另开一条」建的是一条内部会话
-  // (当时 `kind='thread'`,真机 `s_muxqbr6lpm924kbh`;043 起是 `kind='open'`)⇒ 拿到
-  // **最新那条线程**。要项目对话请用 `ensureMainSession`(按 `kind` 认)。
-  // 这里保留 `(project_id, channel)` 是为了**别的**用途(例如「这场交付的对话是哪条」)。
-  //
-  // 接待会话:通道对它没有意义(它既不是项目主会话,也不是交付对话)。
-  // schema 的 `DEFAULT 'internal'` 就是它的通道。
-  // ⚠️ 批 3 起**没有运行时读者**:没挂项目的对话按 id 说话,「取最新一条」只活在测试夹具里
-  // (它建的是「第一条项目之前的接待会话」)。`ensureSession` 整个函数随旧指令形状在批 4 一起删。
-  if (projectId === null) {
-    const open = listSessions(db, null);
-    if (open.length > 0) return open[0]!.id;
-    const id = newId("s");
-    insertSession(db, { id, projectId: null, createdAt: at, channel: "internal", kind: "open" });
-    return id;
-  }
-  if (getProjectRow(db, projectId) === null) {
-    throw new Error(`项目 ${projectId} 不存在 —— 不能往不存在的项目里写消息`);
-  }
-  const picked =
-    findSessionByChannel(db, projectId, channel) ??
-    (channel === "client" ? findSessionByChannel(db, projectId, "internal") : null);
-  if (picked !== null) return picked.id;
-  const id = newId("s");
-  insertSession(db, { id, projectId, createdAt: at, channel: "internal" });
   return id;
 }
 

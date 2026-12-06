@@ -19,10 +19,10 @@ import type {
   AwaitingAcceptanceView,
   AnsweredClientQuestionView,
   ClientQuestionView,
-  Turn,
   WorkView,
 } from "../../shared/types/platform";
 import type { ActionItem, StreamCardsInput } from "../../web/src/entities/streamCards";
+import type { Turn } from "../../web/src/entities/turn";
 import {
   actionItemKey,
   actionItemsOf,
@@ -132,17 +132,20 @@ const renderFact = (fact: Parameters<typeof StreamFactView>[0]["fact"]) =>
   renderToStaticMarkup(createElement(StreamFactView, { fact }));
 
 /**
- * 2026-12-05(批 1.2):行动区跨项目 —— 每一行带着它属于哪个项目(`ActionRow`)。
- * 这里把单个项目的行动项包成同一个项目的行;跨项目的归并、排序、范围筛选在
- * `entities/bmStream.ts`(回归 tests/web/bm-page.test.ts)。
+ * 行动区是全局的 —— 每一行带着它属于哪个项目、是不是当前对话所属项目的、去那个项目的对话
+ * 落在哪(`ActionRow`)。这里把单个项目的行动项包成「当前对话所属项目」的行(不标项目名);
+ * 跨项目的归并与两段排序在 `entities/bmStream.ts`(回归 tests/web/bm-page.test.ts),
+ * 项目名链接的渲染在下面「其余项目的行带项目名、是真链接」。
  */
 const renderRail = (actions: readonly ActionItem[], unavailable: string | null = null) =>
   renderToStaticMarkup(
     createElement(ActionRail, {
-      actions: actions.map((item) => ({ projectId: "p1", projectName: "项目一", item })),
+      actions: actions.map((item) => ({
+        projectId: "p1", projectName: "项目一", item, active: true, conversationId: "c1",
+      })),
       unavailable,
       plans: new Map(),
-      showProject: false,
+      linkOf: () => "#/chat?conversation=c1",
     }),
   );
 
@@ -363,6 +366,33 @@ describe("ActionRail · 行动区渲染", () => {
     expect(html).not.toContain("确认开工");
   });
 
+  it("其余项目的行带项目名、是真链接(地址由调用方给;当前对话所属项目的行不标)", () => {
+    const row = (active: boolean) => ({
+      projectId: "p9", projectName: "另一个项目", active, conversationId: "c9",
+      item: { type: "acceptance" as const, at: 1, a: acceptance() },
+    });
+    const seen: string[] = [];
+    const render = (active: boolean) =>
+      renderToStaticMarkup(
+        createElement(ActionRail, {
+          actions: [row(active)], unavailable: null, plans: new Map(),
+          linkOf: (r: { projectId: string }) => {
+            seen.push(r.projectId);
+            return "#/chat?conversation=c9";
+          },
+        }),
+      );
+    const other = render(false);
+    expect(other).toContain("另一个项目");
+    expect(other).toMatch(/<a[^>]*href="#\/chat\?conversation=c9"[^>]*data-role="action-project-link"/);
+    expect(seen).toEqual(["p9"]); // 地址问的是调用方(组件不拼地址)
+    // 当前对话所属项目的那一行:不标项目名、也不问地址
+    const mine = render(true);
+    expect(mine).not.toContain("另一个项目");
+    expect(mine).not.toContain("action-project-link");
+    expect(seen).toEqual(["p9"]);
+  });
+
   it("展开表单复用既有卡身(动作只有一份实现,ActionRail 不重写提交逻辑)", () => {
     // 2026-11-21:验收面板抽成共享件 components/deliverable/AcceptancePanel
     // (行动区与工件序列页两处消费);提问/计划卡身仍直接复用。
@@ -446,10 +476,10 @@ describe("落点哨兵 · V2 判据变更", () => {
 
   it("ChatSurface 真的在算行动项与事实并分别接线(MessageList 收 facts,ActionRail 收 actions)", () => {
     const chat = source("features/chat/ChatSurface.tsx");
-    // 2026-12-05(批 1.2):那条流跨项目 —— 表态从每个项目一份的读面来,逐个项目过一遍
-    // 既有判据(`actionItemsOf` / `streamFactsOf`)的接线在 entities/bmStream.ts;
-    // 对话页调的是那两个接线函数(接线文件必须真的调既有判据,由
-    // .probe/mutation-bm-page.py 钉)。
+    // 表态从每个项目一份的读面来(`GET /api/bm/actions`),逐个项目过一遍既有判据
+    // (`actionItemsOf` / `streamFactsOf`)的接线在 entities/bmStream.ts;对话页调的是那两个
+    // 接线函数(接线文件必须真的调既有判据,由 .probe/mutation-bm-page.py 钉)。
+    // 2026-12-06(批 4):行动区全局、塌缩事实只取当前这条对话挂的那个项目的。
     expect(chat).toContain("bmActionRowsOf(");
     expect(chat).toContain("bmStreamFactsOf(");
     expect(chat).toContain("cardsUnavailableOf(");
@@ -473,11 +503,23 @@ describe("落点哨兵 · V2 判据变更", () => {
     expect(list).toContain("StreamFactView");
   });
 
-  it("对话页头部仍有「详情」入口(项目页签退场后的常驻路径;2026-12-05 起地址自带项目)", () => {
+  it("对话页头部仍有「详情」入口(挂了项目才有;地址自带项目)", () => {
     const surface = source("features/chat/ChatSurface.tsx");
     // 地址由 `projectLocation` 生成 —— 上一轮的教训正是「对话页的链接不带项目」,
     // 手拼 `#/projects?project=` 会绕过那一处判据(id 不经编码、分段名靠记)。
-    expect(surface).toContain("href={toHash(projectLocation(scopeProjectId))}");
+    expect(surface).toContain("toHash(projectLocation(projectId))");
+    expect(surface).toContain("href={projectHref}");
     expect(surface).not.toMatch(/href=\{?["'`]#\/projects\?project=/);
+    expect(surface).not.toMatch(/["'`]#\/projects\?project=/);
+  });
+
+  it("行动区里点项目名、立项之后的「去它的对话」:都走 toConversation(地址只有一处拼法)", () => {
+    const surface = source("features/chat/ChatSurface.tsx");
+    // 去那个项目的对话;查不到才退到项目页 —— 一个「去那个项目」的链接永远有落点
+    expect(surface).toContain("toHash(cid !== null ? toConversation(cid) : projectLocation(pid))");
+    expect(surface).toContain("href={toHash(toConversation(contextNotice.conversationId))}");
+    // 交给行动区的地址按**行**问(每行属于哪个项目),不是整区一个地址
+    expect(surface).toContain("linkOf={(r) => linkOf(r.projectId)}");
+    expect(surface).not.toMatch(/["'`]#\/chat\?conversation=/);
   });
 });

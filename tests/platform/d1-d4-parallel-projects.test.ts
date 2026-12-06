@@ -35,6 +35,7 @@ import { join, resolve } from "node:path";
 import { WebSocket, type WebSocketServer } from "ws";
 import type { AgentSession, AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { createPlatformHost, type PlatformHost } from "../../src/platform/host/serve.js";
+import { projectConversationId } from "./_conversations.js";
 import { attachHub } from "../../src/platform/transport/hub.js";
 import { listProviders } from "../../src/platform/runtime/agentRuntime/pi/providers.js";
 import { ensureOrg, ensureProjectOrg } from "../../src/platform/runtime/org.js";
@@ -460,7 +461,7 @@ describe("③ D3:A 排空期间 B 敲门 → B 立刻被处理(不等下一个 t
       assigneeAgentId: "wk", createdAt: 2, updatedAt: 2,
     });
     // ② 从**真链路**敲 B 的门:用户对 B 说一句话 → 回合结束 → `nudge(pB)`
-    s.send({ type: "send", projectId: "pB", content: "开工" });
+    s.send({ type: "send", conversationId: projectConversationId(s.db(), "pB"), content: "开工" });
 
     expect(
       await until(() => workTurns("pB").length === 1),
@@ -515,7 +516,7 @@ describe("③ D3:A 排空期间 B 敲门 → B 立刻被处理(不等下一个 t
       id: "wkB2", projectId: "pB", parentWorkId: null, title: "wkB2", goal: "g", status: "open",
       assigneeAgentId: "wk", createdAt: 3, updatedAt: 3,
     });
-    s.send({ type: "send", projectId: "pB", content: "开工" });
+    s.send({ type: "send", conversationId: projectConversationId(s.db(), "pB"), content: "开工" });
     // 等那条聊天回合(敲门就是它结束时敲的),再让出一个 macrotask —— 门铃是
     // `runAgentTurn` 返回之后的微任务链,不能让 `await pass` 抢在它前面。
     expect(
@@ -549,10 +550,10 @@ describe("④ hub.busy 语义(036 起:同项目并发第二条 → 排队,不再
     // 回合「跑得慢但不堵」—— 忙闩同样占着(判据要的正是这个),而谁都收得了尾。
     h.spinByProject.set("pA", 600);
 
-    s.send({ type: "send", projectId: "pA", content: "第一条" });
+    s.send({ type: "send", conversationId: projectConversationId(s.db(), "pA"), content: "第一条" });
     expect(await until(() => h.inflight > 0)).toBe(true);
     // 第一回合还在 spin 里 ⇒ 忙闩占着,第二条立刻发。
-    s.send({ type: "send", projectId: "pA", content: "第二条" });
+    s.send({ type: "send", conversationId: projectConversationId(s.db(), "pA"), content: "第二条" });
 
     expect(
       await until(() => events.some((e) => e.type === "message_queued")),
@@ -591,7 +592,7 @@ describe("⑤ 中断按项目:onInterrupt(B) 不动 A", () => {
     const pass = s.runTimerNow();
     expect(await until(() => h.releases.has("pA") && h.releases.has("pB"))).toBe(true);
 
-    s.send({ type: "interrupt", projectId: "pB" });
+    s.send({ type: "interrupt", conversationId: projectConversationId(s.db(), "pB") });
 
     expect(await until(() => workTurns("pB").length === 1)).toBe(true);
     expect(h.aborts).toEqual(["pB"]);
@@ -631,7 +632,7 @@ describe("⑥ D4:每项目独立 cwd(无条件)", () => {
 
   it("**接待会话**仍然用工作根本身(它不属于任何项目,也不建仓)", async () => {
     const s = await startHost();
-    s.send({ type: "send", projectId: null, content: "我想做个东西" });
+    s.send({ type: "send", conversationId: null, content: "我想做个东西" });
     expect(await until(() => h.turns.length === 1)).toBe(true);
     const t = h.turns[0]!;
     expect(t.projectId).toBeNull();
@@ -650,7 +651,7 @@ describe("⑦ 项目内 `project_open`:新项目不能只等下一个 tick", () 
     seedProject(db, "pA", null);
     h.openProjectOnFirstChat = true;
 
-    s.send({ type: "send", projectId: "pA", content: "顺带开一个调研项目" });
+    s.send({ type: "send", conversationId: projectConversationId(s.db(), "pA"), content: "顺带开一个调研项目" });
 
     expect(
       await until(() => (db.prepare(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }).n === 2),

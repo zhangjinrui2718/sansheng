@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-变异自检:tests/web/stream-cards.test.ts(V2 行动区 + 流内塌缩,2026-11-21)
+变异自检:tests/web/stream-cards.test.ts + tests/web/bm-page.test.ts(V2 行动区 + 流内塌缩,2026-11-21;
+挂载接线随 2026-12-06 领域模型重构批 4 的「对话历史 + 单条对话」一起核)
 
 纪律(AGENTS.md「测试判据:变异自检要真的改坏一遍」):
 - 每条变异必须真的改写语句(不是加注释),并在改后断言「那一行确实变了」;
@@ -13,7 +14,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TEST = "tests/web/stream-cards.test.ts"
+# 2026-12-06(领域模型重构批 4):ActionRail 的挂载判据一半在 bm-page.test.ts(「行动区是
+# 全局的」接线)—— 两个文件一起跑。
+TESTS = ["tests/web/stream-cards.test.ts", "tests/web/bm-page.test.ts"]
 
 MUTATIONS = [
     # M1:行动项的主对话线限定去掉 —— 表态会漏进交付线/自建线
@@ -37,9 +40,9 @@ MUTATIONS = [
      "      consumed: row.consumedAt !== null,",
      "      consumed: true,"),
     # M6:行动区挂载点拆掉 —— 判据全在、界面没有读者(「代码里写了 ≠ 有读者」)
-    # (2026-12-05 批 1.2:行动区跨项目 —— 挂载点改成多行写法,行动项每行带项目名。)
+    # (2026-12-06 批 4:挂载点全局,props 是 actions / unavailable / plans / linkOf。)
     ("web/src/features/chat/ChatSurface.tsx",
-     "      <ActionRail\n        actions={actions}\n        unavailable={cardsUnavailable}\n        plans={plans}\n        showProject={filterId === null}\n      />",
+     "      <ActionRail\n        actions={actions}\n        unavailable={cardsUnavailable}\n        plans={plans}\n        linkOf={(r) => linkOf(r.projectId)}\n      />",
      ""),
     # M7:读不到静默 —— 行动区把读失败吞成「没有」
     ("web/src/features/chat/ActionRail.tsx",
@@ -53,7 +56,7 @@ MUTATIONS = [
 
 def run_test() -> bool:
     """true = 哨兵红(抓到)"""
-    r = subprocess.run(["npx", "vitest", "--run", TEST], capture_output=True, text=True, cwd=ROOT)
+    r = subprocess.run(["npx", "vitest", "--run", *TESTS], capture_output=True, text=True, cwd=ROOT)
     return "failed" in (r.stdout + r.stderr).lower()
 
 def main() -> int:

@@ -2,25 +2,28 @@
  * Sansheng · App 级 WebSocket 单例
  *
  * 存在的理由(沿袭旧实现,机制没变):socket 生命周期必须与 App 相同,不能绑在
- * 某个路由组件的 useEffect 上 —— 否则切到「待办 / 工件 / 工作项」页即断开,
+ * 某个路由组件的 useEffect 上 —— 否则切到「项目 / 记忆」页即断开,
  * 那些页上的回答按钮会把命令发进 null socket 并**静默 no-op**,流式输出也会中断。
  *
- * 变更点只有一个:连接的类从旧 `ChatSocket`(conversationId 为中心)换成
- * `PlatformSocket`(契约的 ClientCommand / ServerEvent,projectId 为中心)。
- * 事件仍单通道进 chat store 的 `applyEvent`,组件不各自 `on()`。
+ * ── 2026-12-06(领域模型重构批 4):事件只有一个入口 ────────────────
+ * 每一帧交给 `stores/events.ts` 的 `applyEvent`(跨域的那一件事住在那里:
+ * 一条事件会同时动连接域 / 项目域 / 对话域),socket 本身交给**连接域**
+ * (`stores/connection.ts` 的 `attachSocket` —— 它只记传输层状态;
+ * 「从不通到通 ⇒ 对账」由 `stores/events.ts` 订着连接域来做)。
  */
 import { PlatformSocket } from "./ws";
-import { useChatStore } from "../stores/chat";
+import { applyEvent } from "../stores/events";
+import { useConnectionStore } from "../stores/connection";
 
 let appSocket: PlatformSocket | null = null;
 
-/** 初始化(幂等)App 级 socket 单例并接线 store。返回单例本身。 */
+/** 初始化(幂等)App 级 socket 单例并接线。返回单例本身。 */
 export function initAppSocket(): PlatformSocket {
   if (appSocket) return appSocket;
   const sock = new PlatformSocket("/ws");
   appSocket = sock;
-  sock.on((e) => useChatStore.getState().applyEvent(e));
-  useChatStore.getState().attachSocket(sock);
+  sock.on((e) => applyEvent(e));
+  useConnectionStore.getState().attachSocket(sock);
   sock.connect();
   return sock;
 }

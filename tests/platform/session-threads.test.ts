@@ -205,11 +205,21 @@ describe("③ 契约:事件必填 sessionId,send 按对话", () => {
     expect(TYPES).toMatch(/type: "send";\s*content: string;\s*conversationId: string \| null;/);
   });
 
-  it("`send` 的过渡形状(批 4 删):`projectId` 必填、`sessionId` 可省(= 那个项目的项目对话)", () => {
-    // 与事件那七条相反,理由写在契约注释里:漏传的表现是「消息落到了项目对话
-    // 而不是你选的那条线」,**看得见**;而事件漏传会把模型在 A 线说的话
-    // 显示在 B 线的面板里,**看不出来**。
-    expect(TYPES).toMatch(/type: "send";\s*content: string;\s*projectId: string \| null;\s*sessionId\?: string;/);
+  it("`send` / `interrupt` 里**没有**按项目的旧形状(批 4 删):两条指令只认 `conversationId`", () => {
+    // 2026-12-06:批 3 到批 4 之间并存过 `{ projectId, sessionId? }`,服务端在枢纽里翻译。
+    // 前端切完之后它就从协议里删了 —— 留着的后果是「两份判据、两个答案」:
+    // 一个客户端按项目发、另一个按对话发,同一条消息落在哪条对话取决于谁先到。
+    const client = TYPES.slice(TYPES.indexOf("export type ClientCommand ="), TYPES.indexOf("export interface WsToolInfo"));
+    for (const type of ["send", "interrupt"]) {
+      const at = client.indexOf(`type: "${type}"`);
+      expect(at, type).toBeGreaterThanOrEqual(0);
+      // 这一条指令的成员到下一条指令(或联合的结尾)为止
+      const rest = client.slice(at);
+      const end = rest.indexOf("\n  | ", 10) === -1 ? rest.length : rest.indexOf("\n  | ", 10);
+      expect(rest.slice(0, end), `${type} 不该再认 projectId / sessionId`).not.toMatch(/projectId|sessionId/);
+    }
+    expect(client, "interrupt 的 conversationId 只认对话 id(没有「全部没挂项目的对话」这种目标)")
+      .toMatch(/type: "interrupt";\s*conversationId: string;/);
   });
 
   it("`SessionMessageView` 带 `sessionId` —— REST 回填那条路靠它分流", () => {

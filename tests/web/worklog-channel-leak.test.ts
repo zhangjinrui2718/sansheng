@@ -35,8 +35,17 @@
  *
  * ⚠️ **负样本是这份文件的另一半**:三类待办**没挂标记**时仍必须进甲方通道 ——
  * 否则就是 2026-10-06 那个「关键张力没到甲方」的事故复发。
+ *
+ * ── 2026-12-06(领域模型重构批 4)─────────────────────────────────
+ *
+ * 判据一条没动。本文件的全部断言走的都是**纯函数**(`channelOf` /
+ * `partitionTurns` / `turnIsWorkLog` / `splitWorkLog`),轮是手搓的 —— 旧版
+ * `beforeEach` 里那一句 `useChatStore.setState({...})` 摆的现场**没有任何读者**
+ * (没有任何用例读 store)。store 拆三域之后没有对应的摆法,这里如实删掉:
+ * 不为「看起来照规矩」保留一段死代码。角色夹具 `worker` → `coding_worker`
+ * (角色轴现在的名字;判据只读 `clientFacing` 那一列)。
  */
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { MemberView, ProjectRole, TurnTrigger } from "@shared/types/platform";
 import {
   channelContextOf,
@@ -46,18 +55,18 @@ import {
   turnIsWorkLog,
 } from "@/lib/data";
 import { splitWorkLog } from "@/features/chat/MessageList";
-import { useChatStore, type Turn } from "@/stores/chat";
+import type { Turn } from "../../web/src/stores/conversations.js";
 
 const P = "p-worklog";
 const BM = "bm";
 
 const MEMBERS: MemberView[] = [
   { id: "bm", role: "business_manager", displayName: "业务经理", specialization: null },
-  { id: "wk", role: "worker", displayName: "工程师", specialization: "engineering" },
+  { id: "wk", role: "coding_worker", displayName: "工程师", specialization: "engineering" },
 ];
 const ROLES: Array<{ role: ProjectRole; clientFacing: boolean }> = [
   { role: "business_manager", clientFacing: true },
-  { role: "worker", clientFacing: false },
+  { role: "coding_worker", clientFacing: false },
 ];
 const CTX = channelContextOf({ agents: MEMBERS, roles: ROLES, ready: true, intake: false });
 
@@ -70,14 +79,6 @@ const LEAKED = [
   "- **判了**:我前一轮违反了规约 —— 没读答复正文就凭标题作答。",
   "- **未立即处置**(等甲方答后):提 `change_propose`、通知 wk 重做 W2。",
 ].join("\n");
-
-beforeEach(() => {
-  useChatStore.setState({
-    projectId: P, intakeActive: false, turns: [], inFlight: {}, inFlightOrder: [],
-    currentTurn: null, lastUserEchoId: null, currentUsage: { input: 0, output: 0 },
-    status: "idle", sessions: [],
-  });
-});
 
 /** 一份手工构造的轮(判据的输入只有 role / agentId / origin / blocks)。 */
 function turn(
@@ -133,7 +134,7 @@ describe("2026-10-07 · `[未播报]` 的工作记录不许进甲方通道", () 
     expect(channelOf(turn(BM, { kind: "user" }, "收到。"), CTX)).toBe("client");
   });
 
-  it("工作人别的 todo 本来就不进甲方 —— 标记不改变这一点", () => {
+  it("执行角色别的 todo 本来就不进甲方 —— 标记不改变这一点", () => {
     const t = turn("wk", { kind: "todo", todoKind: "execute_work" }, LEAKED);
     expect(channelOf(t, CTX)).toBe("internal");
   });

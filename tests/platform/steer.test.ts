@@ -42,6 +42,8 @@ import { ensureOrg, ensureProjectOrg } from "../../src/platform/runtime/org.js";
 import { insertProject } from "../../src/platform/storage/repo/projects.js";
 import { insertWork, getWork } from "../../src/platform/storage/repo/works.js";
 import { pendingQueuedClientMessages } from "../../src/platform/storage/repo/queuedClientMessages.js";
+import { insertSession } from "../../src/platform/storage/repo/sessions.js";
+import { projectConversationId } from "./_conversations.js";
 import { normalizeSessionEvent } from "../../src/platform/runtime/agentRuntime/pi/events.js";
 import {
   isSteerReceipt, MAX_STEERS_PER_TURN, steerBlocker, steerTargetOf,
@@ -395,7 +397,7 @@ function seedProject(workId: string | null): void {
 
 /** 发第一句(占住业务经理的闩),等它的回合真正跑起来。 */
 async function startUserTurn(): Promise<void> {
-  send({ type: "send", projectId: pid, content: TURN_MARKER });
+  send({ type: "send", conversationId: projectConversationId(db(), pid), content: TURN_MARKER });
   // ⚠️ 判「现在说的」而不是「正文里出现过」:启动那一趟排空叫醒的项目经理可能重放了这句话。
   await waitFor("业务经理的甲方回合跑起来", () => h.prompts.some(isClientTurn));
 }
@@ -438,7 +440,7 @@ describe("补话 · 端到端", () => {
     pid = "p1";
     await startUserTurn();
 
-    send({ type: "send", projectId: pid, content: "等一下,需求改了" });
+    send({ type: "send", conversationId: projectConversationId(db(), pid), content: "等一下,需求改了" });
     await waitFor("message_steered 到达", () => of("message_steered").length > 0);
     expect(of("message_queued"), "补进去了就不该再报排队").toHaveLength(0);
     expect(h.steered).toEqual(["等一下,需求改了"]);
@@ -461,7 +463,7 @@ describe("补话 · 端到端", () => {
     h.drainSteer = false; // 回合不消费队列就结束(补话和回合结束赛跑)
     await startUserTurn();
 
-    send({ type: "send", projectId: pid, content: "这句没赶上" });
+    send({ type: "send", conversationId: projectConversationId(db(), pid), content: "这句没赶上" });
     await waitFor("message_steered 到达", () => of("message_steered").length > 0);
     await finishTurn();
 
@@ -481,7 +483,7 @@ describe("补话 · 端到端", () => {
     h.expand = (t) => `[已展开] ${t}`;
     await startUserTurn();
 
-    send({ type: "send", projectId: pid, content: "/技能 改需求" });
+    send({ type: "send", conversationId: projectConversationId(db(), pid), content: "/技能 改需求" });
     await waitFor("message_steered 到达", () => of("message_steered").length > 0);
     await finishTurn();
 
@@ -498,14 +500,14 @@ describe("补话 · 端到端", () => {
     pid = "p1";
     h.drainSteer = "deliverThenHang";
     await startUserTurn();
-    send({ type: "send", projectId: pid, content: "这句送到了但没等到回答" });
+    send({ type: "send", conversationId: projectConversationId(db(), pid), content: "这句送到了但没等到回答" });
     await waitFor("message_steered 到达", () => of("message_steered").length > 0);
 
     // ① 放行第一道门 ⇒ 假 SDK 把话送进模型(回执到),然后重新挂住。
     h.release();
     await waitFor("话已送进模型(回执已到)", () => h.delivered === 1);
     // ② 此后才中断:回执到了、可这一轮没有成功收尾。
-    send({ type: "interrupt", projectId: pid, channel: "client" });
+    send({ type: "interrupt", conversationId: projectConversationId(db(), pid), channel: "client" });
     await waitFor("被中断的回合收尾(清了队列)", () => h.cleared >= 1);
 
     await waitFor("下一轮的带回清单里有这句话", () => carriedBy("这句送到了但没等到回答").length > 0);
@@ -519,7 +521,7 @@ describe("补话 · 端到端", () => {
     h.drainSteer = "unrelated";
     await startUserTurn();
 
-    send({ type: "send", projectId: pid, content: "这句还在队列里" });
+    send({ type: "send", conversationId: projectConversationId(db(), pid), content: "这句还在队列里" });
     await waitFor("message_steered 到达", () => of("message_steered").length > 0);
     await finishTurn();
 
@@ -534,10 +536,10 @@ describe("补话 · 端到端", () => {
     pid = "p1";
     h.drainSteer = false;
     await startUserTurn();
-    send({ type: "send", projectId: pid, content: "等等" });
+    send({ type: "send", conversationId: projectConversationId(db(), pid), content: "等等" });
     await waitFor("message_steered 到达", () => of("message_steered").length > 0);
 
-    send({ type: "interrupt", projectId: pid, channel: "client" });
+    send({ type: "interrupt", conversationId: projectConversationId(db(), pid), channel: "client" });
     // ⚠️ 等**这一轮**的收尾信号(清了残留的补话),不是「任何一个 agent_end」——
     // 项目经理的回合也发那个事件,等它会在业务经理还没收尾时就往下断言。
     await waitFor("被中断的回合清掉残留的补话", () => h.cleared >= 1);
@@ -551,15 +553,14 @@ describe("补话 · 端到端", () => {
     await startHost();
     seedProject(null);
     pid = "p1";
-    const sres = await fetch(`${baseUrl}/api/projects/${pid}/sessions`, {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "追问线" }),
-    });
-    const threadId = ((await sres.json()) as { sessionId?: string }).sessionId;
-    expect(threadId).toBeTruthy();
+    // 「另一条线」= 一条**挂着同一个项目**的对话(043 之前「另开一条」建出来的就是这种行;
+    // 那个端点随批 4 退役,夹具直接插)。必须挂着同一个项目:没挂项目的对话是另一个上下文,
+    // 往它里面发话既不补话也不排队(那是另一条判据)。
+    const threadId = "s_thread_steer";
+    insertSession(db(), { id: threadId, projectId: pid, createdAt: Date.now(), channel: "internal", kind: "open", title: "追问线" });
 
     await startUserTurn();
-    send({ type: "send", projectId: pid, content: "另一条线上的追问", sessionId: threadId });
+    send({ type: "send", conversationId: threadId, content: "另一条线上的追问" });
     await waitFor("message_queued 到达", () => of("message_queued").length > 0);
     expect(of("message_steered")).toHaveLength(0);
     expect(h.steered, "别的线上的话不许补进这一轮").toEqual([]);
@@ -585,7 +586,7 @@ describe("补话 · 端到端", () => {
     );
 
     // 此时甲方说话 ⇒ 不补(往内部任务里插话会混进一件跟它无关的活里)。
-    send({ type: "send", projectId: pid, content: "你在忙,这句先排着" });
+    send({ type: "send", conversationId: projectConversationId(db(), pid), content: "你在忙,这句先排着" });
     await waitFor("message_queued 到达", () => of("message_queued").length > 0);
     expect(of("message_steered")).toHaveLength(0);
     expect(h.steered).toEqual([]);
@@ -598,10 +599,10 @@ describe("补话 · 端到端", () => {
     pid = "p1";
     await startUserTurn();
     for (let i = 1; i <= 3; i += 1) {
-      send({ type: "send", projectId: pid, content: `补话 ${i}` });
+      send({ type: "send", conversationId: projectConversationId(db(), pid), content: `补话 ${i}` });
       await waitFor(`第 ${i} 句 message_steered`, () => of("message_steered").length >= i);
     }
-    send({ type: "send", projectId: pid, content: "第 4 句" });
+    send({ type: "send", conversationId: projectConversationId(db(), pid), content: "第 4 句" });
     await waitFor("第 4 句 message_queued", () => of("message_queued").length > 0);
     expect(h.steered).toEqual(["补话 1", "补话 2", "补话 3"]);
     await finishTurn();

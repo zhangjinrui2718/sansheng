@@ -1,19 +1,37 @@
 /**
- * Sansheng 前端 App 级 socket 单例单测(项目为中心)
+ * Sansheng 前端 App 级 socket 单例单测
  *
  * 守的是**同一个不变量**(旧版已守过,只是协议换了):socket 生命周期与 App 相同,
- * 不绑在某个路由组件的 useEffect 上 —— 否则切到「待办 / 工件 / 工作项」页即断开,
- * 那些页上的按钮会把命令发进 null socket 并**静默 no-op**。
+ * 不绑在某个路由组件的 useEffect 上 —— 否则切到「项目 / 记忆」页即断开,
+ * 那些页上的回答按钮会把命令发进 null socket 并**静默 no-op**,流式输出也会中断。
  *
- * 旧版断言的是 `load_conversation` / `bus_replay`(这两个机制在新架构里已删除),
- * 现在改断言契约里的 `send` 命令与 `ready` 事件 —— 见 `@shared/types/platform`。
+ * 接线(2026-12-06 起):每一帧交给 `stores/events.ts` 的 `applyEvent`(事件唯一入口),
+ * socket 本身交给连接域(`stores/connection.ts` 的 `attachSocket`)。
  *
  * 测试形态:node 环境 + stub 全局 window/WebSocket(FakeWebSocket 记录 sent),
  * 不引 jsdom/RTL(禁新增依赖)。
+ *
+ * ── 2026-12-06(领域模型重构批 4):这次迁移换了什么键 ────────────────
+ *  · 旧的大 store 拆三域:socket 在**连接域**(经 `attachSocket` 挂上),
+ *    发送 / 乐观上屏 / `status` 在**对话域**(`stores/conversations.ts`),
+ *    `modelId` / `provider` 在**连接域**;
+ *  · 发话按**对话**:`send { conversationId, content }` —— 旧版 `projectId` +
+ *    `sessionId` 两个键(发到哪个项目 / 哪条线)在批 4 合成这一个键(对话 id);
+ *  · 消息类事件夹具必带 `sessionId`(它是对话 id;`applyEvent` 缺了它**抛**,不降级);
+ *  · **退役**「首屏上下文 · decideInitialContext」整个 describe 里的 3 条
+ *    (`decideInitialContext` / `loadBmStream` 已随旧 store 删除):首屏「打开哪一条」
+ *    现在由地址判据 `decideConversationAddress`(`web/src/app/conversationAddress.ts`)
+ *    决定,判据已由 `tests/web/conversation-address.test.ts` 全量钉住(裸地址落
+ *    最近的一条 / 一条都没有 ⇒ 新对话 / 列表没回来 ⇒ 什么都不做),这里不抄第二份;
+ *  · 其中「立项之后怎么切」两条改写成新模型下的对应行为(`project_opened` 按
+ *    `conversationId` 认领:立项的那条对话自己变成项目对话,人不被切走)。
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { initAppSocket, getAppSocket } from "../../web/src/lib/appSocket.js";
-import { useChatStore } from "../../web/src/stores/chat.js";
+import { applyEvent } from "../../web/src/stores/events.js";
+import { useConnectionStore } from "../../web/src/stores/connection.js";
+import { useConversationsStore } from "../../web/src/stores/conversations.js";
+import { conversationLive, openFixtureConversation, resetStores } from "./_store";
 
 class FakeWebSocket {
   static OPEN = 1;
@@ -51,33 +69,37 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
+/** 打开的那条对话(挂在 P 上)—— 发话按对话,不再按项目。 */
+const P = "p-wire";
+const C = "c-wire";
+
 describe("App 级 socket 单例", () => {
   it("initAppSocket 建立单例:重复 init(StrictMode 双 effect)不再新建连接", () => {
     const s1 = initAppSocket();
     const s2 = initAppSocket();
     expect(s1).toBe(s2);
     expect(getAppSocket()).toBe(s1);
+    // socket 同时交给连接域(attachSocket)—— 界面读连接状态走的是它
+    expect(useConnectionStore.getState().socket).toBe(s1);
     expect(FakeWebSocket.instances.length).toBe(1);
     expect(FakeWebSocket.instances[0]!.url).toContain("/ws");
   });
 
-  it("store 动作经单例发送契约里的 send 命令(项目为中心)", () => {
-    expect(useChatStore.getState().socket).toBeTruthy();
-    // ⚠️ `sessionId` 也要给(migration 024):不给它就不做乐观上屏 ——
-    // 那不是「乐观上屏坏了」,是「这一轮不知道该记到哪条线上」。
-    useChatStore.setState({ projectId: "p-wire", sessionId: "s_wire" });
+  it("store 动作经单例发送契约里的 send 命令(按对话发话)", () => {
+    expect(useConnectionStore.getState().socket).toBeTruthy();
+    openFixtureConversation({ id: C, projectId: P });
     const inst = FakeWebSocket.instances[0]!;
     inst.sentMessages.length = 0;
 
-    useChatStore.getState().sendMessage("你好");
+    useConversationsStore.getState().sendMessage("你好");
     const parsed = inst.sentMessages.map((m) => JSON.parse(m) as Record<string, unknown>);
-    expect(parsed.some((c) => c.type === "send" && c.projectId === "p-wire" && c.content === "你好")).toBe(
-      true,
-    );
-    // ⚠️ `sessionId` 一路带到线上(否则消息落到主对话,而不是用户选的那条线)
-    expect(parsed.some((c) => c.type === "send" && c.sessionId === "s_wire")).toBe(true);
+    // ⚠️ 发话按**对话**:`conversationId` 就是「哪条对话 / 哪条线」—— 旧版的
+    // `projectId`(发到哪个项目)与 `sessionId`(哪条线)两个键合成了这一个。
+    expect(
+      parsed.some((c) => c.type === "send" && c.conversationId === C && c.content === "你好"),
+    ).toBe(true);
     // 乐观上屏:用户那条消息立刻进 turns(不等 server 回 message_start)
-    expect(useChatStore.getState().turns.some((t) => t.role === "user")).toBe(true);
+    expect(useConversationsStore.getState().turns.some((t) => t.role === "user")).toBe(true);
   });
 
   it("server 事件 → applyEvent:ready 驱动 store 的 modelId / provider", () => {
@@ -85,10 +107,11 @@ describe("App 级 socket 单例", () => {
     inst.onmessage?.({
       data: JSON.stringify({ type: "ready", modelId: "m1", provider: "p1", cwd: "/tmp" }),
     });
-    const s = useChatStore.getState();
-    expect(s.modelId).toBe("m1");
-    expect(s.provider).toBe("p1");
-    expect(s.status).toBe("idle");
+    // modelId / provider(服务端自报)在连接域;「此刻的状态」在对话域 ——
+    // 旧版它们住在同一个 store 里。
+    expect(useConnectionStore.getState().modelId).toBe("m1");
+    expect(useConnectionStore.getState().provider).toBe("p1");
+    expect(useConversationsStore.getState().status).toBe("idle");
   });
 
   it("onProject 只派发该项目的事件(eventProjectId 分派)", () => {
@@ -96,154 +119,71 @@ describe("App 级 socket 单例", () => {
     const seen: string[] = [];
     const off = socket.onProject("p-a", (e) => seen.push(e.type));
     const inst = FakeWebSocket.instances[0]!;
+    // ⚠️ 消息类事件夹具必带 `sessionId`(每帧都过 `applyEvent`,缺了它按契约**抛**)
     // 别的项目的事件不该进来
-    inst.onmessage?.({ data: JSON.stringify({ type: "delta", projectId: "p-b", messageId: "m", text: "x" }) });
+    inst.onmessage?.({
+      data: JSON.stringify({ type: "delta", projectId: "p-b", sessionId: "c-elsewhere", messageId: "m", text: "x" }),
+    });
     // 本项目的事件要进来
-    inst.onmessage?.({ data: JSON.stringify({ type: "agent_end", projectId: "p-a", ts: 1 }) });
+    inst.onmessage?.({
+      data: JSON.stringify({ type: "agent_end", projectId: "p-a", sessionId: "c-elsewhere", ts: 1 }),
+    });
     off();
-    inst.onmessage?.({ data: JSON.stringify({ type: "agent_end", projectId: "p-a", ts: 2 }) });
+    inst.onmessage?.({
+      data: JSON.stringify({ type: "agent_end", projectId: "p-a", sessionId: "c-elsewhere", ts: 2 }),
+    });
     expect(seen).toEqual(["agent_end"]);
   });
 });
 
-// ── 首屏上下文:说话的对象缺省是「不指定项目」(接待会话)────────────────
+// ── 立项之后的前端切换 ─────────────────────────────────────────────
 //
-// 2026-12-05 起业务经理那条流是**跨项目**的:首屏不替用户选项目,说话的对象缺省是
-// 接待会话(谈一个新项目),而全部项目的对话都在同一条流里看得到 —— 所以旧版那条
-// 「有项目时刻意不进接待(进了接待就只剩一段空对话)」的理由不成立了。
-//
-// 仍然落在 store 的 decideInitialContext() 上(而不是 effect 里读 projectsLoading):
-// 那读到的会是本次渲染的旧值。
-//
-// ⚠️ 那条流**不在这里取**:`decideInitialContext` 只决定说话的对象;流由页面挂载时
-// 调 `loadBmStream` 取(这里为了验证「切过去看得见」手动调一次)。
-describe("首屏上下文 · decideInitialContext", () => {
-  /** 桩掉 fetch:api.ts 是唯一的网络出口,所以这里只需认路径。 */
-  function stubApi(routes: Record<string, unknown>): void {
+// 2026-12-06(批 4)起 `project_opened` 按**对话**认领:事件带 `conversationId`。
+// 没挂项目的对话里立项 ⇒ 那条对话**自己**变成新项目的项目对话(消息一条没搬),
+// 人不用被切走,但「界面变了」这件事必须有解释;在别的对话里立的项 ⇒ 新项目另有
+// 它自己的对话,给一条去那里的链接,不把人拽走。
+// (旧版那两条「切到新项目 / 不拽走」钉的是 store 的 `projectId` 指针 —— 那个
+//  指针已退场;对应的新行为是 `meta` 与 `contextNotice`,见下。)
+describe("project_opened · 立项之后的前端切换", () => {
+  /** 桩掉 fetch:立项那条路会补问一次运行态(`GET /api/projects/:id/live`)。 */
+  function stubApi(routes: Record<string, unknown> = {}): void {
     vi.stubGlobal("fetch", async (url: string) => {
-      // ⚠️ **去掉 query 再查表**(migration 024):`messages` 现在带
-      // `?sessionId=`,而夹具的键是干净的路径。
-      // ⚠️ 下面还兜一层「路径前缀匹配」:少一层就会让夹具**静默返回 404**,
-      // 而那个表现是「消息一条都没回来」,不像一个路由表写错了。
       const raw = String(url).replace("/api", "");
       const path = raw.split("?")[0] ?? raw;
-      const hit = path in routes
-        ? path
-        : Object.keys(routes).find((k) => raw === k || raw.startsWith(`${k}?`));
+      const hit = path in routes ? path : undefined;
       if (hit === undefined) {
         return { ok: false, status: 404, statusText: "Not Found", text: async () => "{}" };
       }
-      return {
-        ok: true,
-        status: 200,
-        statusText: "OK",
-        text: async () => JSON.stringify(routes[hit]),
-      };
+      return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(routes[hit]) };
     });
   }
 
-  function resetStore(): void {
-    useChatStore.getState().reset();
-    useChatStore.setState({
-      projects: [],
-      projectsLoading: false,
-      projectId: null,
-      intakeActive: false,
-      contextDecided: false,
-      turns: [],
-      currentTurn: null,
-      error: null,
-      status: "idle",
-    });
-  }
-
-  const intakeHistory = {
-    messages: [
-      // `origin` 必填(W3-①):这是一条甲方自己说的话 ⇒ 回合封套 + user。
-      { id: "m1", projectId: null, sessionId: "s_intake", agentId: null, agentName: null, kind: "user",
-        content: "我想做点东西", createdAt: 1, origin: { source: "turn", trigger: { kind: "user" } },
-        projectName: null, sessionLabel: "主对话", sessionKind: "main" },
-    ],
-    more: false,
-  };
-
-  it("一个项目都没有 → 说话的对象是接待会话;那段历史由流取回", async () => {
-    resetStore();
-    stubApi({ "/projects": { projects: [] }, "/bm/messages": intakeHistory });
-    await useChatStore.getState().decideInitialContext();
-    let s = useChatStore.getState();
-    expect(s.intakeActive).toBe(true);
-    expect(s.projectId).toBeNull();
-    await useChatStore.getState().loadBmStream(null);
-    s = useChatStore.getState();
-    expect(s.turns.map((t) => [t.role, t.projectId])).toEqual([["user", null]]);
+  it("**在没挂项目的对话里**收到 project_opened → 这条对话自己变成那个项目的项目对话(人不被切走,但界面变了必须有解释)", () => {
+    resetStores();
+    openFixtureConversation({ id: C, projectId: null });
+    stubApi({ "/projects/pj_new/live": { live: conversationLive([]) } });
+    applyEvent({ type: "project_opened", projectId: "pj_new", name: "新项目", conversationId: C });
+    const s = useConversationsStore.getState();
+    // 人不用被切走:打开的还是这一条
+    expect(s.conversationId).toBe(C);
+    // 但它的类别与挂的项目变了 —— 那句话后面不再需要链接(就是这一条)
+    expect(s.meta?.kind).toBe("project");
+    expect(s.meta?.projectId).toBe("pj_new");
+    expect(s.contextNotice?.text).toContain("已立项");
+    expect(s.contextNotice?.conversationId).toBeNull();
   });
 
-  it("**有项目 → 说话的对象仍是「不指定项目」**(不擅自替用户选一个)", async () => {
-    resetStore();
-    stubApi({
-      "/projects": {
-        projects: [
-          { id: "pj_1", name: "已有项目", client: "甲", goal: "g", status: "active", createdAt: 1,
-            counts: { works: 0, openWorks: 0, artifacts: 0, pendingQuestions: 0, openBlockers: 0 } },
-        ],
-      },
-    });
-    await useChatStore.getState().decideInitialContext();
-    const s = useChatStore.getState();
-    expect(s.projects.map((p) => p.id)).toEqual(["pj_1"]);
-    expect(s.intakeActive, "流是跨项目的 ⇒ 进接待不再等于「只剩一段空对话」").toBe(true);
-    expect(s.projectId).toBeNull();
-  });
-
-  it("幂等:重复调用只决定一次(StrictMode 双 effect 安全)", async () => {
-    resetStore();
-    let listCalls = 0;
-    vi.stubGlobal("fetch", async (url: string) => {
-      const path = String(url).replace("/api", "");
-      if (path === "/projects") listCalls++;
-      const body = path === "/projects" ? { projects: [] } : { projectId: null, messages: [] };
-      return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) };
-    });
-    await useChatStore.getState().decideInitialContext();
-    await useChatStore.getState().decideInitialContext();
-    // 第一次:loadProjects + intake messages;第二次整体短路
-    expect(listCalls).toBe(1);
-    resetStore();
-  });
-
-  // ── 立项之后的前端切换(整条流程的另一半)──────────────────────────
-  it("**在接待会话里**收到 project_opened → 切到新项目并拉它的消息", async () => {
-    resetStore();
-    useChatStore.setState({ intakeActive: true, projectId: null, contextDecided: true });
-    stubApi({
-      // ⚠️ 立项那一步 store 会**整页重取**那条流(接待的消息被搬进了新项目:增量取回
-      // 看不见被改过坐标的行)⇒ 夹具给的是 `/bm/messages`,不是旧的那两条会话端点。
-      "/bm/messages": {
-        messages: [
-          { id: "m1", sessionId: "s_main", projectId: "pj_new", agentId: null, agentName: null, kind: "user",
-            content: "最初那句话", createdAt: 1, origin: { source: "turn", trigger: { kind: "user" } },
-            projectName: "新项目", sessionLabel: "主对话", sessionKind: "main" },
-        ],
-        more: false,
-      },
-    });
-    useChatStore.getState().applyEvent({ type: "project_opened", projectId: "pj_new", name: "新项目" });
-    await new Promise((r) => setTimeout(r, 0));
-    const s = useChatStore.getState();
-    expect(s.projectId).toBe("pj_new");
-    expect(s.intakeActive).toBe(false);
-    // 那段对话的消息已被服务端迁进新项目 —— 切过去就该看得见
-    expect(s.turns.map((t) => t.role)).toEqual(["user"]);
-  });
-
-  it("**在别的项目里**收到 project_opened → 不把用户拽走(只刷新列表)", async () => {
-    resetStore();
-    useChatStore.setState({ intakeActive: false, projectId: "pj_a", contextDecided: true });
-    stubApi({});
-    useChatStore.getState().applyEvent({ type: "project_opened", projectId: "pj_b", name: "另一个" });
-    await new Promise((r) => setTimeout(r, 0));
-    expect(useChatStore.getState().projectId).toBe("pj_a");
-    expect(useChatStore.getState().intakeActive).toBe(false);
+  it("**在别的项目的对话里**收到 project_opened → 不把用户拽走(给一条去那边的链接,列表该刷新)", () => {
+    resetStores();
+    openFixtureConversation({ id: C, projectId: "pj_a" });
+    const revBefore = useConversationsStore.getState().conversationsRevision;
+    applyEvent({ type: "project_opened", projectId: "pj_b", name: "另一个", conversationId: "c_other" });
+    const s = useConversationsStore.getState();
+    expect(s.conversationId).toBe(C);
+    expect(s.meta?.projectId).toBe("pj_a");
+    // 界面变了这件事必须有解释,且带去那条对话的链接
+    expect(s.contextNotice?.conversationId).toBe("c_other");
+    // 历史该重拉(列表要补上新项目那一行)
+    expect(useConversationsStore.getState().conversationsRevision).toBe(revBefore + 1);
   });
 });

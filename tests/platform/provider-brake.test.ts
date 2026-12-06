@@ -37,6 +37,7 @@ import { getWork, insertWork } from "../../src/platform/storage/repo/works.js";
 import { listSessions, listSessionMessages } from "../../src/platform/storage/repo/sessions.js";
 import { listAttempts } from "../../src/platform/storage/repo/dispatch.js";
 import type { CreateSessionFn } from "../../src/platform/runtime/agentRuntime/pi/session.js";
+import { projectConversationId } from "./_conversations.js";
 
 /**
  * 纯函数层夹具的条目 id(2026-12-04:刹车**按 provider 条目分桶**)。
@@ -583,7 +584,7 @@ describe("④ 成功回合清零刹车", () => {
     // 聊天路径不受刹车闸 —— 甲方此刻正在说话。这一轮成功收尾。
     h.okMode = true;
     const before = agentEnds();
-    ws!.send(JSON.stringify({ type: "send", projectId: "p1", content: "在吗" }));
+    ws!.send(JSON.stringify({ type: "send", conversationId: projectConversationId(host!.booted.deps.db, "p1"), content: "在吗" }));
     await until(() => agentEnds() > before);
     expect(
       providerBrakeIsBraked("prov_a", Date.now()),
@@ -605,7 +606,7 @@ describe("④ 成功回合清零刹车", () => {
     seedProject("w1");
     await host!.dispatchTimer.runNow();
     const before = agentEnds();
-    ws!.send(JSON.stringify({ type: "send", projectId: "p1", content: "在吗" }));
+    ws!.send(JSON.stringify({ type: "send", conversationId: projectConversationId(host!.booted.deps.db, "p1"), content: "在吗" }));
     await until(() => agentEnds() > before);
     expect(providerBrakeIsBraked("prov_a", Date.now()), "失败的回合不清刹车").toBe(true);
     // ⚠️ h.turns 含聊天那一轮(bm),所以快照要在 tick 之前取。

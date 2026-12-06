@@ -25,7 +25,7 @@
  * 3. **没有待办就说没有** —— 但**不许**编一件出来充数
  *    (「一切顺利」不是待办,「没有需要你动作的事」才是事实)。
  */
-import { toProjectSection, type AppLocation } from "../app/router";
+import { toProjectConversation, toProjectSection, type AppLocation } from "../app/router";
 import { blockerLocation, workLocation } from "./entityMeta";
 import type { BlockerView, ProjectLiveView, WorkView } from "@shared/types/platform";
 
@@ -39,6 +39,11 @@ import type { BlockerView, ProjectLiveView, WorkView } from "@shared/types/platf
 export interface DashboardFacts {
   /** 这些事实属于**哪个项目** —— 每一档的地址都要靠它(项目内的地址一律自带项目)。 */
   projectId: string;
+  /**
+   * 这个项目的项目对话是哪一条(`GET /api/projects` 带的;可省)——「等你答」那一档的地址
+   * 靠它直接落到那条对话;没带 ⇒ 退到按项目的旧地址(`toProjectConversation`)。
+   */
+  conversationId?: string;
   /** 本项目的工作项(用于数「在跑 / 停了 / 坏了」)。 */
   works: { data: readonly WorkView[]; loading: boolean; error: string | null };
   /** 本项目的阻塞(用于数「高危未解决」)。 */
@@ -132,8 +137,8 @@ export function nextThing(facts: DashboardFacts): NextThing {
       key: "next_waiting_client",
       label: `有 ${facts.pendingQuestions.count} 个问题等你答`,
       why: "还没等到你的回答 —— 球在你这边,平台动不了",
-      // 地址带项目 id:那条对话是跨项目的,不带范围就落不到这个项目的提问上。
-      to: { route: "chat", params: { project: facts.projectId } },
+      // 落到这个项目的项目对话(问答在业务经理页的行动区里;行动区是全局的,当前对话所属项目的排最前)。
+      to: toProjectConversation({ id: facts.projectId, conversationId: facts.conversationId }),
       action: "要你动作 —— 对话页输入区上方的行动区",
     };
   }
@@ -212,7 +217,12 @@ export interface CountCardFacts {
   pendingReviews?: number | null;
 }
 
-export function countCards(facts: CountCardFacts, projectId: string): CountCard[] {
+export function countCards(
+  facts: CountCardFacts,
+  projectId: string,
+  /** 这个项目的项目对话(可省,见 `DashboardFacts.conversationId`)。 */
+  conversationId?: string,
+): CountCard[] {
   return [
     {
       key: "works",
@@ -246,7 +256,7 @@ export function countCards(facts: CountCardFacts, projectId: string): CountCard[
       key: "questions",
       label: "待答",
       value: facts.pendingQuestions,
-      to: { route: "chat", params: { project: projectId } },
+      to: toProjectConversation({ id: projectId, conversationId }),
       title: "等甲方回答的问题数",
     },
     {

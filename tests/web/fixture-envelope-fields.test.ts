@@ -17,7 +17,7 @@
  *     `Cannot read properties of undefined` —— 与 7-D/7-M「不要惩罚不携带错误信息的
  *     偏差」正好相反;
  *   - 更糟:如果 store 选择静默降级,那一轮**悄悄走回退判据**,测试照样绿。
- *     (store 现在选择**抛**,见 `web/src/stores/chat.ts` 的 `originOfMessageStart`
+ *     (store 现在选择**抛**,见 `web/src/stores/conversations.ts` 的 `originOfMessageStart`
  *     —— 那是第二道防线,本文件是第一道。)
  *
  * W1-① 的原话:「新读者一写 `e.trigger.kind` 就会在测试里 TypeError,而编译期抓不到。
@@ -36,6 +36,13 @@
  *      `origin: undefined`,`channelOf` 读 `turn.origin.source` 时抛一个**看不出
  *      是哪条字段漏了**的 TypeError —— 与规则 2 同一条理由,而这条是**新加的**:
  *      `origin` 是 2026-10-06(W3-①)才变成必填的,存量夹具**(8 处)同批补齐。
+ *
+ *   4. **每个消息类事件的夹具**(`message_start` / `delta` / `thinking_delta` / `message_end` /
+ *      `tool_start` / `tool_end` / `agent_end` / `message_queued` / `message_steered`)必须带
+ *      `sessionId`(= 对话 id,2026-12-06 领域模型重构批 4 起**按对话收口**)。漏了它
+ *      `sessionOfEvent` 会抛 —— 而更危险的是当年那版「不抛」:一个漏填的夹具会让
+ *      `undefined === undefined` 成立,所有漏填的轮被当成同一条对话的,测试全绿而什么都没钉住。
+ *      ⚠️ 带展开(`...x`)的字面量跳过(展开可能带进 `sessionId`,扫描器不解析)—— 漏报不是误报。
  *
  * **唯一的豁免方式**是在那个字面量里写一行注释 `fixture-lint: allow`(故意喂不合法
  * 封套的守卫测试要用)。豁免是**白纸黑字**的,不是静默跳过。
@@ -173,6 +180,7 @@ export function lintSource(src: string): {
   messageStarts: number;
   turnLiterals: number;
   messageViews: number;
+  sessionEvents: number;
 } {
   const blanked = blankComments(src);
   const findings: LintFinding[] = [];
@@ -249,17 +257,43 @@ export function lintSource(src: string): {
     }
   }
 
-  return { findings, messageStarts, turnLiterals, messageViews };
+  // ── 规则 4:消息类事件的夹具必须带 `sessionId`(2026-12-06 批 4)──────────
+  //
+  // 判别字段是 `type:` 取那九种之一。再要求同一个字面量里有消息类事件**特有的**别的字段 ——
+  // 免得把类型位置(`Extract<ServerEvent, { type: "delta" }>`,字面量里只有 `type`)一并点名。
+  // ⚠️ 必须认**简写属性**(`{ …, sessionId, type: "delta" }`)。
+  let sessionEvents = 0;
+  for (const m of blanked.matchAll(
+    /type:\s*"(message_start|delta|thinking_delta|message_end|tool_start|tool_end|agent_end|message_queued|message_steered)"/g,
+  )) {
+    const range = extractLiteral(blanked, m.index);
+    if (range === null) continue;
+    if (!/[\s,{](projectId|sessionId|messageId|ts|text|role|tool|usage)\s*[:,}]/.test(range.text)) continue;
+    // SDK 自己的事件不是我们的契约(`message:` 是一个完整的消息对象;工具事件带 `toolCallId` /
+    // `toolName` / `result`)—— 平台测试喂给假会话的是那些,它们本来就没有 `sessionId`。
+    if (/[\s,{](message|toolCallId|toolName)\s*[:,}]/.test(range.text)) continue;
+    sessionEvents += 1;
+    if (allowed(range)) continue;
+    if (/\.\.\./.test(range.text)) continue; // 带展开的看不出缺不缺(已知边界:漏报,不是误报)
+    if (!/[\s,{]sessionId\s*[:,}]/.test(range.text)) {
+      findings.push({
+        line: lineAt(m.index),
+        problem: "消息类事件夹具缺 sessionId(契约必填 —— 它就是对话 id;缺了 sessionOfEvent 会抛)",
+      });
+    }
+  }
+
+  return { findings, messageStarts, turnLiterals, messageViews, sessionEvents };
 }
 
 describe("夹具扫描器自检(正负样本 —— 坏掉的检查不等于检查失败)", () => {
   it("正样本:带 source / trigger 的 message_start、带 origin 的 Turn 与 SessionMessageView 都通过", () => {
     const ok = `
-      s.applyEvent({ type: "message_start", projectId: P, messageId: "m1", role: "assistant", agentId: BM,
+      s.applyEvent({ type: "message_start", projectId: P, sessionId: S, messageId: "m1", role: "assistant", agentId: BM,
         source: "turn", trigger: { kind: "todo", todoKind: "execute_work" } });
       const t = { id: "m1", projectId: P, role: "assistant", agentId: BM, blocks: [{ kind: "text", text: "x" }],
         startedAt: 0, origin: { source: "unknown" } };
-      s.applyEvent({ type: "message_start", projectId: P, messageId: "m2", role: "assistant", agentId: BM,
+      s.applyEvent({ type: "message_start", projectId: P, sessionId: S, messageId: "m2", role: "assistant", agentId: BM,
         source: "broadcast" });
       const body = { messages: [
         { id: "h1", projectId: P, agentId: BM, agentName: "业务经理", kind: "assistant", content: "x",
@@ -275,10 +309,10 @@ describe("夹具扫描器自检(正负样本 —— 坏掉的检查不等于检�
 
   it("负样本:漏 source / 漏 trigger / 播报带 trigger / Turn 漏 origin / 视图漏 origin —— 五样都要被点名", () => {
     const bad = `
-      s.applyEvent({ type: "message_start", projectId: P, messageId: "m1", role: "assistant", agentId: BM });
-      s.applyEvent({ type: "message_start", projectId: P, messageId: "m2", role: "assistant", agentId: BM,
+      s.applyEvent({ type: "message_start", projectId: P, sessionId: S, messageId: "m1", role: "assistant", agentId: BM });
+      s.applyEvent({ type: "message_start", projectId: P, sessionId: S, messageId: "m2", role: "assistant", agentId: BM,
         source: "turn" });
-      s.applyEvent({ type: "message_start", projectId: P, messageId: "m3", role: "assistant", agentId: BM,
+      s.applyEvent({ type: "message_start", projectId: P, sessionId: S, messageId: "m3", role: "assistant", agentId: BM,
         source: "broadcast", trigger: { kind: "user" } });
       const t = { id: "m4", projectId: P, role: "assistant", agentId: BM, blocks: [], startedAt: 0 };
       const body = { messages: [
@@ -338,19 +372,56 @@ describe("夹具扫描器自检(正负样本 —— 坏掉的检查不等于检�
     const exempt = `
       s().applyEvent(malformed({
         // fixture-lint: allow —— 这一条**故意**喂不合法封套(守 store 的抛)
-        type: "message_start", projectId: P, messageId: "m-bad", role: "assistant", agentId: BM,
+        type: "message_start", projectId: P, sessionId: S, messageId: "m-bad", role: "assistant", agentId: BM,
         source: "turn",
       }));
-      s.applyEvent({ type: "message_start", projectId: P, messageId: "m2", role: "assistant", agentId: BM,
+      s.applyEvent({ type: "message_start", projectId: P, sessionId: S, messageId: "m2", role: "assistant", agentId: BM,
         source: "turn" });
     `;
     const r = lintSource(exempt);
     expect(r.findings.map((f) => f.problem)).toEqual(["回合封套(source: turn)缺 trigger(契约必填)"]);
     expect(r.messageStarts).toBe(2);
   });
+
+  it("规则 4:消息类事件缺 `sessionId` 要被点名(九种都算);带了 / 简写 / 带展开 / 类型位置 / 豁免 都不点名", () => {
+    const bad = `
+      s.applyEvent({ type: "delta", projectId: P, messageId: "m1", text: "x" });
+      s.applyEvent({ type: "thinking_delta", projectId: P, messageId: "m1", text: "x" });
+      s.applyEvent({ type: "message_end", projectId: P, messageId: "m1", usage: null });
+      s.applyEvent({ type: "tool_start", projectId: P, messageId: "m1", agentId: BM, tool: t });
+      s.applyEvent({ type: "tool_end", projectId: P, messageId: "m1", tool: t });
+      s.applyEvent({ type: "agent_end", projectId: P, ts: 1 });
+      s.applyEvent({ type: "message_queued", projectId: P, messageId: "m1" });
+      s.applyEvent({ type: "message_steered", projectId: P, messageId: "m1" });
+      s.applyEvent({ type: "message_start", projectId: P, messageId: "m1", role: "user", agentId: null });
+    `;
+    const r = lintSource(bad);
+    expect(r.findings.map((f) => f.problem), "九种消息类事件各点名一次(最后那条还缺 source —— 规则 1 的)").toEqual([
+      "message_start 夹具缺 source(契约必填)",
+      ...Array.from({ length: 9 }, () => "消息类事件夹具缺 sessionId(契约必填 —— 它就是对话 id;缺了 sessionOfEvent 会抛)"),
+    ]);
+    expect(r.sessionEvents, "九个都被扫到(不是静默 0)").toBe(9);
+
+    const ok = `
+      s.applyEvent({ type: "delta", projectId: P, sessionId: S, messageId: "m1", text: "x" });
+      s.applyEvent({ sessionId, type: "agent_end", projectId: P, ts: 1 });
+      s.applyEvent({ type: "delta", ...base, text: "x" });
+      s.applyEvent({
+        // fixture-lint: allow —— 故意喂一条缺 sessionId 的(守 sessionOfEvent 的抛)
+        type: "agent_end", projectId: P, ts: 1,
+      });
+      const starts = events.filter((e): e is Extract<ServerEvent, { type: "delta" }> => e.type === "delta");
+      emit({ type: "message_end", message: { role: "assistant", model: "fake-model" } });
+      emit({ type: "tool_end", toolCallId: "c1", toolName: "board_write", result: { content: [] }, isError: false });
+    `;
+    const okr = lintSource(ok);
+    expect(okr.findings).toEqual([]);
+    // 前四个是我们的契约事件;后面:类型位置一个、SDK 自己的事件两个 —— 都不算契约夹具
+    expect(okr.sessionEvents).toBe(4);
+  });
 });
 
-describe("tests/** 的夹具必须带封套字段(42 处 message_start + Turn 字面量 + 视图夹具)", () => {
+describe("tests/** 的夹具必须带封套字段(42 处 message_start + Turn 字面量 + 视图夹具 + 消息类事件的 sessionId)", () => {
   const files = walkTests(TESTS).map((p) => relative(REPO, p)).filter((f) => f !== SELF);
 
   it("扫描范围非空:找到的测试文件与夹具数都够(W1-① 记的是 42 处)", () => {
@@ -358,11 +429,13 @@ describe("tests/** 的夹具必须带封套字段(42 处 message_start + Turn �
     let messageStarts = 0;
     let turnLiterals = 0;
     let messageViews = 0;
+    let sessionEvents = 0;
     for (const f of files) {
       const r = lintSource(readFileSync(join(REPO, f), "utf8"));
       messageStarts += r.messageStarts;
       turnLiterals += r.turnLiterals;
       messageViews += r.messageViews;
+      sessionEvents += r.sessionEvents;
     }
     // ⚠️ 这三条是**非空**断言:扫描路径一旦落空,这里会红 —— 而不是愉快地报 0 违规。
     expect(messageStarts, "message_start 夹具数不许低于 W1-① 记下的 42").toBeGreaterThanOrEqual(42);
@@ -371,6 +444,8 @@ describe("tests/** 的夹具必须带封套字段(42 处 message_start + Turn �
       messageViews,
       "SessionMessageView 夹具数不许低于 W3-① 补齐前的 8(补齐后是 10:2 旧 + 4 新 + 2 turn-table + 2 app-socket)",
     ).toBeGreaterThanOrEqual(8);
+    // 2026-12-06(批 4)实测 182(web 179 + platform 3);下限取 150 —— 扫描范围一旦落空,这里会红。
+    expect(sessionEvents, "消息类事件的夹具数不许低于批 4 迁移当天的量(实测 182)").toBeGreaterThanOrEqual(150);
   });
 
   it("逐文件零违规", () => {
