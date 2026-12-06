@@ -16,7 +16,7 @@
  *      负样本 —— 证明不是「什么都不拦」:排队的那条不进 getOrCreateSession)
  *   ③ 同项目两个角色同时在跑时,一次中断**两个都停**(负样本:只停最后一个)
  *   ④ 排空并发上界不变 —— 那几条由 `d1-d4-parallel-projects.test.ts` 钉着
- *   ⑤ 同项目**同 agent** 并发两条 → 恰好一条被拒
+ *   ⑤ 同项目**同 agent** 并发两条 → 第二条**排队**(批 3 起没挂项目的对话也一样)
  *   ⑥ R1 的雷 (a):`getOrCreateSession` 的 check-then-act —— 同一个
  *      `(上下文, agent)` 不许建出两条会话(忙闩在建会话**之前**占用)
  *   ⑦ R1 的雷 (b):排空的回合撞上甲方那条路时**排队等**,不是并排写同一条会话
@@ -570,7 +570,7 @@ describe("② 业务经理自己正在回你时,再发一条 → 排队(不建�
         (db.prepare(`SELECT COUNT(*) AS n FROM queued_client_messages WHERE project_id = 'pA' AND consumed_at IS NULL`).get() as { n: number }).n === 1),
       `业务经理那条会话正被占用 ⇒ 第二条必须**排队**(036)—— ${diag()}`,
     ).toBe(true);
-    expect(busyErrors().length, "项目会话不再拒收(只有接待会话保留 code=busy)").toBe(0);
+    expect(busyErrors().length, "业务经理忙时不再拒收(批 3 起没挂项目的对话也一样)").toBe(0);
 
     releaseTurn(h, "pA", BM, null);
     // 第一回合结束的门铃(nudge)会立刻叫醒 answer_client_message ⇒ 排队那句
@@ -631,33 +631,55 @@ describe("③ 同一项目里两个角色同时在跑时,一次中断**两个都
   });
 });
 
-// ── ⑤ 同项目同 agent 并发两条 → 恰好一条被拒 ───────────────────
+// ── ⑤ 同(上下文, agent)并发两条 → 第二条排队 ───────────────────
+//
+// 领域模型重构批 3(2026-12-05)之前,没挂项目的对话(那时叫「接待会话」)是
+// **例外**:业务经理忙时那句直接拒收(`code=busy`,理由是「排空器按项目查不到
+// 它」)。这类对话可以有很多条之后,它与项目对话走同一条规矩 —— 先落库排队,
+// 第一回合结束后由这条对话**自己续跑**带上(`continueOpenConversation`,不经过
+// 按项目的排空器;那条链的回归在 `tests/platform/conversation-runtime.test.ts`)。
+// 这里钉的仍是**忙闩那一半**:排队的那句**不进 getOrCreateSession**。
 
-describe("⑤ 同一个 `(项目, agent)` 并发两条 → 恰好一条被拒", () => {
-  itT("接待会话(projectId null)上也是同一条规矩", async () => {
+describe("⑤ 同一个 `(上下文, agent)` 并发两条 → 第二条排队(没挂项目的对话同一条规矩)", () => {
+  itT("业务经理在一条没挂项目的对话里正回着 ⇒ 第二句排队、不建第二条会话;回合结束后这条对话自己带上", async () => {
     const s = await startHost();
     const db = s.db();
     seedProject(db, "pA", null);
     h.blockIntake = true;
 
-    // 接待会话走的是 `(null, 业务经理)` 那把闩 —— 与项目内是同一个键空间里的两条
+    // 过渡形状 `projectId: null` = 最近一条没挂项目的对话(批 4 删)⇒ 两句落同一条
     s.send({ type: "send", projectId: null, content: "我想做个东西" });
     expect(
       await until(() => hasWaiter(h, null, null, null)),
-      `接待会话那条回合必须先在跑 —— ${diag()}`,
+      `没挂项目的那条对话上,业务经理的回合必须先在跑 —— ${diag()}`,
     ).toBe(true);
     s.send({ type: "send", projectId: null, content: "再补一句" });
 
-    expect(await until(() => busyErrors().length === 1), diag()).toBe(true);
-    expect(busyErrors()[0]!.projectId, "接待会话的那条错误也带 projectId: null").toBeNull();
+    const openQueued = (): number =>
+      (db.prepare(`SELECT COUNT(*) AS n FROM queued_client_messages WHERE project_id IS NULL AND consumed_at IS NULL`).get() as { n: number }).n;
+    expect(
+      await until(() => openQueued() === 1),
+      `业务经理那条会话正被占用 ⇒ 第二句必须**排队**,不是拒收 —— ${diag()}`,
+    ).toBe(true);
+    expect(busyErrors().length, "没挂项目的对话也不再拒收(批 3)").toBe(0);
+    const queuedEvent = events.find((e) => e.type === "message_queued");
+    expect(queuedEvent?.projectId, "排队通知带 projectId: null(这条对话没挂项目)").toBeNull();
 
     releaseTurn(h, null, null, null);
+    // 第一回合结束 ⇒ 这条对话自己续跑,把排队那句带上(不需要等定时器)
+    const openTurns = (): number => h.turns.filter((t) => t.projectId === null).length;
     expect(
-      await until(() => h.turns.filter((t) => t.projectId === null).length === 1),
-      diag(),
+      await until(() => openTurns() === 2),
+      `第一回合结束 ⇒ 排队那句被带上(第二个业务经理回合)—— ${diag()}`,
+    ).toBe(true);
+    expect(
+      await until(() => openQueued() === 0),
+      `带上之后账要被消费(回合成功结束)—— ${diag()}`,
     ).toBe(true);
     await sleep(150);
-    expect(h.turns.filter((t) => t.projectId === null).length).toBe(1);
+    expect(openTurns(), "带上之后不许再有第三个回合(排队的那句只带一次)").toBe(2);
+    expect(h.sessionCreations, "排队不进 getOrCreateSession ⇒ 这条对话上只建过一条会话").toBe(1);
+    expect(h.maxPerSession, "同一条会话上从来没有两条回合同时在飞").toBe(1);
   });
 });
 

@@ -104,7 +104,17 @@ CASES = [
      '  return projectId === null ? null : build(projectId);',
      '  return build(projectId ?? "");', T_REL),
     ("E3 工件 → 它所属环节的阻塞:地址丢了项目", REL,
+     # (2026-12-06 重定锚:带上 `filter` 那一行,分清这是「工件 → 它所属环节的阻塞」那一条 ——
+     #  「工作项 → 阻塞」那一条同形状,单看 `to:` 数出来是 2。)
+     '          .filter((b) => b.blockedWorkIds.includes(subject.work.id))\n'
+     '          .map((b) => ({\n'
+     '            rel: "",\n'
+     '            label: b.title || b.id,\n'
      '            to: located(pid, (p) => blockerLocation(p, b.id)),',
+     '          .filter((b) => b.blockedWorkIds.includes(subject.work.id))\n'
+     '          .map((b) => ({\n'
+     '            rel: "",\n'
+     '            label: b.title || b.id,\n'
      '            to: located(pid, (p) => blockerLocation("", b.id)),', T_REL),
     ("E4 「工件」那张卡指到工作项分段", DASH,
      '      to: toProjectSection(projectId, "artifacts"),',
@@ -181,7 +191,11 @@ def run(files):
 
 def main() -> int:
     failures = []
+    # 可选参数 = 只跑指定编号的变异(重跑单条时用)。
+    only = set(sys.argv[1:])
     for name, rel, old, new, files in CASES:
+        if only and name not in only:
+            continue
         path = f"{ROOT}/{rel}"
         original = io.open(path, encoding="utf-8").read()
         if old not in original:

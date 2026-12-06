@@ -166,17 +166,23 @@ async function waitFor(label: string, pred: () => boolean, timeoutMs = 8000): Pr
   throw new Error(`等待超时:${label}`);
 }
 
+/**
+ * 没挂项目的对话上业务经理忙不忙(批 3 起忙闩按**对话**记,`isBusy(null)` 不再是合法调用;
+ * 这些用例里只有一条这样的对话)。与 `interrupt.test.ts` 同一个 helper。
+ */
+const intakeBusy = (): boolean => host!.hub.runningTurns().some((t) => t.projectId === null);
+
 describe("中断 · 落在建会话那段时间里的「停止」", () => {
   it("这一轮**不跑**(不发模型请求、不花 token),而 `agent_end` 照发(前端要把灯收回)", async () => {
     const { fake, send, events } = await startHost({ sessionDelayMs: 600 });
 
     send({ type: "send", projectId: null, content: "你好" });
     // 会话还在建(服务端已经占上忙闩)⇒ 此刻按「停止」。
-    await waitFor("回合已经起来(会话在建)", () => host!.hub.isBusy(null) === true);
+    await waitFor("回合已经起来(会话在建)", () => intakeBusy() === true);
     send({ type: "interrupt", projectId: null });
 
     // 回合收尾:忙闩放开。
-    await waitFor("回合收尾(busy=false)", () => host!.hub.isBusy(null) === false);
+    await waitFor("回合收尾(busy=false)", () => intakeBusy() === false);
 
     // ⚠️ **这一轮根本没有跑**:不发模型请求、不花 token。
     expect(fake.state.promptCalls).toBe(0);

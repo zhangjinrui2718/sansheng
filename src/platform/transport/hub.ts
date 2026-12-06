@@ -32,9 +32,11 @@ import type Database from "better-sqlite3";
 import type { ClientChannel, ClientQuestion } from "../client/port.js";
 import { getArtifact } from "../storage/repo/artifacts.js";
 import {
-  listSessions, insertSession, appendSessionMessage, findSessionByChannel,
-  type SessionChannel,
+  listSessions, insertSession, appendSessionMessage, findSessionByChannel, getSession,
+  type SessionChannel, type SessionRow,
 } from "../storage/repo/sessions.js";
+import { createConversation, latestOpenConversation } from "../storage/repo/conversations.js";
+import { scopeKey, scopeOf, type TurnScope } from "../runtime/turnScope.js";
 import { getProjectRow } from "../storage/repo/projects.js";
 import { toClientQuestionView, toTurnUsageView, toWorkView } from "./views.js";
 import { getAgent, listAgents } from "../storage/repo/agents.js";
@@ -88,49 +90,83 @@ export interface HubDeps {
  */
 export interface BusyTurn {
   readonly projectId: string | null;
+  /**
+   * 这一轮跑在**哪条没挂项目的对话**上;挂了项目的回合(以及只按项目叫醒的排空回合)
+   * 是 `null` —— 那些回合按项目记,不按对话记(与 `TurnScope` 同一条规则)。
+   */
+  readonly conversationId: string | null;
   readonly agentId: string;
   readonly startedAt: number;
   readonly trigger: TurnTrigger;
 }
 
+/**
+ * 一个回合的**上下文** —— 忙闩与会话池的键:**对话挂在的项目;没挂项目就是这条对话自己**。
+ * 定义与判据在 `runtime/turnScope.ts`(枢纽、宿主、读面三处共用,哪一处都不能被另两处
+ * 反向依赖)。这里只转出类型,给实现 `HubHandlers` 的调用方用。
+ */
+export type { TurnScope } from "../runtime/turnScope.js";
+
+/**
+ * 「停掉哪些回合」的目标。按对话来的是**一个上下文**;过渡期的旧形状
+ * `interrupt { projectId: null }`(「接待」)说的是**所有没挂项目的对话**——
+ * 旧的接待流把它们的消息并成一条,所以停的也得是全部。
+ */
+export type InterruptTarget =
+  | { readonly kind: "scope"; readonly scope: TurnScope }
+  | { readonly kind: "unattached" };
+
+/** `send` 指令(新旧两个形状的并集,见 `ClientCommand`)。 */
+type SendCommand = Extract<ClientCommand, { type: "send" }>;
+/** `interrupt` 指令(同上)。 */
+type InterruptCommand = Extract<ClientCommand, { type: "interrupt" }>;
+
+/**
+ * `send` 的指令解码结果:发到哪条对话;失败时带上下文(错误要弹在对的地方)。
+ * `conversationId: null` = 新开一条 —— 解码时就建行,**跟着第一句话建**,不留空对话。
+ */
+export type SendTarget =
+  | { readonly ok: true; readonly conversation: SessionRow }
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly message: string;
+      readonly projectId: string | null;
+      readonly conversationId?: string;
+    };
+
+/** 新形状的判别:`conversationId` 这一位**在**(值是字符串或 `null`)。 */
+function isConversationSend(cmd: SendCommand): cmd is Extract<SendCommand, { conversationId: string | null }> {
+  return "conversationId" in cmd
+    && (typeof cmd.conversationId === "string" || cmd.conversationId === null);
+}
+function isConversationInterrupt(cmd: InterruptCommand): cmd is Extract<InterruptCommand, { conversationId: string }> {
+  return "conversationId" in cmd && typeof cmd.conversationId === "string";
+}
+
 export interface HubHandlers {
   /**
-   * 用户在一个项目(或**接待会话**,`null`)里说了句话 —— host 负责建会话 / 跑回合。
+   * 甲方发一句话。`conversation` 是枢纽解出来的**目标对话**(新形状按 id、旧形状翻译、
+   * `null` 新建)—— 宿主不再自己挑线:「发到哪条对话」只有枢纽这一处判据。
    */
-  /**
-   * 甲方发一句话。
-   *
-   * ⚠️ `sessionId` **可省**(migration 024):省略 = 落到该项目的主对话,那是旧行为。
-   * 漏传的表现是「消息落到了主对话而不是你选的那条线」—— **看得见**的错,
-   * 所以它不像 WS 事件那七条那样必填(那七条漏传会把模型在 A 线说的话
-   * 显示在 B 线的面板里,而那种错在界面上看不出来)。
-   */
-  readonly onUserMessage: (
-    projectId: string | null,
-    content: string,
-    sessionId?: string,
-  ) => Promise<void>;
+  readonly onUserMessage: (conversation: SessionRow, content: string) => Promise<void>;
   /**
    * **忙时排队**(036,2026-11-22):收件人(业务经理)正跑回合时甲方又说了话
    * —— host 负责把消息落库、记账(`queued_client_messages`)并广播
-   * `message_queued`;排空器的 `answer_client_message` 待办会在他空出来时带上。
+   * `message_queued`;之后由谁带上,看这条对话挂没挂项目:
+   *   · 挂了 ⇒ 排空器的 `answer_client_message` 待办在项目里带上;
+   *   · 没挂 ⇒ 宿主自己续跑这条对话(`continueOpenConversation`,批 3)。
    *
    * **可选**:没接这条的宿主(旧测试桩)维持旧行为 —— `code:"busy"` 拒收。
-   * 接待会话(`projectId === null`)不排队(排空器按项目查待办,接待会话
-   * 没有「下一轮」的载体),维持拒收。
    */
-  readonly onUserMessageQueued?: (
-    projectId: string,
-    content: string,
-    sessionId?: string,
-  ) => Promise<void>;
+  readonly onUserMessageQueued?: (conversation: SessionRow, content: string) => Promise<void>;
   /** 用户答了一个 client_question */
   readonly onAnswerQuestion: (questionId: string, answer: string) => Promise<void>;
   /**
    * 中断某个上下文正在跑的回合。`channel === "client"` 时只停**甲方通道**
    * (业务经理)的回合(范围收窄,2026-11-10);缺省 = 全部(原有超集)。
    */
-  readonly onInterrupt: (projectId: string | null, channel?: "client") => void;
+  readonly onInterrupt: (target: InterruptTarget, channel?: "client") => void;
 }
 
 export class PlatformHub {
@@ -150,9 +186,8 @@ export class PlatformHub {
    * 经理**(`report_downstream` 的 targetRole 就是它),所以「用户那条路永远与
    * 排空不撞车」是假的 —— `(上下文, agent)` 才是对的判据。
    *
-   * 键的编码只在枢纽内部用(`<上下文>::<agent>`,上下文 `null` = 接待会话);
-   * 对外 API 仍然收 `string | null`,不引入哨兵值(理由见旧注释:哨兵要么前后端
-   * 各写一份字面量,要么得从 `@shared` 值导入 —— server 侧禁止)。
+   * 键的编码只在枢纽内部用(`<上下文>::<agent>`;上下文见 `TurnScope` —— 挂的项目,
+   * 或没挂项目时那条对话自己);对外 API 收对话行 / 项目 id / `TurnScope`,不引入哨兵值。
    */
   private readonly busy = new Map<string, BusyTurn>();
   /**
@@ -178,27 +213,27 @@ export class PlatformHub {
     return this.clients.size;
   }
 
-  /** 闩的键(`<上下文>::<agent>`)。上下文 `null` = 接待会话。 */
-  private key(projectId: string | null, agentId: string): string {
-    return `${PlatformHub.contextPrefix(projectId)}${agentId}`;
+  /** 闩的键(`<上下文>::<agent>`)。 */
+  private key(scope: TurnScope, agentId: string): string {
+    return `${PlatformHub.contextPrefix(scope)}${agentId}`;
   }
   /** 某个上下文里全部键的前缀。 */
-  private static contextPrefix(projectId: string | null): string {
-    return `${projectId ?? "<intake>"}::`;
+  private static contextPrefix(scope: TurnScope): string {
+    return `${scopeKey(scope)}::`;
   }
 
   /**
    * 这个上下文里**有没有**回合在跑;给了 `agentId` 就只看那一个角色。
    *
    * 不给 agent 的那条是**保守判据**(「这个上下文里还有活」)—— 给诊断与
-   * 「整个接待会话在不在跑」的既有读者用;真正保护会话的是带 agent 的那条。
+   * 「整个上下文在不在跑」的既有读者用;真正保护会话的是带 agent 的那条。
    */
-  isBusy(projectId: string | null, agentId?: string): boolean {
-    if (agentId !== undefined) return this.busy.has(this.key(projectId, agentId));
+  isBusy(scope: TurnScope, agentId?: string): boolean {
+    if (agentId !== undefined) return this.busy.has(this.key(scope, agentId));
     // ⚠️ `busy` 从 `Set<string>` 改成了 `Map<string, BusyTurn>`(登记
     // `startedAt` / `trigger`,给成员页的「正在做什么」)—— 遍历时**键在第一位**,
     // 别把 `k` 当成字符串用(这里是 `[key, turn]`)。
-    const prefix = PlatformHub.contextPrefix(projectId);
+    const prefix = PlatformHub.contextPrefix(scope);
     for (const key of this.busy.keys()) if (key.startsWith(prefix)) return true;
     return false;
   }
@@ -215,10 +250,10 @@ export class PlatformHub {
    * 抢:后者会出现一个「闩空着」的窗口,甲方的消息可以插到一个已经排队的排空
    * 回合前面 —— 排空于是永远轮不到(饿死),而现场看起来只是「它一直没动」。
    */
-  setBusy(projectId: string | null, agentId: string, v: true, trigger: TurnTrigger): void;
-  setBusy(projectId: string | null, agentId: string, v: false): void;
+  setBusy(scope: TurnScope, agentId: string, v: true, trigger: TurnTrigger): void;
+  setBusy(scope: TurnScope, agentId: string, v: false): void;
   setBusy(
-    projectId: string | null,
+    scope: TurnScope,
     agentId: string,
     v: boolean,
     // ⚠️ 缺省值是给**绕过类型**的调用方(JS 测试、诊断脚本)兜的底,不是给 TS 调用
@@ -226,11 +261,18 @@ export class PlatformHub {
     // 读面会把它显示成「你亲口发起」,所以这一位在真实路径上**必须**由调用点声明。
     trigger: TurnTrigger = { kind: "user" },
   ): void {
-    const key = this.key(projectId, agentId);
+    const key = this.key(scope, agentId);
+    const own = (startedAt: number, ownTrigger: TurnTrigger): BusyTurn => ({
+      projectId: typeof scope === "string" ? scope : null,
+      conversationId: typeof scope === "string" ? null : scope.conversationId,
+      agentId,
+      startedAt,
+      trigger: ownTrigger,
+    });
     if (v) {
       // 占用必须同步(见上)。`startedAt` 取 `deps.now()` —— 与平台其它时间戳
       // 同一个时钟(测试注入假时钟时它跟着走,否则「已跑多久」在测试里不可控)。
-      this.busy.set(key, { projectId, agentId, startedAt: this.deps.now(), trigger });
+      this.busy.set(key, own(this.deps.now(), trigger));
       return;
     }
     const q = this.waiters.get(key);
@@ -239,12 +281,7 @@ export class PlatformHub {
     // 交班:闩**不放空**(它一直是「忙」),但登记换成**新回合自己那一份** ——
     // 沿用上一个回合的 `startedAt` 会把「已跑多久」算成两段之和。
     if (next !== undefined) {
-      this.busy.set(key, {
-        projectId,
-        agentId,
-        startedAt: this.deps.now(),
-        trigger: next.trigger,
-      });
+      this.busy.set(key, own(this.deps.now(), next.trigger));
       next.resolve();
       return;
     }
@@ -252,27 +289,35 @@ export class PlatformHub {
   }
 
   /**
-   * 此刻**占着闩**的全部回合(读面用:`GET /api/projects/:id/live`)。
+   * 此刻**占着闩**的全部回合(读面用:`GET /api/projects/:id/live`、
+   * `GET /api/conversations/:id/live`)。
    *
    * 返回的是**登记时刻的拷贝** —— 调用方拿到之后闩可能已经被释放,所以它必须
-   * 被读成「快照」而不是「订阅」。这里也正是 `BusyTurn` 那两位(`startedAt` /
-   * `trigger`)唯一的读点。
+   * 被读成「快照」而不是「订阅」。这里也正是 `BusyTurn` 那几位(`startedAt` /
+   * `trigger` / `conversationId`)唯一的读点。
    */
   runningTurns(): readonly BusyTurn[] {
     return [...this.busy.values()];
   }
 
   /**
-   * 等到 `(上下文, agent)` 空出来再占用(排空器**每条回合**一次)。
+   * 等到 `(上下文, agent)` 空出来再占用(排空器**每条回合**一次;没挂项目的对话里
+   * 宿主的续跑也是它)。
    *
    * 返回值是释放函数 —— 语义与 `setBusy(..., false)` 完全一样(它就是这个)。
    */
-  acquireTurn(projectId: string | null, agentId: string, trigger: TurnTrigger): Promise<() => void> {
-    const key = this.key(projectId, agentId);
-    const release = (): void => this.setBusy(projectId, agentId, false);
+  acquireTurn(scope: TurnScope, agentId: string, trigger: TurnTrigger): Promise<() => void> {
+    const key = this.key(scope, agentId);
+    const release = (): void => this.setBusy(scope, agentId, false);
     // 队里已经有人时也照排 —— 否则「后到者插队」会把先到的排空饿死
     if (!this.busy.has(key) && !this.waiters.has(key)) {
-      this.busy.set(key, { projectId, agentId, startedAt: this.deps.now(), trigger });
+      this.busy.set(key, {
+        projectId: typeof scope === "string" ? scope : null,
+        conversationId: typeof scope === "string" ? null : scope.conversationId,
+        agentId,
+        startedAt: this.deps.now(),
+        trigger,
+      });
       return Promise.resolve(release);
     }
     return new Promise<() => void>((resolve) => {
@@ -321,39 +366,49 @@ export class PlatformHub {
           this.sendTo(ws, { type: "pong", ts: this.deps.now() });
           return;
         case "send": {
-          // ── 忙判据的粒度是 `(项目, 收件人)`,不是项目 ──────────────────
+          // ── 先解「发到哪条对话」(新旧两个形状在这一处收拢)──────────────
+          const target = this.resolveSend(cmd);
+          if (!target.ok) {
+            this.sendTo(ws, {
+              type: "error", projectId: target.projectId,
+              ...(target.conversationId !== undefined ? { conversationId: target.conversationId } : {}),
+              error: { code: target.code, message: target.message },
+            });
+            return;
+          }
+          const conv = target.conversation;
+          // ── 忙判据的粒度是 `(上下文, 收件人)`,不是整个上下文 ──────────────
           //
           // 这条消息的收件人是**面向甲方的那个角色**(`ROLE_SPECS.clientFacing`,
-          // 今天只有业务经理 —— 见 `clientFacingAgentId`)。原来判
-          // `busy.has(cmd.projectId)` 会把「worker 正在跑」也读成「业务经理忙」
-          // ⇒ 甲方在与 worker 那条会话无关的通道上被拒,而他要找的人(业务经理)
-          // 那条会话根本没被占。
+          // 今天只有业务经理 —— 见 `clientFacingAgentId`)。按整个上下文判会把
+          // 「worker 正在跑」也读成「业务经理忙」⇒ 甲方在与 worker 那条会话无关的
+          // 通道上被拒,而他要找的人(业务经理)那条会话根本没被占。
           //
-          // 反过来**必须仍然拒**:业务经理自己正在回你时(`send` 打在同一条常驻
-          // 会话上)第二条要拿到 `code=busy` —— 这是负样本,证明不是「什么都不拦」。
+          // 上下文 = 这条对话挂的项目,没挂项目就是这条对话自己(`scopeOf`)——
+          // 与宿主占用闩用的是同一个键、同一条判据。
+          //
+          // 反过来**必须仍然拦**:业务经理自己正在回你时(`send` 打在同一条常驻
+          // 会话上)第二条不许再开一轮 —— 这是负样本,证明不是「什么都不拦」。
+          const scope = scopeOf(conv.projectId, conv.id);
           const to = clientFacingAgentId(this.deps.db);
-          const taken =
-            to !== null ? this.isBusy(cmd.projectId, to) : this.isBusy(cmd.projectId);
+          const taken = to !== null ? this.isBusy(scope, to) : this.isBusy(scope);
           if (taken) {
             // ── 忙时不再拒收,而是排队(036,2026-11-22)──────────────────
             //
             // 旧文案「等它结束或先中断」指的那条路,在刷新/断线的界面上可能
             // 根本没有中断入口(批次 32 的现场)—— 服务端指的路界面走不通;
             // 而拒收 = 甲方那句话哪儿都没落,他多半以为自己说过了。
-            // ⇒ 项目会话:消息照常落库 + 记一条排队账,他下一轮带上
-            //   (multica 的 "joined this run" 语义;排空器 `answer_client_message`)。
-            // ⇒ 接待会话(没有项目,排空器无从查起)与未接线宿主:维持拒收。
-            if (
-              cmd.projectId !== null &&
-              this.handlers.onUserMessageQueued !== undefined
-            ) {
-              await this.handlers.onUserMessageQueued(
-                cmd.projectId, cmd.content, cmd.sessionId,
-              );
+            // ⇒ 消息照常落库 + 记一条排队账,能补话就补进当前这一轮:
+            //     · 挂了项目的对话 ⇒ 排空器 `answer_client_message` 在项目里带上;
+            //     · 没挂项目的对话 ⇒ 宿主自己续跑这条对话(批 3;此前是直接拒收 ——
+            //       理由是「排空器按项目查不到它」,现在它有了自己的载体)。
+            // ⇒ 未接线宿主:维持拒收。
+            if (this.handlers.onUserMessageQueued !== undefined) {
+              await this.handlers.onUserMessageQueued(conv, cmd.content);
               return;
             }
             this.sendTo(ws, {
-              type: "error", projectId: cmd.projectId,
+              type: "error", projectId: conv.projectId, conversationId: conv.id,
               error: {
                 code: "busy",
                 message: "与你对话的那位正在跑一个回合,等它结束或先中断",
@@ -361,15 +416,25 @@ export class PlatformHub {
             });
             return;
           }
-          await this.handlers.onUserMessage(cmd.projectId, cmd.content, cmd.sessionId);
+          await this.handlers.onUserMessage(conv, cmd.content);
           return;
         }
         case "answer_client_question":
           await this.handlers.onAnswerQuestion(cmd.questionId, cmd.answer);
           return;
-        case "interrupt":
-          this.handlers.onInterrupt(cmd.projectId, cmd.channel);
+        case "interrupt": {
+          const target = this.resolveInterrupt(cmd);
+          if (!target.ok) {
+            this.sendTo(ws, {
+              type: "error",
+              ...(target.conversationId !== undefined ? { conversationId: target.conversationId } : {}),
+              error: { code: target.code, message: target.message },
+            });
+            return;
+          }
+          this.handlers.onInterrupt(target.target, cmd.channel);
           return;
+        }
         default: {
           // 穷尽性检查:新增 ClientCommand 时这里会编译失败
           const never: never = cmd;
@@ -380,18 +445,135 @@ export class PlatformHub {
         }
       }
     } catch (e) {
-      // 错误要带上下文。`projectId: null` 是**接待会话**;字段整个缺席是
+      // 错误要带上下文。`projectId: null` 是**没挂项目的对话**;字段整个缺席是
       // 「与任何上下文无关」(如 JSON 解析失败)—— 前端据此决定弹在哪。
+      // `conversationId`:按对话发来的指令(新形状)带上它 —— 没挂项目的对话
+      // `projectId` 都是 `null`,只靠它分不出是哪一条。
       const projectId =
         "projectId" in cmd && (typeof cmd.projectId === "string" || cmd.projectId === null)
           ? cmd.projectId
           : undefined;
+      const conversationId =
+        "conversationId" in cmd && typeof cmd.conversationId === "string" ? cmd.conversationId : undefined;
       this.sendTo(ws, {
         type: "error",
         ...(projectId !== undefined ? { projectId } : {}),
+        ...(conversationId !== undefined ? { conversationId } : {}),
         error: { code: "handler_failed", message: e instanceof Error ? e.message : String(e) },
       });
     }
+  }
+
+  /**
+   * `send` 发到哪条对话 —— **新旧两个形状的唯一翻译点**。
+   *
+   *   · 新形状 `{ conversationId: "s_…" }` ⇒ 那条对话(不存在 ⇒ `not_found`,**不退回
+   *     别处**:落到一条甲方看不见的对话里,比报错坏得多);
+   *   · 新形状 `{ conversationId: null }` ⇒ **新开一条**(行跟着第一句话建);
+   *   · 旧形状 `{ projectId: "p_…", sessionId? }`(过渡,批 4 删)⇒ `sessionId` 给了就
+   *     是那条(必须挂在这个项目上);没给 = 那个项目的项目对话(`ensureMainSession`,
+   *     惰性建 —— 与批 3 之前逐字相同的行为);
+   *   · 旧形状 `{ projectId: null, sessionId? }`(「接待」)⇒ 最近一条没挂项目的对话
+   *     (没有就建一条);给了 `sessionId` 就 是那条(必须没挂项目)。
+   *
+   * ⚠️ 校验「这条对话在不在这个项目里」—— 不校验就是「一条对话可以被任意项目引用」,
+   * 消息会落进一个甲方在当前界面**看不见**的会话,而界面上什么都不显示
+   * (7-N:见不到的现场等于没有现场)。
+   */
+  private resolveSend(cmd: SendCommand): SendTarget {
+    const db = this.deps.db;
+    if (isConversationSend(cmd)) {
+      // 两个形状同时给 ⇒ **不猜**以哪个为准:猜错的后果是消息落进另一条对话,而那看不出来。
+      if ("projectId" in cmd && cmd.projectId !== undefined) {
+        return {
+          ok: false, code: "bad_command", projectId: null,
+          ...(typeof cmd.conversationId === "string" ? { conversationId: cmd.conversationId } : {}),
+          message: "send 同时给了 conversationId 与 projectId —— 不知道以哪个为准,消息没有落进去",
+        };
+      }
+      if (cmd.conversationId === null) {
+        return {
+          ok: true,
+          conversation: createConversation(db, { id: this.deps.newId("s"), createdAt: this.deps.now() }),
+        };
+      }
+      const conv = getSession(db, cmd.conversationId);
+      if (conv === null) {
+        return {
+          ok: false, code: "not_found", projectId: null, conversationId: cmd.conversationId,
+          message: `对话 ${cmd.conversationId} 不存在 —— 消息没有落进去(而不是落到别处你看不见的地方)`,
+        };
+      }
+      return { ok: true, conversation: conv };
+    }
+    // ── 过渡形状 ────────────────────────────────────────────────
+    if (typeof cmd.projectId !== "string" && cmd.projectId !== null) {
+      return {
+        ok: false, code: "bad_command", projectId: null,
+        message: "send 既没有 conversationId,也没有合法的 projectId",
+      };
+    }
+    if (cmd.projectId !== null) {
+      const projectId: string = cmd.projectId;
+      // 项目不存在是硬错误(与宿主此前的那句话逐字相同):往不存在的项目里写消息,
+      // 会让那条对话永远读不出来。
+      if (getProjectRow(db, projectId) === null) {
+        return { ok: false, code: "not_found", projectId, message: "项目不存在" };
+      }
+      if (cmd.sessionId === undefined) {
+        const conv = getSession(db, ensureMainSession(db, projectId, this.deps.now(), this.deps.newId));
+        return conv === null
+          ? { ok: false, code: "not_found", projectId, message: "项目对话建不出来" }
+          : { ok: true, conversation: conv };
+      }
+      const conv = getSession(db, cmd.sessionId);
+      if (conv === null || conv.projectId !== projectId) {
+        return {
+          ok: false, code: "not_found", projectId, conversationId: cmd.sessionId,
+          message:
+            `对话 ${cmd.sessionId} 不在这个项目里 —— 消息没有落进去(而不是落到某处你看不见的地方)`,
+        };
+      }
+      return { ok: true, conversation: conv };
+    }
+    if (cmd.sessionId === undefined) {
+      const conv = latestOpenConversation(db)
+        ?? createConversation(db, { id: this.deps.newId("s"), createdAt: this.deps.now() });
+      return { ok: true, conversation: conv };
+    }
+    const conv = getSession(db, cmd.sessionId);
+    if (conv === null || conv.projectId !== null) {
+      return {
+        ok: false, code: "not_found", projectId: null, conversationId: cmd.sessionId,
+        message: `对话 ${cmd.sessionId} 不是一条没挂项目的对话 —— 消息没有落进去`,
+      };
+    }
+    return { ok: true, conversation: conv };
+  }
+
+  /**
+   * `interrupt` 停哪个上下文 —— 与 `resolveSend` 同一对形状。
+   * 新形状按对话:挂了项目 = 那个项目(项目里所有对话共用一把闩,停也停整个项目 ——
+   * 与「忙」同一个键);没挂项目 = 只有这条对话自己。对话不存在 ⇒ `not_found`,不猜。
+   */
+  private resolveInterrupt(
+    cmd: InterruptCommand,
+  ): { readonly ok: true; readonly target: InterruptTarget } | {
+      readonly ok: false; readonly code: string; readonly message: string; readonly conversationId?: string;
+    } {
+    if (isConversationInterrupt(cmd)) {
+      const conv = getSession(this.deps.db, cmd.conversationId);
+      if (conv === null) {
+        return {
+          ok: false, code: "not_found", conversationId: cmd.conversationId, message: `对话 ${cmd.conversationId} 不存在`,
+        };
+      }
+      return { ok: true, target: { kind: "scope", scope: scopeOf(conv.projectId, conv.id) } };
+    }
+    if (typeof cmd.projectId === "string") {
+      return { ok: true, target: { kind: "scope", scope: cmd.projectId } };
+    }
+    return { ok: true, target: { kind: "unattached" } };
   }
 
   // ── 广播 ──────────────────────────────────────────────────────
@@ -552,13 +734,17 @@ export class PlatformHub {
   }
 
   /**
-   * 业务经理刚在接待会话里立起了项目。
+   * 业务经理刚立起了项目 —— 由 host 在回合结束后调用。
+   *
+   * `conversationId` = 新项目的项目对话(每项目恰一条):在一条没挂项目的对话里立的,
+   * 就是那条对话本身(它变成了项目对话,消息一条没搬);在已经挂了项目的对话里又立了
+   * 一个,是平台当场给新项目建的那条。
    *
    * **由 host 在回合结束后调用**,不由工具直接广播:工具在回合中间执行,
    * 那时候广播会让前端在一条正在流的回合里换上下文(半个回合的输出落错面板)。
    */
-  emitProjectOpened(projectId: string, name: string): void {
-    this.broadcast({ type: "project_opened", projectId, name });
+  emitProjectOpened(projectId: string, name: string, conversationId: string): void {
+    this.broadcast({ type: "project_opened", projectId, name, conversationId });
   }
 
   // ⚠️ 这里**没有** `emitArtifactCreated`:它自批次 12 引入起就没有任何调用方
@@ -736,17 +922,18 @@ export function clientFacingAgentId(db: Database.Database): string | null {
  * 两者本来就不是一回事 —— 主对话的 `channel` 是 `internal`,而它里面的
  * **逐条消息**仍按封套判通道(`web/src/lib/data.ts` 的 `channelOf`),
  * 所以业务经理在主对话里向甲方交代照样渲染成甲方通道 ✅。
+ *
+ * ⚠️ **只收挂了项目的对话**(批 3,2026-12-05):「项目对话」是项目的属性,没挂项目的
+ * 对话没有「哪条是主的」这个问题 —— 甲方在那里按对话 id 说话(`send { conversationId }`),
+ * 组织也不会主动往里说话。批 3 之前 `projectId === null` 在这里的意思是「最新那条
+ * 没挂项目的对话」,那条取法随运行时换键一起退场(旧指令形状的翻译不经过这里)。
  */
 export function ensureMainSession(
   db: Database.Database,
-  projectId: string | null,
+  projectId: string,
   at: number,
   newId: (p: string) => string,
 ): string {
-  // 没挂项目的对话:批 3 之前(WS 还按 `projectId: null` 说「接待」)沿用旧的取法 ——
-  // 最新那一条没挂项目的对话(`ensureSession`;`listSessions` 新的在前)。批 3 起甲方的话按
-  // 对话 id 落,这里不再有读者。
-  if (projectId === null) return ensureSession(db, null, at, newId, "internal");
   if (getProjectRow(db, projectId) === null) {
     throw new Error(`项目 ${projectId} 不存在 —— 不能往不存在的项目里写消息`);
   }
@@ -776,9 +963,9 @@ export function ensureSession(
   //
   // 接待会话:通道对它没有意义(它既不是项目主会话,也不是交付对话)。
   // schema 的 `DEFAULT 'internal'` 就是它的通道。
+  // ⚠️ 批 3 起**没有运行时读者**:没挂项目的对话按 id 说话,「取最新一条」只活在测试夹具里
+  // (它建的是「第一条项目之前的接待会话」)。`ensureSession` 整个函数随旧指令形状在批 4 一起删。
   if (projectId === null) {
-    // 取法原样不动(`listSessions` 新的在前 ⇒ 最新那一条):043 只让「没挂项目的对话
-    // 可以有很多条」在 schema 上成立,真的造出很多条是批 3 的事,届时这里不再有读者。
     const open = listSessions(db, null);
     if (open.length > 0) return open[0]!.id;
     const id = newId("s");

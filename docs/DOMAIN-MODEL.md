@@ -11,8 +11,13 @@
 > ⚠️ **2026-12-05(领域模型重构,进行中)**:会话那一段的**存储事实**已按 migration 043 更新
 > (§1 的 `project_sessions` 与 §2 第 1 条);新读面 `GET /api/conversations`、
 > `GET /api/conversations/:id/messages`、`PATCH /api/conversations/:id`、
-> `POST /api/conversations/:id/read` 已在 `http.ts`(还没有前端读者)。**页面契约那几节还停在
-> 重构之前的形态**,整体重写排在批 6;判据与批次台账在 `AGENTS.md`「项目 = 列表 + 详情」一节。
+> `POST /api/conversations/:id/read` 已在 `http.ts`(还没有前端读者)。
+> ⚠️ **2026-12-06(批 3)**:**运行时**也按对话跑了 —— WS `send { conversationId }`、忙闩与会话池的键
+> = 对话挂的项目(没挂项目 = 这条对话自己,`runtime/turnScope.ts`)、立项时所在的对话就地变成项目对话、
+> 没挂项目的对话里忙时也排队并由宿主续跑(`queued_client_messages.attempts`,migration 044)、
+> `GET /api/conversations/:id/live`。旧的 `send { projectId, sessionId? }` 是**过渡形状**(服务端在
+> `transport/hub.ts` 的 `resolveSend` 翻译,批 4 删;前端此刻仍发它)。**页面契约那几节还停在
+> 重构之前的形态**,整体重写排在批 6;判据与批次台账在 `AGENTS.md`「领域模型重构」各批那一节。
 
 ---
 
@@ -207,6 +212,10 @@ erDiagram
    043 起可以有很多条)。数量上唯一的是**项目对话**(`kind='project'`,每个项目恰一条 ——
    部分唯一索引 `idx_session_project_conversation`);`kind='delivery'` 是交付对话(以前叫「交付线」)。
    没挂项目的对话不是项目,没有 works/artifacts。
+   **运行时的事实与它对齐(批 3,2026-12-06)**:一个回合跑在哪条对话上,「忙」就记在
+   **它挂的项目**上(没挂项目 = 这条对话自己)—— 两条没挂项目的对话各跑各的,互不算忙;
+   在没挂项目的对话里立项,**这条对话本身变成**那个项目的项目对话(同一个 id、消息一条不搬),
+   在已挂项目的对话里立项则给新项目另建一条项目对话。
 2. `client_questions` 的**主键就是工件 id** ——「问题即工件」;回答也落 decision 工件;
    `answered_at`(甲方已答)与 `consumed_at`(业务经理已处置)是两个严格分开的时刻。
 3. 工件正文**不进库**:`body_path` 指向项目仓;`GET /api/artifacts/:id/content` 现读,
@@ -227,7 +236,7 @@ erDiagram
 | AskStatus | `open` / `answered` / `escalated` / `cancelled` / `expired` |
 | Blocker | severity `low`/`medium`/`high`/`critical`;status `open`/`acknowledged`/`resolved`/`deferred`/`rejected` |
 | SessionMessageKind | `user` / `assistant` / `thinking` / `tool` / `system`;origin `turn` / `broadcast`;trigger `user` / `todo` |
-| 会话 | kind `main` / `thread`;channel `internal` / `client` |
+| 会话 | kind `open` / `project` / `delivery`(043;`main` / `thread` 是旧取值);channel `internal` / `client` |
 | TriggerTodoKind(18) | `answer_ask` `attend_meeting` `review_change` `fix_work_assignment` `resolve_blocked_work` `recover_failed_work` `decompose_project` `execute_work` `review_work` `integrate` `handover` `report_downstream` `resume_client` `rework` `rework_rejected` `escalate_stalled_work` `review_undelivered_project` `close_project`;其中甲方可见 `handover` / `report_downstream` / `resume_client` |
 | 记忆/语料 | fragment kind `fact`/`preference`/`project`/`context`/`summary`;chunk state `ok`/`drifted`/`unavailable`,tier `primary`/`material`/null,source `artifact`/`message` |
 | 运行时读态 | live `host`/`unavailable`;content/workspace `ok`/`unavailable`;commits `ok`/`unavailable`/`unreachable`;toolset `absent`/`ok`/`invalid` |
@@ -235,7 +244,8 @@ erDiagram
 
 ## 4. 交互动线(按真实机制)
 
-1. **派活主线**:甲方消息(WS `send`)→ 业务经理回合 → 立项(广播 `project_opened`)→
+1. **派活主线**:甲方消息(WS `send { conversationId }`,`null` = 新开一条对话)→ 业务经理回合 →
+   立项(广播 `project_opened`,带 `conversationId`:没挂项目的对话就地变成项目对话)→
    项目经理拆解(`decompose_project`)→ 排空器派工(`execute_work`)→ 执行角色回合
    (工件落仓+库)→ 质检(`review_verdicts`)→ 整合 → 交付(`handover`,开交付线)→
    甲方验收(`POST /api/artifacts/:id/verdict`)→ 收口判据(11 条)→ 叫醒业务经理 →
@@ -246,8 +256,10 @@ erDiagram
    业务经理处置(`resume_client` → `consumed_at`)。
 3. **汇报合并**:结果写 outbox → 攒 3 条或最老 5 分钟 → `report_downstream`;
    `work_failed` 与 high/critical 阻塞绕过窗口。
-4. **打断**:■ 停止 / ■ 中断 / Esc → WS `interrupt`(`channel:"client"`,只停甲方通道);
+4. **打断**:■ 停止 / ■ 中断 / Esc → WS `interrupt { conversationId }`(`channel:"client"`,只停甲方通道);
+   范围 = 与「忙」同一个键:挂了项目的对话停整个项目,没挂项目的只停这一条。
    停整项目 = 甲方对业务经理讲(2026-11-11 裁决,无一键停全部)。
+   甲方按了停止之后,那条对话里排下的话**不自动续跑**(留给他的下一句一起带上)。
 5. **返工**:质检 fail → `rework` 叫醒产出作者(第 3 轮起换人);甲方拒收 →
    `rework_rejected`,note 进下一轮任务。
 6. **故障自愈**:分类 → 零副作用可换供应商;额度走刹车(30 分钟→24 小时封顶),探测
@@ -257,6 +269,12 @@ erDiagram
    (会淡忘);agent 只读检索语料。
 8. **Harness 调整**:成员页 harness 卡 / `#/harness` → 编辑提示词单元(下一回合生效)/
    收窄工具面(突破不了 ceiling)/ 历史回滚。
+9. **忙时排队(没挂项目的对话,批 3)**:业务经理正跑回合时甲方又说话 → 落库 + 记
+   `queued_client_messages`(此时 `project_id IS NULL`)→ 能补话就补进这一轮;补不了 ⇒ 那一轮结束后
+   宿主**自己续跑这条对话**(项目里的对话照旧由排空器 `answer_client_message` 带)。四道闸:轮数上界 /
+   provider 刹车期内不跑 / 每句话的尝试预算(`attempts`,默认 3;烧穿只告诉甲方一次,`queued_exhausted`)/
+   甲方按过停止的不自动续跑;10 秒兜底定时器多扫一条 SQL(`openConversationsWithQueued`)。
+   甲方亲自开口的那一轮把没处置的排队话**全部**带上,不看尝试次数。
 
 ## 5. 页面契约表(现状,2026-11-17)
 
@@ -367,15 +385,19 @@ erDiagram
 
 ## 6. WS 契约
 
-**客户端命令(4)**:`send`(projectId 可空=接待 + sessionId 可省=主对话)·
-`answer_client_question`(协议在,UI 走 HTTP)· `interrupt`(channel 可省=旧超集,UI 恒带
+**客户端命令(4)**:`send { conversationId, content }`(`conversationId: null` = 新开一条,事件里带回 id;
+**过渡形状** `{ projectId, content, sessionId? }`:projectId 可空 = 最近一条没挂项目的对话,sessionId 可省 =
+那个项目的项目对话 —— 批 4 删)· `answer_client_question`(协议在,UI 走 HTTP)·
+`interrupt { conversationId, channel? }`(过渡形状 `{ projectId, channel? }`;channel 可省=旧超集,UI 恒带
 client)· `ping`。
 
 **服务端事件**:`ready` `pong` `message_start`(turn/broadcast 两形)`delta`
 `thinking_delta` `message_end`(带 usage)`tool_start` `tool_end` `agent_end`
 `project_opened` `client_question` `client_question_answered` `artifact_created`
 `work_changed` `blocker_changed` `overdue_asks` `usage_recorded` `cascade_stopped`
-`error`。
+`message_queued` `message_steered`(`projectId` 可空:没挂项目的对话里也会排队 / 补话)`error`
+(`code: queued_exhausted` 带 `conversationId`:排下的话烧穿了尝试预算)。`project_opened` 带
+`conversationId`(界面上「去它的对话」的落点)。
 **未消费**:`artifact_created`(服务端发射点零调用方)。`usage_recorded` 自 F1 起
 store 已消费(顶栏 Σ 本次连接累计;权威值仍在 `GET /usage`);v5 起
 `client_question` 的完整载荷已被流内卡消费(此前只 bump revision)。

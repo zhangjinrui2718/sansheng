@@ -67,7 +67,7 @@ import type { WorkspacePort } from "../workspace/port.js";
 import type {
   AnsweredClientQuestionView, ArtifactAcceptanceView, AskView, ArtifactView,
   AwaitingAcceptanceView, BlockerView, ChangeView, ClientQuestionView, CodeServiceView,
-  IntakeLiveView,
+  ConversationLiveView,
   KnowledgeChunkView, KnowledgeOverviewView, KnowledgePendingSourceView, KnowledgeProjectStatsView,
   MemberActivityView, MemberView, MessageOrigin, ProjectDetail, ProjectLifecycleStatus,
   ProjectLiveView,
@@ -89,6 +89,7 @@ import { listBmStreamRows, type BmStreamRow } from "../storage/repo/sessions.js"
 import {
   listConversations, projectConversationOf, type ConversationCard,
 } from "../storage/repo/conversations.js";
+import { scopeOf, turnInScope } from "../runtime/turnScope.js";
 // ⚠️ **值**导入 ⇒ 走相对路径,不走 `@shared/*` 别名(那条别名只在编译期解析得开,
 // 发到 dist 的 JS 里是裸包名,真机启动直接 `ERR_MODULE_NOT_FOUND`;先例与理由见
 // `host/serve.ts` 同一处 import 上的说明)。
@@ -1478,6 +1479,8 @@ export interface LiveRuntimeSnapshot {
   /** 此刻占着忙闩的回合(`transport/hub.ts` 的 `busy`)。`trigger` 是这一轮为什么存在 */
   readonly turns: ReadonlyArray<{
     readonly projectId: string | null;
+    /** 没挂项目的对话上跑的回合:那条对话;按项目记的回合:`null` */
+    readonly conversationId: string | null;
     readonly agentId: string;
     readonly startedAt: number;
     readonly trigger: TurnTrigger;
@@ -1503,29 +1506,29 @@ export interface LiveCollectOptions {
 }
 
 /**
- * 接待会话的运行态 —— 与 `toProjectLiveView` 读**同一份** `runtime` 快照,
- * 只是按上下文过滤(`projectId === null`)。
+ * 一条对话的运行态 —— 与 `toProjectLiveView` 读**同一份** `runtime` 快照,按这条对话的
+ * 上下文过滤(`scopeOf`:挂了项目 = 那个项目,没挂项目 = 这条对话自己)。
  *
- * ── 为什么接待需要它(2026-10-07 真机)──────────────────────────
+ * ── 为什么对话需要它(2026-10-07 真机)────────────────────────────
  *
  * 对话页顶部那盏灯此前**只**由 WS 实时事件推出来,而 WS **没有回放** ⇒
  * 刷新、或切走再切回来(`selectProject` 清 `inFlight`)之后,一个**还在跑**的
- * 回合在屏幕上变成「就绪」。项目那条有 `GET /live` 可查,接待此前连端点都没有
- * (404)⇒ 这条洞在接待里没有任何补救机会。
+ * 回合在屏幕上变成「就绪」。项目那条有 `GET /live` 可查,对话此前只有接待那一条。
  *
- * **这里不读库**:接待没有项目行,而这条要回答的只有「此刻有没有人在跑」。
+ * **这里不读库**:这条要回答的只有「此刻有没有人在跑」。
  * `runtime === null` ⇒ 如实报 `unavailable`,**不是** `runningTurns: 0` 而不加区分
  * ——「读不到」与「没在跑」不许长得一样(与 `ProjectLiveView.runtime` 同源)。
  */
-export function toIntakeLiveView(
+function liveViewOf(
+  inContext: (turn: LiveRuntimeSnapshot["turns"][number]) => boolean,
   now: number,
   runtime: LiveRuntimeSnapshot | null,
-): IntakeLiveView {
+): ConversationLiveView {
   if (runtime === null) {
     return { at: now, runtime: "unavailable", runningTurns: 0, turns: [] };
   }
   const turns = runtime.turns
-    .filter((t) => t.projectId === null)
+    .filter(inContext)
     .map((t) => ({
       agentId: t.agentId,
       // 负数不该出现;真出现也只报 0,不把「时钟倒退」显示成「已经跑了负几秒」。
@@ -1533,6 +1536,27 @@ export function toIntakeLiveView(
       trigger: t.trigger,
     }));
   return { at: now, runtime: "host", runningTurns: turns.length, turns };
+}
+
+/** `GET /api/conversations/:id/live` —— 哪些回合算这条对话的,与「忙」是同一个键。 */
+export function toConversationLiveView(
+  conversation: { readonly id: string; readonly projectId: string | null },
+  now: number,
+  runtime: LiveRuntimeSnapshot | null,
+): ConversationLiveView {
+  const scope = scopeOf(conversation.projectId, conversation.id);
+  return liveViewOf((t) => turnInScope(t, scope), now, runtime);
+}
+
+/**
+ * ⚠️ 过渡期的旧入口 `GET /api/intake/live`,批 4 随它一起删:旧的接待流把**所有**没挂项目
+ * 的对话并成一条,所以「在跑的」也报全部(`projectId === null`)。
+ */
+export function toIntakeLiveView(
+  now: number,
+  runtime: LiveRuntimeSnapshot | null,
+): ConversationLiveView {
+  return liveViewOf((t) => t.projectId === null, now, runtime);
 }
 
 /** 一条待办在人读层面的最小形状 —— 字段与 `DriverTodo` 一一对应(**不重算**)。 */function todoView(t: DriverTodo, max: number): MemberActivityView["todos"][number] {

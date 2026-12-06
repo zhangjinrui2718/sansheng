@@ -262,6 +262,14 @@ async function waitFor(label: string, pred: () => boolean, timeoutMs = 5000): Pr
   throw new Error(`等待超时:${label}`);
 }
 
+/**
+ * 没挂项目的对话上业务经理忙不忙。
+ * 批 3(2026-12-05)起忙闩按**对话**记(「接待 = `projectId: null`」那一个键退场了,
+ * `isBusy(null)` 不再是合法调用);这些用例里只有一条这样的对话,所以「有回合挂在
+ * 没挂项目的对话上」⇔ 那一条忙。
+ */
+const intakeBusy = (): boolean => host!.hub.runningTurns().some((t) => t.projectId === null);
+
 describe("中断 · onInterrupt 真的会 abort 那个会话", () => {
   it("send → 建会话 → interrupt → 假会话的 abort() 被调到,且回合收尾", async () => {
     const { fakes, send } = await startHost();
@@ -276,14 +284,14 @@ describe("中断 · onInterrupt 真的会 abort 那个会话", () => {
     const fake = fakes[0]!;
     // 这一条同时证明「登记发生在 await 之前」:能跑到这里说明 prompt 已经在了,
     // 而中断登记与它同步发生。
-    expect(host!.hub.isBusy(null)).toBe(true);
+    expect(intakeBusy()).toBe(true);
     expect(fake.state.abortCalls).toBe(0);
 
     send({ type: "interrupt", projectId: null });
     await waitFor("abort() 真的被调到", () => fake.state.abortCalls === 1);
 
     // 回合收尾:busy 清掉、登记表清空
-    await waitFor("回合收尾(busy=false)", () => host!.hub.isBusy(null) === false);
+    await waitFor("回合收尾(busy=false)", () => intakeBusy() === false);
 
     // 再点一次(用户连点 / 回合刚好结束)→ 仍然幂等
     send({ type: "interrupt", projectId: null });
@@ -298,7 +306,7 @@ describe("中断 · onInterrupt 真的会 abort 那个会话", () => {
     const fake = fakes[0]!;
     send({ type: "interrupt", projectId: null });
     await waitFor("abort 被调到", () => fake.state.abortCalls === 1);
-    await waitFor("回合收尾", () => host!.hub.isBusy(null) === false);
+    await waitFor("回合收尾", () => intakeBusy() === false);
     // 假会话的 abort 让回合走**成功路径**(agent_settled),所以既没有异常也没有
     // turn_failed;这里只断言「会话被销毁过一次」这一条副作用没被漏掉的反面 ——
     // 即 dispose 不该在这个时点被调(会话是常驻的,中断不是结束会话)。

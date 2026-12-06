@@ -194,6 +194,12 @@ export function projectConversationOf(db: Database.Database, projectId: string):
  *
  * ⚠️ 调用方负责丢掉这条对话的常驻会话 —— 工具面变了(没挂项目 ⇒ 挂上了项目),
  * 留着旧会话,下一句还会用旧的工具面。
+ *
+ * ⚠️ **对话里还没处置的排队账跟着走**(`queued_client_messages.project_id`):
+ * 那张表的 `project_id` 是「这句话所在对话挂的项目」,排空器按它查
+ * (`pendingQueuedClientMessages`)。不改的话,立项之前排下、还没带上的话从此
+ * 谁也不读 —— 排空器按项目查不到它(它写着「没挂项目」),宿主的续跑也只认
+ * 没挂项目的对话。两处在同一个事务里:对话挂上了项目、账却还写着没挂,是说不通的中间态。
  */
 export function attachConversationToProject(
   db: Database.Database,
@@ -207,9 +213,32 @@ export function attachConversationToProject(
         `(kind=${conv.kind}, project=${String(conv.projectId)})—— 只改没挂项目的对话`,
     );
   }
-  db.prepare(`UPDATE project_sessions SET kind = 'project', project_id = ? WHERE id = ?`)
-    .run(input.projectId, input.conversationId);
+  db.transaction(() => {
+    db.prepare(`UPDATE project_sessions SET kind = 'project', project_id = ? WHERE id = ?`)
+      .run(input.projectId, input.conversationId);
+    db.prepare(
+      `UPDATE queued_client_messages SET project_id = ?
+        WHERE session_id = ? AND project_id IS NULL`,
+    ).run(input.projectId, input.conversationId);
+  })();
   const row = getSession(db, input.conversationId);
   if (row === null) throw new Error(`attachConversationToProject: 改完之后读不到对话 ${input.conversationId}`);
   return row;
+}
+
+/**
+ * 最近的一条**没挂项目的对话**(没归档的);一条都没有 ⇒ `null`。
+ *
+ * 只有过渡期的旧指令形状(`send { projectId: null }`)用它 —— 旧的「接待」说的是哪条对话。
+ * 新形状按 `conversationId` 说话,不需要猜。
+ */
+export function latestOpenConversation(db: Database.Database): SessionRow | null {
+  const row = db
+    .prepare(
+      `SELECT id FROM project_sessions
+        WHERE project_id IS NULL AND archived_at IS NULL
+        ORDER BY created_at DESC, id DESC LIMIT 1`,
+    )
+    .get() as { id: string } | undefined;
+  return row === undefined ? null : getSession(db, row.id);
 }

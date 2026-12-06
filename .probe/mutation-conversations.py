@@ -338,10 +338,14 @@ def run_vitest() -> tuple[set[str], str]:
 
 
 def main() -> int:
+    # 可选参数 = 只跑指定编号的变异(重跑单条时用:`python3 脚本 M3 M7`)。
+    only = set(sys.argv[1:])
     originals: dict[str, bytes] = {}
     results: list[tuple[str, bool, str]] = []
     try:
         for num, rel, old, new, expect, why in MUTATIONS:
+            if only and num not in only:
+                continue
             edits = [(rel, old, new)] + EXTRA_FOR.get(num, [])
             for rel_i, old_i, new_i in edits:
                 f = ROOT / rel_i

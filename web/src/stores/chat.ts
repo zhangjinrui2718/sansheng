@@ -464,8 +464,10 @@ export interface ChatState {
    *
    * 过期:那条线上一次 `agent_end`(回应回合的边界)即清 —— 与
    * `code:"busy"` 错误同一条「回合收口时过期」的纪律。
+   *
+   * `projectId` 可以是 `null`:没挂项目的对话里也会排队(批 3 起不再拒收)。
    */
-  queuedNote: { projectId: string; sessionId: string; messageId: string } | null;
+  queuedNote: { projectId: string | null; sessionId: string; messageId: string } | null;
   /**
    * 036 排队提示的**姊妹**(补话,2026-11-25):最近一句「这句话已经补进当前这一轮」。
    *
@@ -473,7 +475,7 @@ export interface ChatState {
    * 跑完后就会送进模型。两者互斥(服务端一句话只报其中一种),过期点相同
    * (那条线上一次 `agent_end`)。
    */
-  steeredNote: { projectId: string; sessionId: string; messageId: string } | null;
+  steeredNote: { projectId: string | null; sessionId: string; messageId: string } | null;
   currentUsage: { input: number; output: number };
   totalUsage: { input: number; output: number };
   socket: PlatformSocket | null;

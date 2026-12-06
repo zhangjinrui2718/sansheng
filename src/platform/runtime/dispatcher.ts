@@ -138,9 +138,10 @@ import {
   consumeClientAnswers, getClientQuestions, listUnconsumedClientAnswers, type ClientQuestionRow,
 } from "../storage/repo/clientQuestions.js";
 import {
-  consumeQueuedClientMessages, getQueuedClientMessage, pendingQueuedClientMessages,
+  consumeQueuedClientMessages, pendingQueuedClientMessages,
   type QueuedClientMessageRow,
 } from "../storage/repo/queuedClientMessages.js";
+import { renderQueuedClientMessagesTask } from "./queuedTask.js";
 import {
   dueWakeups, getWakeup, markWakeupFired, type WakeupRow,
 } from "../storage/repo/wakeups.js";
@@ -151,7 +152,7 @@ import { dutyStartCapReached, dueDutyPhase, type DutyPhase } from "./duty.js";
 import { renderDutyTask } from "./dutyTask.js";
 import { listAsks } from "../storage/repo/asks.js";
 import { ROLE_SPECS, isProjectRole, isExecutorRole, EXECUTOR_ROLES, type ProjectRole } from "../identity/role.js";
-import { getSessionMessage, openDeliverableSession } from "../storage/repo/sessions.js";
+import { openDeliverableSession } from "../storage/repo/sessions.js";
 import type { Capability } from "../harness/capability.js";
 import type { ProjectStatus } from "../harness/authorize.js";
 import type { ToolCallRecord } from "./turn.js";
@@ -3019,40 +3020,15 @@ export function renderTask(db: Database.Database, todo: DriverTodo, ctx: RenderT
         "3. 它与你**先前告诉甲方的说法冲突**吗?冲突要当面说清,不要默默改口\n\n" +
         "**不要在没读答复正文的情况下凭标题作答** —— 甲方答的常常不是标题里那个问题。"
       );
-    case "answer_client_message": {
+    case "answer_client_message":
       // ⚠️ **这里搬甲方原话**(与 `renderRejectedPacket` 同一条例外):待办的
       // 判据只读账上的列(§2.11.3),但任务正文必须带上他们说了什么 ——
       // 那是这一轮存在的全部原因,让模型自己去 `board_*` 里找一句**没有工件**的
       // 对话消息是找不到的。
-      const lines: string[] = [
-        "# 现在轮到你了:你上一轮还在跑的时候,甲方又说了话",
-        "",
-        "下面这些话按先后排好 —— 它们都已经落在这条对话线上,但**你还没有看到过**:",
-        "",
-      ];
-      for (const id of todo.refs) {
-        // **两跳**:refs 存的是**账行 id**(消费用它),正文先账行 → messageId
-        // → `session_messages`。一跳直查消息表会把账行 id 当消息 id,
-        // 每一句都「已不存在」—— 那是把接线错了说成数据没了。
-        const q = getQueuedClientMessage(db, id);
-        const m = q === null ? null : getSessionMessage(db, q.messageId);
-        if (q === null || m === null) {
-          // 账在、消息没了(级联删过的历史线)—— 如实报,不跳过:跳过会让
-          // 「有一句没带」静默,而这里列得出来说「带不上」比漏掉诚实。
-          lines.push(`- (一条排队消息 ${id} 已不存在 —— 它落的那条消息被删过)`);
-          continue;
-        }
-        lines.push(`- ${new Date(m.createdAt).toISOString()}:${m.content}`);
-      }
-      lines.push(
-        "",
-        "它们不是提问清单,不需要逐条「作答」—— 按话里的意思接着对话:该答的答、" +
-          "该做的做(要动活就 `work_create` / `ask_client`),该澄清的澄清。",
-        "",
-        "**不要只挑最后一句回**:排在前面的话他同样在等下文。",
-      );
-      return lines.join("\n");
-    }
+      //
+      // 正文在 `runtime/queuedTask.ts`:没挂项目的对话里宿主的续跑(批 3)与这里
+      // 读的是同一张账、必须给模型同一份话 —— 两处各写一遍,漂的那天两边都「正常」。
+      return renderQueuedClientMessagesTask(db, todo.refs);
     case "wakeup_due": {
       // ⚠️ **note 原样带回**(与排队消息同一条例外):那是排唤醒的人写给到点的
       // 自己的一句话,模型没有别的地方能读到它。
@@ -3870,7 +3846,13 @@ export interface DrainResult {
   readonly braked?: boolean;
 }
 
-const DEFAULT_MAX_ROUNDS = 8;
+/**
+ * 单趟排空的派发次数上界:缺省 **8**。
+ *
+ * 导出是给**宿主**用的(`host/serve.ts` 的 `continueOpenConversation` —— 没挂项目的
+ * 对话里业务经理自己续跑排队的话,批 3):同一个「一趟最多几轮」不该有两个缺省值。
+ */
+export const DEFAULT_MAX_ROUNDS = 8;
 
 /**
  * 把这个项目里此刻所有的待办**排空**,直到没有待办、或撞上界、或用户中断。

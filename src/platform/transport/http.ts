@@ -78,7 +78,7 @@ import {
   listProjectChanges, toProjectDetail, listProjectMembers,
   isTerminalProjectStatus,
   listProjectMessages, listProjectSummaries, toArtifactView, toProjectLiveView,
-  toIntakeLiveView,
+  toConversationLiveView, toIntakeLiveView,
   toProjectSummary,
   toProjectDeliverables,
   toMessageView, toProjectUsageView,
@@ -96,7 +96,7 @@ import {
   aggregateProjectUsage, normalizeUsageDayLimit, normalizeUsageDays,
 } from "../storage/repo/usage.js";
 import { listTurnEventsByAgent } from "../storage/repo/turnEvents.js";
-import { ensureSession } from "../transport/hub.js";
+import { ensureMainSession } from "../transport/hub.js";
 import {
   getSession, insertSession, listAllSessions, listSessions, listSessionMessages,
   countAgentSessionLines, listAgentSessionMessages,
@@ -515,6 +515,20 @@ export function createPlatformApp(deps: HttpDeps): Hono {
       afterId: cursorHalf(q["afterId"]),
     };
   }
+
+  /**
+   * 宿主运行态快照(三条 `/live` 共用):没接宿主 ⇒ `null`,读面据此如实报
+   * `runtime: "unavailable"` —— **读不到,不是「没在跑」**。
+   */
+  const liveRuntimeOf = (): LiveRuntimeSnapshot | null =>
+    deps.live === undefined
+      ? null
+      : {
+          turns: deps.live.turns(),
+          dispatch: deps.live.dispatch(),
+          drainingProjects: deps.live.drainingProjects(),
+        };
+
   /**
    * 对话列表(`?archived=1` 连归档的一起给;缺省不带)。
    * ⚠️ 一条消息都没有的对话不在列表里(判据在 `repo/conversations.ts` 的 `listConversations`)。
@@ -562,6 +576,18 @@ export function createPlatformApp(deps: HttpDeps): Hono {
     const row = markConversationRead(db, c.req.param("id"), deps.now());
     if (row === null) return c.json(err("not_found", "对话不存在", 404).body, 404);
     return c.json({ id: row.id, lastReadAt: row.lastReadAt });
+  });
+
+  /**
+   * 一条对话的运行态(批 3,2026-12-05):此刻有没有人在这个上下文里跑。
+   * 「哪些回合算这条对话的」与「忙」是**同一个键**(`runtime/turnScope.ts`:挂了项目 =
+   * 那个项目,没挂项目 = 这条对话自己)—— 界面说「能发」与这里说「没人跑」必须同源。
+   * 对话不存在 ⇒ 404;宿主没接上 ⇒ `runtime: "unavailable"`。
+   */
+  app.get("/api/conversations/:id/live", (c) => {
+    const conv = getSession(db, c.req.param("id"));
+    if (conv === null) return c.json(err("not_found", "对话不存在", 404).body, 404);
+    return c.json({ live: toConversationLiveView(conv, deps.now(), liveRuntimeOf()) });
   });
 
   /**
@@ -1048,15 +1074,17 @@ export function createPlatformApp(deps: HttpDeps): Hono {
   app.get("/api/projects/:id/sessions", (c) => {
     const id = c.req.param("id");
     if (getProjectRow(db, id) === null) return c.json(err("not_found", "项目不存在", 404).body, 404);
-    // ⚠️ **保证主对话存在**(`ensureSession` 的语义,幂等)。不做这一步,一个
-    // **刚立项、还没说过一句话**的项目会返回空列表 —— 而前端的对话页正是靠
+    // ⚠️ **保证项目对话存在**(`ensureMainSession` 的语义,幂等、按 `kind` 认)。不做这一步,
+    // 一个**刚立项、还没说过一句话**的项目会返回空列表 —— 而前端的对话页正是靠
     // 这个列表决定「我在看哪条线」的,空列表 ⇒ 没有线可看 ⇒ **既没有历史也
     // 发不出消息**(那条项目看上去像坏了)。
     //
-    // 为什么一个 GET 会有副作用:`ensureSession` **本来就**是幂等的惰性建会话,
+    // 为什么一个 GET 会有副作用:`ensureMainSession` **本来就**是幂等的惰性建对话,
     // 而它的返回值在旧路径里是**必然有**的(前端从不问「有哪些会话」)。
-    // 现在前端问了,就得有人回答「至少有主对话这一条」。
-    ensureSession(db, id, deps.now(), deps.newId, "client");
+    // 现在前端问了,就得有人回答「至少有项目对话这一条」。
+    // ⚠️ 批 3 之前这里是 `ensureSession(…, "client")` —— 取**最新的交付线**(没有就取
+    // 最新的内部线),项目里一旦有交付对话,「保证存在」的就不再是项目对话那条。
+    ensureMainSession(db, id, deps.now(), deps.newId);
     const rows = listSessions(db, id)
       .map((s) => {
         const last = listSessionMessages(db, s.id, 1);
@@ -1301,39 +1329,19 @@ export function createPlatformApp(deps: HttpDeps): Hono {
   app.get("/api/projects/:id/live", (c) => {
     const row = getProjectRow(db, c.req.param("id"));
     if (row === null) return c.json(err("not_found", "项目不存在", 404).body, 404);
-    const runtime: LiveRuntimeSnapshot | null =
-      deps.live === undefined
-        ? null
-        : {
-            turns: deps.live.turns(),
-            dispatch: deps.live.dispatch(),
-            drainingProjects: deps.live.drainingProjects(),
-          };
     const collect: LiveCollectOptions = deps.live?.collect ?? {};
-    return c.json({ live: toProjectLiveView(db, row, deps.now(), runtime, collect) });
+    return c.json({ live: toProjectLiveView(db, row, deps.now(), liveRuntimeOf(), collect) });
   });
 
   /**
-   * **接待会话**的运行态 —— 与上面那条同源、同一份内存快照,只是上下文是 `null`。
+   * ⚠️ **过渡期的旧入口,批 4 删**(对话的运行态按对话读:`/api/conversations/:id/live`)。
+   * 旧的接待流把所有没挂项目的对话并成一条,所以这里报的是**全部**没挂项目的对话里在跑的回合。
    *
-   * ⚠️ **没有它是 404**(2026-10-07 真机):对话页顶部那盏灯只由 WS 实时事件推出来,
-   * 而 WS 没有回放 ⇒ 刷新或切走再切回来之后,一个**还在跑**的回合在接待里显示成
-   * 「就绪」。项目那条有 `/live` 可查,接待连端点都没有。
-   *
-   * 与 `/api/intake/messages` 同一条理由:**没有接待会话时返回「读得到但没人跑」,
+   * 与 `/api/intake/messages` 同一条理由:**没有这样的对话时返回「读得到但没人跑」,
    * 不是 404** —— 404 会让前端把首屏显示成一次错误。
    */
-  app.get("/api/intake/live", (c) => {
-    const runtime: LiveRuntimeSnapshot | null =
-      deps.live === undefined
-        ? null
-        : {
-            turns: deps.live.turns(),
-            dispatch: deps.live.dispatch(),
-            drainingProjects: deps.live.drainingProjects(),
-          };
-    return c.json({ live: toIntakeLiveView(deps.now(), runtime) });
-  });
+  app.get("/api/intake/live", (c) =>
+    c.json({ live: toIntakeLiveView(deps.now(), liveRuntimeOf()) }));
 
   // ── 工件 ──────────────────────────────────────────────────────
 

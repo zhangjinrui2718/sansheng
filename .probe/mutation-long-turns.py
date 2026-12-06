@@ -110,8 +110,8 @@ MUTATIONS = [
     (
         "T10",
         "src/platform/host/serve.ts",
-        "    if (await trySteer(projectId, content, sessionId, rowId, userMessageId)) return;",
-        "    if (false && await trySteer(projectId, content, sessionId, rowId, userMessageId)) return; /* MUT: 永远排队 */",
+        "    if (await trySteer(conversation, content, rowId, userMessageId)) return;",
+        "    if (false && await trySteer(conversation, content, rowId, userMessageId)) return; /* MUT: 永远排队 */",
         "补话入口死接线(忙时的话永远排队)⇒ steer 端到端正样本红",
     ),
     (

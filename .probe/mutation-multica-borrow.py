@@ -52,15 +52,16 @@ MUTATIONS = [
     (
         "M3",
         "src/platform/transport/hub.ts",
-        "            if (\n              cmd.projectId !== null &&\n              this.handlers.onUserMessageQueued !== undefined\n            ) {",
+        "            if (this.handlers.onUserMessageQueued !== undefined) {",
         "            if (false) {",
-        "忙时退回拒收(onUserMessageQueued 死接线)⇒ busy-queue / busy-latch② / d1d4④ 红",
+        "忙时退回拒收(onUserMessageQueued 死接线)⇒ busy-queue / busy-latch② 红"
+        "(批 3 起没挂项目的对话也排队:那个「只对项目接、接待会话仍拒收」的分支已删,锚点随迁)",
     ),
     (
         "M4",
-        "src/platform/runtime/dispatcher.ts",
-        "        const m = q === null ? null : getSessionMessage(db, q.messageId);",
-        "        const m = getSessionMessage(db, id);",
+        "src/platform/runtime/queuedTask.ts",
+        "    const m = q === null ? null : getSessionMessage(db, q.messageId);",
+        "    const m = getSessionMessage(db, id);",
         "两跳变一跳(账行 id 当消息 id —— 第一版真实 bug)⇒ busy-queue 的「原话进正文」红",
     ),
     (
@@ -74,8 +75,8 @@ MUTATIONS = [
     (
         "M6",
         "src/platform/transport/views.ts",
-        "    acceptanceCriteria: row.acceptanceCriteria,",
-        "    acceptanceCriteria: [],",
+        "    // 读面如实显示「未给」,不编一条充数)。\n    acceptanceCriteria: row.acceptanceCriteria,",
+        "    // 读面如实显示「未给」,不编一条充数)。\n    acceptanceCriteria: [],",
         "读面永远交空数组(「未给」变「永远没给过」)⇒ work-acceptance 的 WorkView 断言红",
     ),
     (
@@ -136,7 +137,7 @@ MUTATIONS = [
     (
         "M14",
         "src/platform/host/serve.ts",
-        "            disposeOneSession(\n              projectId, sessionId, agentId,\n              \"context overflow(resume-unsafe,下一轮换新会话)\",\n            );",
+        "            disposeOneSession(\n              scope, sessionId, agentId,\n              \"context overflow(resume-unsafe,下一轮换新会话)\",\n            );",
         "            /* MUT: 聊天路径不丢弃会话 */",
         "聊天路径撞超长不再换会话 ⇒ provider-failure ⑧ 聊天路径的丢弃判据红",
     ),
@@ -163,9 +164,13 @@ def run_vitest() -> tuple[bool, str]:
 
 
 def main() -> int:
+    # 可选参数 = 只跑指定编号的变异(重跑单条时用:`python3 脚本 M3 M4`)。
+    only = set(sys.argv[1:])
     originals: dict[str, str] = {}
     results: list[tuple[str, str, bool, str]] = []
     for mid, path, old, new, note in MUTATIONS:
+        if only and mid not in only:
+            continue
         full = ROOT / path
         src = full.read_text()
         if path not in originals:

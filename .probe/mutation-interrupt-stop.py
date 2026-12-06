@@ -107,15 +107,15 @@ CASES = [
         "M10 甲方那条消息登记的触发维度不对(前端会把业务经理这一轮读成「内部在跑」)",
         "src/platform/host/serve.ts",
         [(
-            '    hub.setBusy(projectId, bm.id, true, { kind: "user" });',
-            '    hub.setBusy(projectId, bm.id, true, { kind: "todo", todoKind: "handover" });',
+            '    hub.setBusy(scope, bm.id, true, { kind: "user" });',
+            '    hub.setBusy(scope, bm.id, true, { kind: "todo", todoKind: "handover" });',
         )],
     ),
     (
         "M11 中断之后闩不释放(界面一直亮着一个按了没用的按钮)",
         "src/platform/host/serve.ts",
         [(
-            "      hub.setBusy(projectId, bm.id, false);",
+            "      hub.setBusy(scope, bm.id, false);",
             "      // 闩不释放(变异)",
         )],
     ),
@@ -137,15 +137,21 @@ CASES = [
             "    inflight.set(inflightKey, {\n"
             "      abort: abortThisTurn,\n"
             "      trigger,\n"
+            "      agentId,\n"
+            "      scope,\n"
+            "      sessionId,\n"
             "      steer,\n"
             "      steered: () => steerState?.steered ?? 0,\n"
             "    });\n"
             "\n"
-            "    const got = await getOrCreateSession({ projectId, agentId, sessionId });\n",
-            "    const got = await getOrCreateSession({ projectId, agentId, sessionId });\n"
+            "    const got = await getOrCreateSession({ scope, sessionId, agentId });\n",
+            "    const got = await getOrCreateSession({ scope, sessionId, agentId });\n"
             "    inflight.set(inflightKey, {\n"
             "      abort: abortThisTurn,\n"
             "      trigger,\n"
+            "      agentId,\n"
+            "      scope,\n"
+            "      sessionId,\n"
             "      steer,\n"
             "      steered: () => steerState?.steered ?? 0,\n"
             "    });\n"
@@ -275,7 +281,7 @@ CASES = [
         # ⚠️ 旧写法(`channel === undefined || …`)是**空操作**:上面两行本来就先放行了
         # `channel === undefined`,改完与原文等价 ⇒ 永远绿(2026-12-05 实跑发现,改真改坏)。
         [(
-            "          return channelForAgent(db, agentId) === channel;",
+            "          return channelForAgent(db, turn.agentId) === channel;",
             "          return true;",
         )],
     ),
@@ -334,7 +340,11 @@ def main() -> int:
     print("基线:绿")
 
     failed = 0
+    # 可选参数 = 只跑指定编号的变异(重跑单条时用:`python3 脚本 M10 M13`)。
+    only = set(sys.argv[1:])
     for name, path, edits in CASES:
+        if only and name not in only:
+            continue
         src = io.open(path, encoding="utf-8").read()
         mutated = src
         broken = False

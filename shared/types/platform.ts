@@ -939,7 +939,8 @@ export interface ProjectLiveView {
 }
 
 /**
- * **接待会话**的运行态。
+ * **一条对话**的运行态(`GET /api/conversations/:id/live`;2026-12-05 领域模型重构批 3 起
+ * 按对话读,`/api/intake/live` 是它在过渡期的旧入口)。
  *
  * ── 为什么它必须存在(2026-10-07 真机)────────────────────────────
  *
@@ -948,21 +949,28 @@ export interface ProjectLiveView {
  * 于是「刷新页面」或「切走再切回来」(`selectProject` 会清 `inFlight`)之后,
  * 一个**还在跑**的回合在屏幕上变成「就绪」—— 甲方以为它没在动,其实它正在动。
  *
- * 「此刻」的唯一读面是 `GET /live`(项目那条)。接待会话此前**没有对应端点**
- * (404)⇒ 这条洞在接待里连补的机会都没有。
+ * 「此刻」的读面因此每个上下文都要有一条:项目有 `GET /projects/:id/live`,
+ * 对话有这一条 —— 「哪些回合算这条对话的」与「忙」是同一个键(对话挂的项目;
+ * 没挂项目就是这条对话自己)。
  *
  * `runtime: "unavailable"` 照旧是**读不到**,不是「没在跑」—— 前端不许把它渲染成
  * 「就绪」而不加区分(与 `ProjectLiveView.runtime` 同一条纪律)。
  */
-export interface IntakeLiveView {
+export interface ConversationLiveView {
   /** 这份快照算出来的时刻(服务端时钟)。`elapsedMs` 相对它算 */
   at: number;
   runtime: "host" | "unavailable";
-  /** 此刻在**接待会话**里跑着的回合数 */
+  /** 此刻在**这条对话所在上下文**里跑着的回合数 */
   runningTurns: number;
   /** 逐条现场 —— `trigger` 决定该显示「推演中」还是「内部推进中」 */
   turns: Array<{ agentId: string; elapsedMs: number; trigger: TurnTrigger }>;
 }
+
+/**
+ * ⚠️ **过渡期的旧名字**,批 4 随 `/api/intake/*` 一起删:前端读那条旧入口
+ * (`lib/api.ts` 的 `getIntakeLive`)用的还是它。形状与 `ConversationLiveView` 相同。
+ */
+export type IntakeLiveView = ConversationLiveView;
 
 /**
  * **一件工件的正文**(`GET /api/artifacts/:id/content`)。
@@ -1815,34 +1823,49 @@ export interface TurnUsageView {
  */
 export type ClientCommand =
   /**
-   * 对某个项目的业务经理说一句话。
+   * 对业务经理说一句话 —— 发到**哪条对话**(领域模型重构批 3,2026-12-05)。
    *
-   * **`projectId: null` = 接待会话**(第一个项目之前)。此时与你说话的是业务经理,
-   * 它的工具面只有 `project_open` 与 `memory_*` —— 谈拢之后它自己立项,
-   * 服务端随即广播 `project_opened`。**不需要用户先填一张「创建项目」表单**:
-   * 立项是业务经理的动作,不是甲方的动作。
+   * 对话归甲方与业务经理,挂在哪个项目可空。在没挂项目的对话里与他谈新项目,
+   * 谈拢之后**它自己立项**:这条对话随即变成那个项目的项目对话(消息一条不搬),
+   * 服务端广播 `project_opened`(带 `conversationId`)。**不需要用户先填一张
+   * 「创建项目」表单**:立项是业务经理的动作,不是甲方的动作。
+   *
+   * `conversationId: null` = **新开一条**:服务端建行,并在回显甲方那句话的
+   * `message_start.sessionId` 里把 id 带回来(事件形状不变 —— 事件上的 `sessionId`
+   * 就是对话 id,`projectId` = 这条对话挂的项目,没挂就是 `null`)。
+   * 行是跟着**第一句话**建的:没有「只建行、不说话」的路径,所以不会留下空对话。
    */
   | {
       type: "send";
-      projectId: string | null;
       content: string;
-      /**
-       * 发到**哪条对话线**(migration 024)。**可省** —— 省略时服务端按
-       * `(projectId, channel)` 解析出该项目的主对话,那是旧行为。
-       *
-       * ⚠️ **为什么它是可选的而不是必填**:可省 = 「不传也能跑」,而漏传的表现是
-       * 「消息落到了主对话而不是你选的那条线」—— 那是**看得见**的错(消息出现在
-       * 另一条线上),不是静默的。而必填会让**每一个**旧调用点当场编译失败,
-       * 包括还没迁到多会话的那些。
-       *
-       * ⚠️ 服务端**校验它属于这个项目** —— 不校验就是「一条线可以被任意项目引用」,
-       * 那会让消息落进一个甲方看不见的会话(7-N:见不到的现场等于没有现场)。
-       */
+      conversationId: string | null;
+    }
+  /**
+   * ⚠️ **过渡形状,批 4 删**:按项目说(`projectId: null` = 最近一条没挂项目的对话)。
+   * 批 3 起前端还在用它,服务端在 `transport/hub.ts` 里把它翻译成上面那个形状 ——
+   * 每个提交都是绿的。它不再是协议的一部分:**别在新代码里用**。
+   * `sessionId` 可省(= 那个项目的项目对话),服务端校验它属于这个项目 ——
+   * 不校验就是「一条对话可以被任意项目引用」,消息会落进一个甲方看不见的地方。
+   */
+  | {
+      type: "send";
+      content: string;
+      projectId: string | null;
       sessionId?: string;
     }
   /** 回答一个等甲方拍板的问题 —— 走 resolveClientQuestion,落 decision 工件 */
   | { type: "answer_client_question"; questionId: string; answer: string }
-  /** `null` = 中断接待会话正在跑的那一轮 */
+  /**
+   * 停掉**这条对话所在上下文**里正在跑的回合:对话挂了项目 = 那个项目(与「忙」
+   * 同一个键,见 `transport/hub.ts` 的 `TurnScope`);没挂项目 = 只有这条对话自己。
+   */
+  | {
+      type: "interrupt";
+      conversationId: string;
+      /** 只停业务经理正在跑的回合(前端两个停止入口一律带);缺省 = 这个上下文里所有正在跑的回合。 */
+      channel?: "client";
+    }
+  /** ⚠️ 过渡形状,批 4 删:按项目停(`projectId: null` = 所有没挂项目的对话)。 */
   | {
       type: "interrupt";
       projectId: string | null;
@@ -2274,14 +2297,17 @@ export type ServerEvent =
   | { type: "tool_end"; projectId: string | null; sessionId: string; messageId: string; tool: WsToolInfo }
   | { type: "agent_end"; projectId: string | null; sessionId: string; ts: number }
   /**
-   * **业务经理在接待会话里把项目立起来了** —— 前端应刷新项目列表并切到它。
+   * **业务经理立起了项目** —— 前端应刷新项目列表。
    *
-   * 这条事件是「第一个项目之前」那段流程的收口:接待会话的使命到此结束
-   * (它已把消息迁进新项目),之后在 `projectId` 那条流上继续。
+   * `conversationId` = 新项目的**项目对话**(每项目恰一条):
+   *   · 甲方在一条没挂项目的对话里立的 ⇒ 就是这条对话本身(它变成了项目对话,
+   *     消息一条没搬;之前带 `projectId: null` 的那些事件,说的一直是它);
+   *   · 在一个已经挂了项目的对话里又立了一个 ⇒ 平台当场给新项目建的那条 ——
+   *     界面据此给一条「去它的对话」。
    * 它由**服务端**在回合结束后发出 —— 不是工具直接广播:
    * 中途广播会让前端在一条正在流的回合里换上下文,半个回合的输出会落错面板。
    */
-  | { type: "project_opened"; projectId: string; name: string }
+  | { type: "project_opened"; projectId: string; name: string; conversationId: string }
   /** 业务经理向甲方提了一个问题 —— 前端应弹出来让用户答 */
   | { type: "client_question"; question: ClientQuestionView }
   /** 该问题已被回答(可能是本端答的,也可能是别处答的) */
@@ -2325,7 +2351,7 @@ export type ServerEvent =
    * (对话页照常显示);这条事件说的是**那句之外的另一件事** —— 「他现在还
    * 顾不上,但这句话没有丢」。前端据此给一句状态提示,不改动消息本身。
    */
-  | { type: "message_queued"; projectId: string; sessionId: string; messageId: string }
+  | { type: "message_queued"; projectId: string | null; sessionId: string; messageId: string }
   /**
    * **甲方在业务经理回答时说的话,已经补进当前这一轮**(2026-11-25,补话)。
    *
@@ -2333,7 +2359,7 @@ export type ServerEvent =
    * 送进模型。与 `message_queued` 同一条纪律:`sessionId` 必填(哪条线上补的),
    * 前端只在**那条线**上显示提示。
    */
-  | { type: "message_steered"; projectId: string; sessionId: string; messageId: string }
+  | { type: "message_steered"; projectId: string | null; sessionId: string; messageId: string }
   /**
    * **驱动者循环停在了异常的位置** —— 撞上单次级联上限,或检测到「同一个待办
    * 在项目状态没变的情况下被反复唤醒」。
@@ -2366,10 +2392,19 @@ export type ServerEvent =
       detail: string;
     }
   /**
-   * `projectId` 三态:字符串 = 该项目;**`null` = 接待会话**;
+   * `projectId` 三态:字符串 = 该项目;**`null` = 没挂项目的对话**;
    * 缺省 = 与任何上下文无关(如 JSON 解析失败)。
+   *
+   * `conversationId`(可省):错误与**哪一条对话**有关 —— 按对话发来的指令
+   * (`send` / `interrupt` 的新形状)失败时带上。没挂项目的对话 `projectId` 都是
+   * `null`,只靠它分不出是哪一条。
    */
-  | { type: "error"; projectId?: string | null; error: { code: string; message: string } };
+  | {
+      type: "error";
+      projectId?: string | null;
+      conversationId?: string | null;
+      error: { code: string; message: string };
+    };
 
 // ── 契约纪律的**编译期**断言(2026-10-06)────────────────────────────
 //

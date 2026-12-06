@@ -143,8 +143,8 @@ describe("① 对话的种类(migration 043):对话归甲方与业务经理,挂�
 // ② 会话池的键:两条线必须各自一个 SDK 会话
 // ══════════════════════════════════════════════════════════════════
 
-describe("② 会话池键 = (项目, 会话, 角色)", () => {
-  it("键里**必须**有 `sessionId` 这一段", () => {
+describe("② 会话池键 = (上下文, 会话, 角色)", () => {
+  it("键里**必须**有 `sessionId` 这一段;第一段是**上下文**(挂的项目,没挂项目 = 对话自己)", () => {
     // 这一条直接读 `serve.ts` 的 `pooledKey` 形状 —— 它是纯函数,不需要起宿主。
     // 判据是**字符串形状**:三段之间用 `::`,且第二段是会话 id。
     //
@@ -157,10 +157,15 @@ describe("② 会话池键 = (项目, 会话, 角色)", () => {
     );
     const m = src.match(/function pooledKey\([^)]*\): string \{\s*return `([^`]+)`/);
     expect(m, "pooledKey 的实现形状变了 —— 请连同下面三段的判据一起看").not.toBeNull();
-    // `${projectId ?? "<intake>"}::${sessionId}::${agentId}`
+    // `${scopeKey(scope)}::${sessionId}::${agentId}`
     expect(m![1]).toContain("${sessionId}");
-    // ⚠️ **前缀仍然是 projectId** —— `disposeSessionsFor` / `onInterrupt` 靠前缀匹配
-    expect(m![1]!.startsWith("${projectId"));
+    // ⚠️ **第一段必须经 `scopeKey`**(`runtime/turnScope.ts`):`disposeSessionsFor` /
+    // `onInterrupt` 那套前缀匹配靠它。批 3(2026-12-05)之前这里是
+    // `${projectId ?? "<intake>"}` —— 没挂项目的对话可以有很多条之后,一个 `<intake>`
+    // 前缀会让一条对话的丢弃 / 中断连坐到另一条。
+    expect(m![1]!.startsWith("${scopeKey(scope)}")).toBe(true);
+    // 字面量 `<intake>` 不许回来(行为级的判据在 `tests/platform/conversation-runtime.test.ts`)。
+    expect(src).not.toContain('"<intake>"');
   });
 });
 
@@ -168,7 +173,7 @@ describe("② 会话池键 = (项目, 会话, 角色)", () => {
 // ③ 契约上的必填/可省
 // ══════════════════════════════════════════════════════════════════
 
-describe("③ 契约:事件必填 sessionId,send 可省", () => {
+describe("③ 契约:事件必填 sessionId,send 按对话", () => {
   const TYPES = readFileSync(new URL("../../shared/types/platform.ts", import.meta.url), "utf8");
 
   it("七条消息类事件都带 `sessionId`", () => {
@@ -181,9 +186,10 @@ describe("③ 契约:事件必填 sessionId,send 可省", () => {
 
   it("排队 / 补话两条通知也带 `sessionId`(前端只在**那条线**上显示提示,漏传就会答非所问)", () => {
     // 2026-11-22 `message_queued`(036)与 2026-11-25 `message_steered`(补话)。
+    // `projectId` 批 3 起**可为 null**:没挂项目的对话里也会排队、也会补话。
     for (const t of ["message_queued", "message_steered"]) {
       expect(TYPES, `${t} 上必须有 sessionId`).toMatch(
-        new RegExp(`type: "${t}"; projectId: string; sessionId: string; messageId: string`),
+        new RegExp(`type: "${t}"; projectId: string \\| null; sessionId: string; messageId: string`),
       );
     }
   });
@@ -193,11 +199,17 @@ describe("③ 契约:事件必填 sessionId,send 可省", () => {
     expect(TYPES).toMatch(/interface BroadcastMessageStart[\s\S]*?sessionId: string/);
   });
 
-  it("`send` 的 `sessionId` 是**可选** —— 省略 = 主对话(旧行为)", () => {
-    // 与事件那七条相反,理由写在契约注释里:漏传的表现是「消息落到了主对话
+  it("`send` 的新形状按对话:`conversationId` **必填**(`null` = 新开一条)", () => {
+    // 领域模型重构批 3(2026-12-05):回合按对话跑。`conversationId` 必填 ——
+    // 漏填的表现是「消息落到了别的对话里」,而那在界面上看不出来。
+    expect(TYPES).toMatch(/type: "send";\s*content: string;\s*conversationId: string \| null;/);
+  });
+
+  it("`send` 的过渡形状(批 4 删):`projectId` 必填、`sessionId` 可省(= 那个项目的项目对话)", () => {
+    // 与事件那七条相反,理由写在契约注释里:漏传的表现是「消息落到了项目对话
     // 而不是你选的那条线」,**看得见**;而事件漏传会把模型在 A 线说的话
     // 显示在 B 线的面板里,**看不出来**。
-    expect(TYPES).toMatch(/type: "send";[\s\S]*?sessionId\?: string/);
+    expect(TYPES).toMatch(/type: "send";\s*content: string;\s*projectId: string \| null;\s*sessionId\?: string;/);
   });
 
   it("`SessionMessageView` 带 `sessionId` —— REST 回填那条路靠它分流", () => {

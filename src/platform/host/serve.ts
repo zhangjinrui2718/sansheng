@@ -47,20 +47,32 @@ import {
   type KnowledgeIndexDeps,
 } from "../knowledge/reindex.js";
 import {
+  DEFAULT_MAX_ATTEMPTS, DEFAULT_MAX_ROUNDS,
   drainProject,
   formatIdleTrail,
   type DrainResult, type DrainTurnReport, type DrainWorkReport,
 } from "../runtime/dispatcher.js";
+import {
+  renderQueuedClientMessagesTask, renderUserTurnWithQueued,
+} from "../runtime/queuedTask.js";
+import { scopeKey, scopeOf, turnInScope, type TurnScope } from "../runtime/turnScope.js";
 import { createPlatformApp } from "../transport/http.js";
 import {
-  attachHub, clientFacingAgentId, ensureMainSession, ensureSession, PlatformHub,
+  attachHub, clientFacingAgentId, ensureMainSession, PlatformHub, type InterruptTarget,
 } from "../transport/hub.js";
 import { startFixedDelay, startScheduler, type FixedDelayLoop, type Scheduler } from "./scheduler.js";
 import { resetPlatformData } from "./reset.js";
 import {
-  appendSessionMessage, getSession, type SessionChannel,
+  appendSessionMessage, getSession, type SessionChannel, type SessionRow,
 } from "../storage/repo/sessions.js";
-import { consumeQueuedClientMessages, insertQueuedClientMessage } from "../storage/repo/queuedClientMessages.js";
+import {
+  bumpQueuedAttempts, consumeQueuedClientMessages, exhaustQueuedClientMessages,
+  insertQueuedClientMessage, openConversationsWithQueued, pendingQueuedClientMessagesOfConversation,
+  type QueuedClientMessageRow,
+} from "../storage/repo/queuedClientMessages.js";
+import {
+  attachConversationToProject, setConversationArchived,
+} from "../storage/repo/conversations.js";
 import {
   describeSteerBlocked, isSteerReceipt, MAX_STEERS_PER_TURN, steerBlocker, steerTargetOf,
   type SteerAttempt,
@@ -1119,7 +1131,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     log.warn(`platform: 项目 ${projectId} ${line}`);
     if (announcedWorkspaceProblems.get(dedupeKey) === line) return;
     announcedWorkspaceProblems.set(dedupeKey, line);
-    const sessionId = ensureSession(db, projectId, now(), newId, "internal");
+    const sessionId = ensureMainSession(db, projectId, now(), newId);
     appendSessionMessage(db, {
       id: newId("m"),
       sessionId,
@@ -1529,11 +1541,15 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
    * ⚠️ **必须排除自己**:当前这一回合本身就占着闩(`withTurnLatch` /
    * `handleUserMessage` 那一路),不算进去的话,每个 provider 故障都会被当成
    * 「还有别的回合在跑」⇒ **永远不降级**(而降级恰恰是最该做的那一步)。
+   *
+   * 「自己」= **同一个上下文**的同一个角色(`turnInScope`):没挂项目的对话各是一个
+   * 上下文 —— 只按 `projectId === null` 比的话,另一条没挂项目的对话里的回合会被当成
+   * 「别的回合在跑」,两条对话互相挡住对方的降级(批 3)。
    */
-  function otherTurnRunning(projectId: string | null, agentId: string): boolean {
+  function otherTurnRunning(scope: TurnScope, agentId: string): boolean {
     return hub
       .runningTurns()
-      .some((t) => !(t.projectId === projectId && t.agentId === agentId));
+      .some((t) => !(turnInScope(t, scope) && t.agentId === agentId));
   }
 
   /**
@@ -1554,7 +1570,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     to: string,
     reason: string,
   ): void {
-    const sessionId = ensureSession(db, projectId, now(), newId, "internal");
+    const sessionId = ensureMainSession(db, projectId, now(), newId);
     appendSessionMessage(db, {
       id: newId("m"),
       sessionId,
@@ -1596,7 +1612,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       waitSeconds >= 3600
         ? `约 ${Math.round(waitSeconds / 3600)} 小时`
         : `约 ${Math.max(1, Math.round(waitSeconds / 60))} 分钟`;
-    const sessionId = ensureSession(db, projectId, now(), newId, "internal");
+    const sessionId = ensureMainSession(db, projectId, now(), newId);
     const cause = axis === "quota" ? "额度已用完(quota)" : "连续 provider 故障(限流/断网类)";
     const resume =
       axis === "quota"
@@ -1634,7 +1650,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     const waitHuman = waitMs >= 3_600_000
       ? `约 ${Math.round(waitMs / 3_600_000)} 小时`
       : `约 ${Math.max(1, Math.round(waitMs / 60_000))} 分钟`;
-    const sessionId = ensureSession(db, projectId, now(), newId, "internal");
+    const sessionId = ensureMainSession(db, projectId, now(), newId);
     appendSessionMessage(db, {
       id: newId("m"),
       sessionId,
@@ -1676,7 +1692,9 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
    * 这件事不属于某一条对话),而甲方开的线是**他自己的**。让排空器去动某一条
    * 线,会让那条线里出现一句甲方没问过的话。
    */
-  function mainSessionOf(projectId: string | null, _agentId: string): string {
+  // ⚠️ 只收挂了项目的对话(批 3):没挂项目的对话不经过这里 —— 甲方在那里按对话 id
+  // 说话,组织也不会主动往里说话(`ensureMainSession` 同一条边界)。
+  function mainSessionOf(projectId: string): string {
     // ⚠️ **这里原来是 `ensureSession(..., channelForAgent(db, agentId))`** —— 看
     // `agentId` 的通道去挑一条会话,而那个函数的判据是 `(project_id, channel)` **取最新**。
     // 对业务经理(通道 `client`)于是拿到**最新一条交付线**;对内部角色(通道 `internal`)
@@ -1705,17 +1723,27 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
    *
    * 排空器触发的回合一律走**主对话**(`kind='main'`):待办是**项目级**的,
    * 它不属于任何一条甲方开的线。
+   *
+   * ⚠️ **2026-12-05(批 3)第一段换成了「上下文」**(`TurnScope`:对话挂的项目;没挂项目
+   * 就是这条对话自己),`<intake>` 那个字面量退场 —— 没挂项目的对话可以有很多条,
+   * 「所有接待共用一个前缀」会让一条对话的停止 / 丢弃会话连坐到另一条。
+   * 前缀匹配那两处(`disposeSessionsFor` / `onInterrupt`)照旧靠它。
    */
-  function pooledKey(projectId: string | null, sessionId: string, agentId: string): string {
-    return `${projectId ?? "<intake>"}::${sessionId}::${agentId}`;
+  function pooledKey(scope: TurnScope, sessionId: string, agentId: string): string {
+    return `${scopeKey(scope)}::${sessionId}::${agentId}`;
   }
-  function contextPrefix(projectId: string | null): string {
-    return `${projectId ?? "<intake>"}::`;
+  function contextPrefix(scope: TurnScope): string {
+    return `${scopeKey(scope)}::`;
+  }
+
+  /** 日志里怎么称呼一个上下文:项目,或一条没挂项目的对话。 */
+  function scopeLabel(scope: TurnScope): string {
+    return typeof scope === "string" ? `项目 ${scope}` : `对话 ${scope.conversationId}`;
   }
 
   /** 丢掉某个上下文里**所有角色**的常驻会话(不存在时静默 —— 幂等调用点用它)。 */
-  function disposeSessionsFor(projectId: string | null, why: string): void {
-    const prefix = contextPrefix(projectId);
+  function disposeSessionsFor(scope: TurnScope, why: string): void {
+    const prefix = contextPrefix(scope);
     let n = 0;
     for (const [key, s] of [...sessions]) {
       if (!key.startsWith(prefix)) continue;
@@ -1728,7 +1756,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       n++;
     }
     if (n > 0) {
-      log.muted(`platform: 已丢弃${channelLabel(projectId)}的 ${n} 条常驻会话(${why})`);
+      log.muted(`platform: 已丢弃${scopeLabel(scope)}的 ${n} 条常驻会话(${why})`);
     }
   }
 
@@ -1740,12 +1768,12 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
    * (`renderConversationHistory`,2026-10-07 那套)。
    */
   function disposeOneSession(
-    projectId: string | null,
+    scope: TurnScope,
     sessionId: string,
     agentId: string,
     why: string,
   ): void {
-    const key = pooledKey(projectId, sessionId, agentId);
+    const key = pooledKey(scope, sessionId, agentId);
     const s = sessions.get(key);
     if (s === undefined) return; // 幂等:本来就没有
     try {
@@ -1755,7 +1783,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     }
     sessions.delete(key);
     log.muted(
-      `platform: 已丢弃${channelLabel(projectId)}上 ${agentId} 在会话 ${sessionId} 的常驻会话(${why})`,
+      `platform: 已丢弃${scopeLabel(scope)}上 ${agentId} 在会话 ${sessionId} 的常驻会话(${why})`,
     );
   }
 
@@ -1861,10 +1889,21 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
    * 记录上:补话要找的是「**甲方触发**的、正在跑的那一轮」,而这张表是唯一按
    * `(上下文, 线, agent)` 记着「哪一轮正在跑」的地方。排空器触发的回合
    * `steer` 为 `null`(不能往内部任务里插话),没有 `steer` 能力的会话也是。
+   *
+   * ── 2026-12-05(批 3):记录里带 `scope` 与 `sessionId` ──────────────
+   *
+   * 中断要找的回合从此**按登记里的这两位**判,不再拆键:键的第一段是「对话挂的项目,
+   * 没挂项目时是对话自己的 id」(`TurnScope`)—— 光看键分不出那是项目还是对话。
    */
   interface InflightTurn {
     readonly abort: () => void;
     readonly trigger: TurnTrigger | null;
+    /** 跑这一轮的角色。 */
+    readonly agentId: string;
+    /** 这一轮的上下文(与忙闩同键)。 */
+    readonly scope: TurnScope;
+    /** 这一轮写在哪条对话上(事件上的 `sessionId`)。 */
+    readonly sessionId: string;
     /** `rowId` = 这句话在 `queued_client_messages` 里的账行(看到回执才销它)。 */
     readonly steer: ((text: string, rowId: string) => Promise<SteerAttempt>) | null;
     /** 这一轮已经补了几句(入口处粗筛次数上限用)。 */
@@ -1899,12 +1938,8 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
   const hub = new PlatformHub(
     { db, now, newId },
     {
-      onUserMessage: async (projectId, content, sessionId) => {
-        await handleUserMessage(projectId, content, sessionId);
-      },
-      onUserMessageQueued: async (projectId, content, sessionId) => {
-        await handleUserMessageWhileBusy(projectId, content, sessionId);
-      },
+      onUserMessage: (conversation, content) => handleUserMessage(conversation, content),
+      onUserMessageQueued: (conversation, content) => handleUserMessageWhileBusy(conversation, content),
       onAnswerQuestion: async (questionId, answer) => {
         // 「谁面向甲方」只有一处判据(`clientFacingAgentId`)。此前这里写死 `"bm"` ——
         // 组织表换 id 时它会**静默归错人**,而屏幕上一切正常(2026-12-04 收口)。
@@ -1952,7 +1987,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
           });
         }
       },
-      onInterrupt: (projectId, channel) => {
+      onInterrupt: (target, channel) => {
         // ── 中断这个上下文里正在跑的回合 ─────────────────────────────
         //
         // 不是「随便一个」、更不是「最后一个」。旧键(`projectId`)下,同一个项目
@@ -1966,28 +2001,32 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
         // 不靠一个按钮。判据复用 `channelForAgent`(`ROLE_SPECS[role].clientFacing`,
         // 与会话通道归属同一条判据)。不带 `channel` = 原有超集(协议保留给
         // CLI / 测试):能保证的是**不丢任何一个**。
-        const prefix = contextPrefix(projectId);
-        const hit = [...inflight.entries()].filter(([k]) => {
-          if (!k.startsWith(prefix)) return false;
+        //
+        // 「这个上下文」与忙闩是同一个键(`TurnScope`):按对话来的中断,挂了项目的
+        // 对话停整个项目、没挂项目的只停这一条 —— 判据读的是登记里的 `scope`,不拆键
+        // (键的第一段是项目 id 还是对话 id,光看键分不出来)。
+        const hit = [...inflight.entries()].filter(([, turn]) => {
+          const inTarget = target.kind === "unattached"
+            ? typeof turn.scope !== "string"
+            : scopeKey(turn.scope) === scopeKey(target.scope);
+          if (!inTarget) return false;
           if (channel === undefined) return true;
-          // 键形状 = `${ctx}::${sessionId}::${agentId}`(见 `pooledKey`)——
-          // 末段就是 agentId。会话 / agent id 都不含 `::`。
-          const agentId = k.slice(prefix.length).split("::").pop() ?? "";
-          return channelForAgent(db, agentId) === channel;
+          return channelForAgent(db, turn.agentId) === channel;
         });
+        const where = target.kind === "unattached" ? "没挂项目的对话" : scopeLabel(target.scope);
         if (hit.length === 0) {
           // 幂等:没有正在跑的回合(用户连点两次、或回合刚好结束、或带了
           // `channel` 而在跑的是别的角色)不是错误。但**必须留一行日志** ——
           // 否则「中断按钮没反应」和「真的没有活可停」在事后完全无法区分
           // (7-N:见不到的现场等于没有现场)。
           log.muted(
-            `platform: 收到中断${channel === "client" ? "(只停甲方通道)" : ""},${channelLabel(projectId)}上没有${channel === "client" ? "甲方通道的" : ""}正在跑的回合 —— 忽略`,
+            `platform: 收到中断${channel === "client" ? "(只停甲方通道)" : ""},${where}上没有${channel === "client" ? "甲方通道的" : ""}正在跑的回合 —— 忽略`,
           );
           return;
         }
         log.ok(
-          `platform: 中断${channelLabel(projectId)}${channel === "client" ? "甲方通道" : "正在跑"}的 ${hit.length} 个回合` +
-            `(${hit.map(([k]) => k.slice(prefix.length)).join(", ")})`,
+          `platform: 中断${where}${channel === "client" ? "甲方通道" : "正在跑"}的 ${hit.length} 个回合` +
+            `(${hit.map(([, turn]) => `${turn.sessionId}::${turn.agentId}`).join(", ")})`,
         );
         for (const [, turn] of hit) turn.abort();
       },
@@ -2002,175 +2041,34 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
   }
 
   /**
-   * 用户在某个上下文里说了一句话 → 业务经理跑一个回合,全程流式推给前端。
+   * 甲方在**一条对话**里说了一句话 → 业务经理跑一个回合,全程流式推给前端
+   * (领域模型重构批 3,2026-12-05:**回合按对话跑**)。
    *
-   * `projectId === null` = **接待会话**(第一个项目之前)。此时没有项目可校验,
-   * 那条会话就是 `project_id IS NULL` 的全局唯一会话(见
-   * `migrations/012_intake_session.sql`)。业务经理在这里与甲方谈诉求 ——
-   * 谈拢之后由**它**调 `project_open`,本函数在回合结束后收口:
-   * 把接待会话的消息迁进新项目、丢掉接待会话、广播 `project_opened` 让前端切过去。
-   * **用户从不需要填「创建项目」表单**:立项是业务经理的动作。
+   * 目标对话由枢纽解出来(`transport/hub.ts` 的 `resolveSend`:新形状按 id、旧形状翻译、
+   * `null` 新建)—— 这里不挑线。对话挂了项目,这一轮就是那个项目里的一轮;没挂项目,
+   * 业务经理在这里与甲方谈诉求 —— 谈拢之后由**它**调 `project_open`,本函数在回合结束后
+   * 收口:这条对话**变成**那个项目的项目对话(只改它这一行的两列,消息一条不搬),广播
+   * `project_opened`。**用户从不需要填「创建项目」表单**:立项是业务经理的动作。
+   *
+   * ── 忙闩占的是 `(上下文, 业务经理)` ────────────────────────────
+   *
+   * 上下文 = 对话挂的项目,没挂项目就是这条对话自己(`runtime/turnScope.ts`)。受保护的
+   * 是业务经理那条常驻会话,不是整个上下文(项目里 worker / 质检在跑不该挡住甲方跟
+   * 业务经理说话)。
+   * ⚠️ 这一次占用**必须同步**发生(在第一次 `await` 之前):hub 的 `send` 判据与它落在
+   * 同一个 tick 里,否则两条挨着到的消息会双双通过判据(WS 的每条消息各自
+   * fire-and-forget),那就是「同一个角色两条流打进同一条会话」的入口。
    */
-  /**
-   * 解析「甲方这句话发到哪条对话线」—— `handleUserMessage` 与
-   * `handleUserMessageWhileBusy`(036)共用的**唯一**判据。
-   *
-   * ⚠️ **校验它属于这个项目** —— 不校验就是「一条线可以被任意项目引用」,消息会
-   * 落进一个甲方在当前界面**看不见**的会话,而界面上什么都不显示
-   * (7-N:见不到的现场等于没有现场)。
-   *
-   * ⚠️ **接待会话不接受 `sessionId`**:批 3 之前运行时仍按 `projectId: null` 说话,取的是
-   * 最新那一条没挂项目的对话(012–042 之间它全局只有一条;043 起那条唯一索引已删),
-   * 给了别的 id 只会是一条不属于这里的会话。批 3 按对话 id 重写这里。
-   *
-   * 返回 `null` = 解析失败(错误已广播,调用方直接 return)。
-   */
-  function resolveClientTargetSession(
-    projectId: string | null,
-    onSession: string | undefined,
-  ): string | null {
-    if (onSession !== undefined) {
-      const row = getSession(db, onSession);
-      if (row === null || row.projectId !== projectId) {
-        hub.broadcast({
-          type: "error", projectId,
-          error: {
-            code: "not_found",
-            message: `对话 ${onSession} 不在这个项目里 —— 消息没有落进去(而不是落到某处你看不见的地方)`,
-          },
-        });
-        return null;
-      }
-      return onSession;
-    }
-    // **未指定线 = 主对话**(`ensureMainSession`)—— 与「甲方在界面上发消息」那条路
-    // 一致:前端总是把当前选中的线带上(`line ?? undefined`),而它默认选中的就是
-    // `kind='main'`。
-    return ensureMainSession(db, projectId, now(), newId);
-  }
-
-  /**
-   * **忙时排队**(036,2026-11-22):收件人正跑回合时甲方又说了话。
-   *
-   * 消息**照常落库并广播**(它本来就是一条会话消息,对话页要显示),多做的
-   * 只有两件事:记一条排队账(`queued_client_messages`)+ 广播 `message_queued`
-   * (「他现在顾不上,但这句话没有丢」)。**不跑回合** —— 收件人还占着
-   * `(项目, 业务经理)` 那条闩;排空器的 `answer_client_message` 待办会在他
-   * 空出来时(下一次 tick,≤10s)把同一条线上排队的所有话一并带上。
-   *
-   * ⚠️ **只可能被 hub 的忙分支叫到**(那里已同步判过忙闩,同 tick 无竞态);
-   * 这里的项目存在性校验与 `handleUserMessage` 同一条判据 —— 不存在的话
-   * 消息无处落,如实报错而不是悄悄丢。
-   */
-  async function handleUserMessageWhileBusy(
-    projectId: string,
-    content: string,
-    onSession?: string,
-  ): Promise<void> {
-    if (getProjectRow(db, projectId) === null) {
-      hub.broadcast({
-        type: "error", projectId,
-        error: { code: "not_found", message: "项目不存在" },
-      });
-      return;
-    }
-    ensureOrg(db, now());
-    const at = now();
-    const sessionId = resolveClientTargetSession(projectId, onSession);
-    if (sessionId === null) return;
-
-    const userMessageId = newId("m");
-    appendSessionMessage(db, {
-      id: userMessageId, sessionId, agentId: null, kind: "user", content, createdAt: at,
-      // 与 `handleUserMessage` 同一份封套:排队的那句**也是甲方亲口发起的**,
-      // 只是它的回合还没跑 —— 判据写的是「这句话从哪来」,不是「它何时被回应」。
-      originSource: "turn", triggerKind: "user",
-    });
-    hub.emitMessageStart(projectId, sessionId, userMessageId, "user", null, { kind: "user" });
-    hub.emitDelta(projectId, sessionId, userMessageId, content);
-    hub.emitMessageEnd(projectId, sessionId, userMessageId);
-
-    // 账先记上(与排队同一条路):补话的回执**可能不来**(回合先结束),那时这句话
-    // 就是一句普通排队消息 —— 账在,下一轮 `answer_client_message` 就会带上它。
-    const rowId = newId("qm");
-    insertQueuedClientMessage(db, {
-      id: rowId, projectId, sessionId,
-      messageId: userMessageId, createdAt: at, consumedAt: null,
-    });
-
-    // ── 补话(2026-11-25):在跑的正是甲方触发的业务经理回合、且就在这条线上
-    //    ⇒ 补进当前这一轮(当前这批工具调用跑完后送进去),不排队。
-    //    判据在 `runtime/steer.ts` 的 `steerBlocker`;补不了(别的线 / 内部任务 /
-    //    补满了 / 会话还没有)⇒ 走下面原来的排队,036 的行为一字不改。
-    if (await trySteer(projectId, content, sessionId, rowId, userMessageId)) return;
-
-    hub.broadcast({ type: "message_queued", projectId, sessionId, messageId: userMessageId });
-    log.muted(
-      `platform: 甲方在忙时说了话,已排队(${sessionId} · ${userMessageId})—— 收件人下一轮带上`,
-    );
-  }
-
-  /**
-   * 把甲方这句话补进正在跑的那一轮(2026-11-25,补话)。返回 `true` = 补进去了
-   * (已广播 `message_steered`);`false` = 没补,调用方照旧排队。
-   *
-   * 找「哪一轮」靠 `inflight` 登记表:键是 `(项目, 线, 业务经理)`。甲方触发的回合
-   * 固定跑在**主对话**上(`handleUserMessage` 传的线是 undefined),所以这里拿主对话的 id。
-   */
-  async function trySteer(
-    projectId: string,
-    content: string,
-    /** 这句话发在哪条线上 */
-    line: string,
-    rowId: string,
-    userMessageId: string,
-  ): Promise<boolean> {
-    const bm = clientFacingAgentId(db);
-    if (bm === null) return false;
-    const mainSid = mainSessionOf(projectId, bm);
-    const entry = inflight.get(pooledKey(projectId, mainSid, bm)) ?? null;
-    const blocker = steerBlocker({
-      entry,
-      line,
-      runningLine: mainSid,
-      hasSteer: entry?.steer !== null && entry?.steer !== undefined,
-    });
-    if (blocker !== null || entry === null || entry.steer === null) {
-      // 「那条线上没有在跑的回合」是常态(不记日志);其余几种受阻留一行 ——
-      // 「说好的能补话、结果排到了下一轮」事后要查得出是哪一格挡的。
-      if (blocker !== null && blocker.reason !== "unavailable") {
-        log.muted(
-          `platform:${channelLabel(projectId)}上甲方的话没有补进当前这一轮` +
-            `(${describeSteerBlocked(blocker)})—— 退回排队`,
-        );
-      }
-      return false;
-    }
-    const attempt = await entry.steer(content, rowId);
-    if (!attempt.ok) {
-      log.muted(
-        `platform:${channelLabel(projectId)}上甲方的话没有补进当前这一轮` +
-          `(${describeSteerBlocked(attempt)})—— 退回排队`,
-      );
-      return false;
-    }
-    hub.broadcast({ type: "message_steered", projectId, sessionId: mainSid, messageId: userMessageId });
-    log.muted(
-      `platform:${channelLabel(projectId)}上甲方的话已补进当前这一轮(${mainSid} · ${userMessageId})`,
-    );
-    return true;
-  }
-
-  async function handleUserMessage(
-    projectId: string | null,
-    content: string,
-    /** 甲方指定发到哪条对话线(migration 024)。缺省 = 主对话 */
-    onSession?: string,
-  ): Promise<void> {
+  async function handleUserMessage(conversation: SessionRow, content: string): Promise<void> {
+    const projectId = conversation.projectId;
+    const sessionId = conversation.id;
     if (projectId !== null) {
       const project = getProjectRow(db, projectId);
       if (project === null) {
-        hub.broadcast({ type: "error", projectId, error: { code: "not_found", message: "项目不存在" } });
+        hub.broadcast({
+          type: "error", projectId, conversationId: sessionId,
+          error: { code: "not_found", message: "项目不存在" },
+        });
         return;
       }
       // ⚠️ **这里原来硬拒 `done` / `abandoned`**(`code: "project_closed"`)—— 2026-10-06 删掉。
@@ -2192,13 +2090,20 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
 
     ensureOrg(db, now());
     const at = now();
-    // ── 解析「发到哪条对话线」(migration 024)────────────────────────
+    // 甲方在一条收起来的对话里开口 ⇒ 这条对话拿回来:对话只归档不删,说话就是「还要用它」。
+    if (conversation.archivedAt !== null) setConversationArchived(db, sessionId, null);
+
+    // ── 没挂项目的对话:还有没处置的排队话 ⇒ 这一轮把它们一起带上 ──────────
     //
-    // ⚠️ **判据与文案只有一份**(2026-11-22 提取):`handleUserMessageWhileBusy`
-    // (忙时排队,036)与这条路解析的是**同一件事**,两处各写一遍的那天就是
-    // 「排队的消息落错了线、而两条路的报错长得不一样」的那天。
-    const sessionId = resolveClientTargetSession(projectId, onSession);
-    if (sessionId === null) return;
+    // 「最坏情况也不丢话」的兜底:自动续跑(`continueOpenConversation`)可能因为刹车、
+    // 预算用尽、或甲方按过一次停止而没有跑。甲方亲自开口的这一轮**不看尝试次数**。
+    // (项目里的对话不走这里:那边的排队照旧由排空器那一轮带 —— 回合按待办跑。)
+    const leftover = projectId === null
+      ? pendingQueuedClientMessagesOfConversation(db, sessionId)
+      : [];
+    const task = leftover.length > 0
+      ? renderUserTurnWithQueued(db, leftover.map((r) => r.id), content)
+      : content;
 
     // 1. 用户消息先落库 —— 落库和广播的顺序反了会出现「用户看见自己说了话,
     //    刷新后它没了」
@@ -2219,30 +2124,38 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     let openedProjectIds: readonly string[] = [];
     /** 这一回合结束后要不要敲一下门铃(排空哪个项目)。`null` = 不敲。 */
     let nudgeTarget: string | null = null;
+    /** 这一轮是不是被甲方停下来的。 */
+    let turnAborted = false;
+    /** 这一轮有没有成功收尾(带上的排队话,成功才销账 —— 与排空器同一条纪律)。 */
+    let turnOk = false;
+    const scope = scopeOf(projectId, sessionId);
 
-    // 占用的是 **`(上下文, 业务经理)`** —— 受保护的资源是业务经理那条常驻会话,
-    // 不是整个项目(项目里 worker / 质检在跑不该挡住甲方跟业务经理说话)。
-    //
-    // ⚠️ 这一次占用**必须同步**发生(在第一次 `await` 之前):hub 的 `send` 判据
-    // 与它落在同一个 tick 里,否则两条挨着到的消息会双双通过判据(WS 的每条消息
-    // 各自 fire-and-forget),那就是「同一个角色两条流打进同一条会话」的入口。
-    hub.setBusy(projectId, bm.id, true, { kind: "user" });
+    hub.setBusy(scope, bm.id, true, { kind: "user" });
     try {
       // ⚠️ `{ kind: "user" }` 是这一句的**唯一**合法值 —— 这一轮存在的原因就是
       // 甲方自己开了口(见 `runAgentTurn` 的 `trigger` 形参)。
-      const out = await runAgentTurn(projectId, bm.id, content, { kind: "user" }, undefined, userMessageId);
+      const out = await runAgentTurn({ projectId, sessionId }, bm.id, task, { kind: "user" }, userMessageId);
       openedProjectIds = out.openedProjectIds;
+      turnAborted = out.aborted;
+      turnOk = !out.aborted && !out.failed;
+
+      // 带上的排队话:这一轮**成功收尾**才销账(at-least-once)。没成功的留着 ——
+      // 下面那一步会续跑(或者,如果是甲方停的,留给他下一句)。
+      if (turnOk && leftover.length > 0) {
+        consumeQueuedClientMessages(db, leftover.map((r) => r.id), now());
+      }
 
       // 3. 立项 → 收口。**必须在回合结束之后做** —— 回合中途换上下文会让半个
-      //    回合的输出落进另一个面板(前端此刻还在接待流上)。
+      //    回合的输出落进另一个面板(前端此刻还在原来那条流上)。
+      //    ⚠️ 甲方中途按了停止也照做:项目行已经建出来了,这条对话说的就是它。
       if (openedProjectIds.length > 0) {
-        // 一个回合里立了多个项目是病态输入;如实记账,并只迁到最后一个
+        // 一个回合里立了多个项目是病态输入;如实记账,这条对话只跟最后一个走
         // (不静默挑一个:事后要能看出当时发生了什么)。
         const newProjectId = openedProjectIds[openedProjectIds.length - 1]!;
         if (openedProjectIds.length > 1) {
           log.warn(
             `platform: 一个回合里立了 ${openedProjectIds.length} 个项目 ` +
-              `(${openedProjectIds.join(", ")})—— 接待会话只迁进最后那个 ${newProjectId}`,
+              `(${openedProjectIds.join(", ")})—— 这条对话只跟最后一个 ${newProjectId} 走`,
           );
         }
         const row = getProjectRow(db, newProjectId);
@@ -2250,7 +2163,6 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
           // 工具说立项成功、库里却没有 —— 这是装配/写入事故,必须响亮
           log.error(`platform: project_open 报回 ${newProjectId},但库里读不到它 —— 不切换`);
         } else {
-          const fromIntake = projectId === null;
           // ── **立项就建仓**(设计 §2 / §6 第 3 步)──────────────────────────
           //
           // 顺序:建目录 + `git init` + 写 `.gitignore` / `README.md` + 首次提交,
@@ -2259,42 +2171,63 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
           // `runtime: "unavailable"`,用户看到的是「这个项目没有工作区」。
           // 建仓失败**不阻止切换**(项目行已经在库里了,收不回来),但必须可见。
           ensureWorkspace(newProjectId);
-          if (fromIntake) {
-            // 顺序有讲究:**先迁消息,再广播,最后才丢会话**。
-            //   迁 → 前端收到事件后立刻拉新项目的 messages,那时消息必须已经在了
-            //       (否则用户会看到一段空对话)
-            //   广播 → 放在 dispose 之前:dispose 是 SDK 的调用,不该由它决定
-            //       用户多久才看到切换
-            //   丢 → 接待会话的工具面是接待模式的,留着会让下一条消息继续用它
-            adoptIntakeMessages(sessionId, newProjectId);
-          }
-          hub.emitProjectOpened(newProjectId, row.name);
-          if (fromIntake) disposeSessionsFor(null, "立项后接待会话结束");
+          // ── 新项目的项目对话是谁,看这条对话此刻挂在哪 ──────────────────────
+          //
+          //   · 没挂项目 ⇒ **就是这条对话**:它变成项目对话(两列,消息一条不搬)。
+          //     批 3 之前是把消息搬进新项目再删掉原对话(`adoptIntakeMessages`)——
+          //     那会让一段已经发生的对话换一个归属,「消息 id 不变、对话却没了」。
+          //   · 已经挂了项目(在一个项目里又立了一个)⇒ 平台**当场**给新项目建一条
+          //     项目对话,事件里带它的 id:界面上那条「去它的对话」才有落点
+          //     (方案原文写的是「惰性建」—— 惰性是给排空器第一次叫醒时兜底的,
+          //     拿它当链接目标就得再造一个「点了才建」的入口,不值得)。
+          const conversationId = projectId === null
+            ? attachOnProjectOpen(sessionId, newProjectId)
+            : ensureMainSession(db, newProjectId, now(), newId);
+          hub.emitProjectOpened(newProjectId, row.name, conversationId);
           log.ok(
             `platform: 已立项 ${newProjectId}「${row.name}」` +
-              (fromIntake ? "(接待会话的消息已迁入)" : `(在项目 ${projectId} 的会话里立的)`),
+              (projectId === null
+                ? `(对话 ${sessionId} 变成了它的项目对话,消息一条没搬)`
+                : `(在项目 ${projectId} 的对话 ${sessionId} 里立的;新项目的对话是 ${conversationId})`),
           );
         }
       }
 
       // 4. 用户消息的回合结束后 → **敲一下门铃**(排空器的触发点之一)。
       //
-      // ── 为什么**只在项目内**敲,接待会话里那次立项不敲 ──────────────────
+      // ── 为什么**只在项目内**敲,没挂项目的对话里那次立项不敲 ──────────────
       //
-      // 接待会话里立起项目,用户此刻刚被切进那个新项目:他还没看过目标对不对,
-      // 系统的第一个动作却已经是「项目经理拆解 + worker 开工 + 质检 + 业务经理
-      // 汇报」—— 那是**在用户确认目标之前就花他的 token**。而且 `project_opened`
-      // 之后紧接着一串流式输出,前端会在用户还没读完切换动作时就开始滚屏。
+      // 刚立起项目,用户还没看过目标对不对,系统的第一个动作却已经是「项目经理拆解 +
+      // worker 开工 + 质检 + 业务经理汇报」—— 那是**在用户确认目标之前就花他的
+      // token**。而且 `project_opened` 之后紧接着一串流式输出,前端会在用户还没
+      // 读完切换动作时就开始滚屏。
       //
       // 代价是明的:那一次立项之后,项目经理的「还没拆解」要等到用户下一次说话、
       // 或定时器下一次 fire 才被捡起来。这两条路都在,不是漏掉。
       if (projectId !== null) nudgeTarget = projectId;
     } finally {
-      hub.setBusy(projectId, bm.id, false);
-      // ⚠️ 这里**不再** `inflight.delete(projectId)`:那张表按 `(上下文, agent)`
-      // 记,在上下文这一层删会把**别的角色**的登记一起抹掉(用户的中断随即
+      // ⚠️ 释放用的是**占用时**那个上下文:上面这一轮里对话可能刚挂上了项目,
+      // 但闩是按开工时的键占的,谁在等也是等那一把。
+      hub.setBusy(scope, bm.id, false);
+      // ⚠️ 这里**不再** `inflight.delete(...)`:那张表按 `(上下文, 对话, agent)` 记,
+      // 在上下文这一层删会把**别的对话 / 别的角色**的登记一起抹掉(用户的中断随即
       // 找不到那个回合)。每个回合自己删自己那一条 —— 见 `runAgentTurn` /
       // `runWorkInSession` 的 `finally`。
+    }
+
+    // ── 没挂项目的对话:这一轮结束,排下的话怎么办 ───────────────────────
+    //
+    //   · 甲方按了停止 ⇒ 排队的话**记满**(不再自动续跑),留给他下一句带上。
+    //     「停止」的意思是「当前的对话能终止下来」(2026-11-10 裁决)—— 他刚按下去,
+    //     平台就自己再开一轮回答十秒前排队的那句,是把「停止」读成「继续」。
+    //   · 否则 ⇒ 续跑这一轮期间排下的话(能补话的早已补进去并销账;走到这里的
+    //     是没补进去的:补满了、发给了别的对话、或这一轮先结束了)。
+    if (projectId === null) {
+      if (turnAborted) {
+        exhaustQueuedClientMessages(db, sessionId, queuedMaxAttempts());
+      } else {
+        void continueOpenConversation(sessionId);
+      }
     }
 
     // 门铃**不 await**:排空是平台自己的循环,用户那条消息的回合到这儿就结束了。
@@ -2309,38 +2242,268 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       // (门铃一律扫全部活跃项目)会顺手把它捡起来;按项目敲之后必须显式补这一下,
       // 否则它只能等下一个 tick(≤10s,不是错,但没必要丢掉这个信号)。
       //
-      // ⚠️ **接待会话那次立项仍然不敲**(上面 `if (projectId !== null)` 已经挡住):
+      // ⚠️ **没挂项目的对话里那次立项仍然不敲**(上面 `if (projectId !== null)` 已经挡住):
       // 那是刻意的 —— 用户还没看过目标,不该在他确认之前花他的 token。
       if (openedProjectIds.length > 0) nudge();
     }
   }
 
-  // ── 会话池(上下文 + agent)──────────────────────────────────
+  /**
+   * 立项收口:这条没挂项目的对话**变成**新项目的项目对话 —— 只改它这一行的两列
+   * (`kind`、`project_id`,判据与前置校验在 `repo/conversations.ts`),**消息一条不搬**。
+   * 再把它的常驻会话丢掉:工具面变了(没挂项目的会话只有立项与记忆那几样),
+   * 留着它,下一句还会用旧的工具面。返回项目对话的 id —— 就是这条对话自己。
+   */
+  function attachOnProjectOpen(conversationId: string, newProjectId: string): string {
+    attachConversationToProject(db, { conversationId, projectId: newProjectId });
+    disposeSessionsFor({ conversationId }, "立项后这条对话挂上了项目,工具面变了");
+    return conversationId;
+  }
 
   /**
-   * 把接待会话的消息迁进新项目的会话,然后删掉接待会话行。
+   * **忙时排队**(036,2026-11-22):收件人正跑回合时甲方又说了话。
    *
-   * **迁而不是留**:那段对话就是新项目的立项背景,它该跟着项目走 —— 甲方刷新
-   * 之后在新项目里还看得见当初说过什么。删掉接待会话行是有意的:留着它就是一条
-   * 空会话,而「全局只有一条接待会话」由 schema 的部分唯一索引保证
-   * (见 migrations/012);下次点「新建项目」时会建一条干净的。
+   * 消息**照常落库并广播**(它本来就是一条会话消息,对话页要显示),多做的
+   * 只有两件事:记一条排队账(`queued_client_messages`)+ 广播 `message_queued`
+   * (「他现在顾不上,但这句话没有丢」)。**不跑回合** —— 收件人还占着
+   * `(上下文, 业务经理)` 那条闩。之后由谁带上,看这条对话挂没挂项目:
+   *   · 挂了 ⇒ 排空器的 `answer_client_message` 待办(下一次 tick,≤10s);
+   *   · 没挂 ⇒ 宿主自己续跑这条对话(`continueOpenConversation`;批 3 之前是拒收)。
    *
-   * ⚠️ 这里删的是 `project_sessions` 一行,**不是 DROP TABLE** ——
-   * `session_messages` 对它有 `ON DELETE CASCADE`,所以顺序必须是
-   * 「先把消息 UPDATE 走,再 DELETE 那条空会话」。反过来做会连消息一起级联删掉,
-   * 而 `DROP TABLE` 那条路更糟(见 migrations/012 文件头:foreign_key_check 一声不响)。
+   * ⚠️ **只可能被 hub 的忙分支叫到**(那里已同步判过忙闩,同 tick 无竞态);
+   * 项目存在性校验与 `handleUserMessage` 同一条判据 —— 不存在的话消息无处落,
+   * 如实报错而不是悄悄丢。
    */
-  function adoptIntakeMessages(intakeSessionId: string, newProjectId: string): void {
-    // **通道 = `internal`**:接待迁移把历史搬进**项目主会话**。这一刻项目是刚
-    // 立起来的,交付对话不可能存在(交付物都还没有),所以它**不会**误搬进
-    // 交付对话;而接待那段历史是「立项背景」,属于项目内部会话的起点。
-    const target = ensureSession(db, newProjectId, now(), newId, "internal");
-    const moved = db
-      .prepare(`UPDATE session_messages SET session_id = ? WHERE session_id = ?`)
-      .run(target, intakeSessionId).changes;
-    // 消息已经全部迁走,这里删掉的只是一条空会话(级联删不到东西)
-    db.prepare(`DELETE FROM project_sessions WHERE id = ?`).run(intakeSessionId);
-    log.muted(`platform: 接待会话 ${intakeSessionId} 的 ${moved} 条消息 → 项目 ${newProjectId} 的会话 ${target}`);
+  async function handleUserMessageWhileBusy(conversation: SessionRow, content: string): Promise<void> {
+    const projectId = conversation.projectId;
+    const sessionId = conversation.id;
+    if (projectId !== null && getProjectRow(db, projectId) === null) {
+      hub.broadcast({
+        type: "error", projectId, conversationId: sessionId,
+        error: { code: "not_found", message: "项目不存在" },
+      });
+      return;
+    }
+    ensureOrg(db, now());
+    if (conversation.archivedAt !== null) setConversationArchived(db, sessionId, null);
+    const at = now();
+
+    const userMessageId = newId("m");
+    appendSessionMessage(db, {
+      id: userMessageId, sessionId, agentId: null, kind: "user", content, createdAt: at,
+      // 与 `handleUserMessage` 同一份封套:排队的那句**也是甲方亲口发起的**,
+      // 只是它的回合还没跑 —— 判据写的是「这句话从哪来」,不是「它何时被回应」。
+      originSource: "turn", triggerKind: "user",
+    });
+    hub.emitMessageStart(projectId, sessionId, userMessageId, "user", null, { kind: "user" });
+    hub.emitDelta(projectId, sessionId, userMessageId, content);
+    hub.emitMessageEnd(projectId, sessionId, userMessageId);
+
+    // 账先记上(与排队同一条路):补话的回执**可能不来**(回合先结束),那时这句话
+    // 就是一句普通排队消息 —— 账在,下一轮(`answer_client_message` 或宿主的续跑)就会带上它。
+    const rowId = newId("qm");
+    insertQueuedClientMessage(db, {
+      id: rowId, projectId, sessionId,
+      messageId: userMessageId, createdAt: at, consumedAt: null,
+    });
+
+    // ── 补话(2026-11-25):在跑的正是甲方触发的业务经理回合、且就在这条对话上
+    //    ⇒ 补进当前这一轮(当前这批工具调用跑完后送进去),不排队。
+    //    判据在 `runtime/steer.ts` 的 `steerBlocker`;补不了(内部任务 / 补满了 /
+    //    会话还没有)⇒ 走下面原来的排队,036 的行为一字不改。
+    if (await trySteer(conversation, content, rowId, userMessageId)) return;
+
+    hub.broadcast({ type: "message_queued", projectId, sessionId, messageId: userMessageId });
+    log.muted(
+      `platform: 甲方在忙时说了话,已排队(${sessionId} · ${userMessageId})—— 收件人下一轮带上`,
+    );
+    // 没挂项目的对话:在跑的那一轮收尾时自己会敲;这里补一下,是为了「在跑的正是续跑
+    // 那一轮」的情形 —— 不敲的话,这句要等到下一次 10 秒兜底。
+    if (projectId === null) void continueOpenConversation(sessionId);
+  }
+
+  /**
+   * 把甲方这句话补进正在跑的那一轮(2026-11-25,补话)。返回 `true` = 补进去了
+   * (已广播 `message_steered`);`false` = 没补,调用方照旧排队。
+   *
+   * 找「哪一轮」靠 `inflight` 登记表:键是 `(上下文, 对话, 业务经理)`。甲方触发的回合
+   * 固定跑在**这条对话**上(`handleUserMessage` 传的就是它),所以这里拿的也是它 ——
+   * 批 3 之前这里取的是「主对话」,与枢纽解出来的那条线可以是两条。
+   */
+  async function trySteer(
+    conversation: SessionRow,
+    content: string,
+    rowId: string,
+    userMessageId: string,
+  ): Promise<boolean> {
+    const bm = clientFacingAgentId(db);
+    if (bm === null) return false;
+    const line = conversation.id;
+    const entry = inflight.get(pooledKey(scopeOf(conversation.projectId, line), line, bm)) ?? null;
+    const blocker = steerBlocker({
+      entry,
+      line,
+      runningLine: line,
+      hasSteer: entry?.steer !== null && entry?.steer !== undefined,
+    });
+    if (blocker !== null || entry === null || entry.steer === null) {
+      // 「那条线上没有在跑的回合」是常态(不记日志);其余几种受阻留一行 ——
+      // 「说好的能补话、结果排到了下一轮」事后要查得出是哪一格挡的。
+      if (blocker !== null && blocker.reason !== "unavailable") {
+        log.muted(
+          `platform:${scopeLabel(scopeOf(conversation.projectId, line))}上甲方的话没有补进当前这一轮` +
+            `(${describeSteerBlocked(blocker)})—— 退回排队`,
+        );
+      }
+      return false;
+    }
+    const attempt = await entry.steer(content, rowId);
+    if (!attempt.ok) {
+      log.muted(
+        `platform:${scopeLabel(scopeOf(conversation.projectId, line))}上甲方的话没有补进当前这一轮` +
+          `(${describeSteerBlocked(attempt)})—— 退回排队`,
+      );
+      return false;
+    }
+    hub.broadcast({ type: "message_steered", projectId: conversation.projectId, sessionId: line, messageId: userMessageId });
+    log.muted(
+      `platform:${scopeLabel(scopeOf(conversation.projectId, line))}上甲方的话已补进当前这一轮(${line} · ${userMessageId})`,
+    );
+    return true;
+  }
+
+  // ── 没挂项目的对话:续跑排下的话(批 3)──────────────────────────
+
+  /** 正在续跑的对话(一次只跑一个;与 `drainingProjects` 同一个用法)。 */
+  const continuingConversations = new Set<string>();
+  /** 续跑期间又被敲过门铃的对话(循环判完条件再跑一遍,与 `nudgedProjects` 同形)。 */
+  const nudgeAgainConversations = new Set<string>();
+
+  /** 「叫醒几次还没带上就停」—— 与排空器那份预算(`dispatch_attempts`)同一个数。 */
+  const queuedMaxAttempts = (): number => DEFAULT_MAX_ATTEMPTS;
+
+  /**
+   * 让一条**没挂项目的对话**里排下的话被带上:业务经理再跑一轮,任务正文就是那些话。
+   *
+   * ── 为什么需要它 ────────────────────────────────────────────────
+   *
+   * 项目里的对话排队,排空器的 `answer_client_message` 规则会读(`collectTodos` 按项目查);
+   * 没挂项目的对话没有项目,排空器看不见它。批 3 之前它在忙时是**直接拒收**的
+   * (「排空器按项目查不到它」)—— 而拒收等于甲方那句话哪儿都没落。现在它有了载体:
+   * 宿主在那一轮结束后立刻续跑一次,10 秒兜底定时器再扫一遍(重启后、门铃丢了也一样)。
+   *
+   * ── 四道闸(缺一个都会变成「每 10 秒烧一次钱」)────────────────────
+   *
+   *   ① **轮数上界**:一趟最多 `maxRounds` 轮(与排空器同一个数);
+   *   ② **provider 刹车期内不跑**(外面在拒绝,重跑只是再撞一次;冷却一过 tick 自然重派);
+   *   ③ **尝试预算**:每句话被带着跑过 `maxAttempts` 轮还没带上 ⇒ 不再自动续跑,
+   *      并**如实告诉甲方一次**(记在 `queued_client_messages.attempts`,重启后还算数);
+   *   ④ **甲方停止过**的那些不自动续跑(`handleUserMessage` 已把它们记满)。
+   *
+   * ⚠️ 判定**永远重新查库**,宿主不持有跨趟的「刚才发生了什么」:两个 Set 只回答
+   * 「此刻有没有人在续跑这条对话」「期间有没有人又敲门」—— 与 `drainingProjects` /
+   * `nudgedProjects` 同一种性质,不是状态机。
+   */
+  async function continueOpenConversation(conversationId: string): Promise<void> {
+    if (continuingConversations.has(conversationId)) {
+      nudgeAgainConversations.add(conversationId);
+      return;
+    }
+    continuingConversations.add(conversationId);
+    try {
+      let rounds = 0;
+      for (;;) {
+        nudgeAgainConversations.delete(conversationId);
+        const bm = clientFacingAgentId(db);
+        if (bm === null) break;
+        if (providerBrakeIsBraked(brakeKeyOfAgent(bm), now())) {
+          log.muted(
+            `platform: 对话 ${conversationId} 里排下的话暂不续跑 —— provider 刹车期内,冷却过后自动接上`,
+          );
+          break;
+        }
+        if (rounds >= (opts.maxCascadeRounds ?? DEFAULT_MAX_ROUNDS)) {
+          log.warn(
+            `platform: 对话 ${conversationId} 的续跑撞上轮数上界(${rounds} 轮)—— 本趟停下,排下的话留着等下一次`,
+          );
+          break;
+        }
+        // 闩要**先拿到再看账**:等闩的这段时间里甲方可能亲自说了一句(那一轮会把
+        // 排队的话一起带上并销账),或者这条对话刚立了项(挂上项目 ⇒ 归排空器管)。
+        const release = await hub.acquireTurn({ conversationId }, bm, {
+          kind: "todo", todoKind: "answer_client_message",
+        });
+        /** 这一轮的结局;`null` = 没跑起来(没账可带 / 对话挂上了项目)。 */
+        let failed = false;
+        try {
+          const conv = getSession(db, conversationId);
+          if (conv === null || conv.projectId !== null) break;
+          const rows = pendingQueuedClientMessagesOfConversation(db, conversationId)
+            .filter((r) => r.attempts < queuedMaxAttempts());
+          if (rows.length === 0) break;
+          const round = await runAgentTurn(
+            { projectId: null, sessionId: conversationId }, bm,
+            renderQueuedClientMessagesTask(db, rows.map((r) => r.id)),
+            { kind: "todo", todoKind: "answer_client_message" },
+          );
+          rounds += 1;
+          if (round.aborted) {
+            // 甲方按了停止:剩下的留给他下一句(不再自动续跑)。
+            exhaustQueuedClientMessages(db, conversationId, queuedMaxAttempts());
+            break;
+          }
+          if (round.failed) {
+            // 这一轮没带上:记一次尝试,本趟到此为止(连着重跑同一个失败没有意义)——
+            // 预算没满的话,下一次 10 秒兜底再来;满了就告诉甲方一次。
+            failed = true;
+            bumpQueuedAttempts(db, rows.map((r) => r.id));
+            announceQueuedExhausted(conversationId);
+          } else {
+            consumeQueuedClientMessages(db, rows.map((r) => r.id), now());
+          }
+        } finally {
+          release();
+        }
+        // 成功的回合把带的那几句销了账,再来一轮只可能是期间又排下了话(门铃在 Set 里)。
+        if (failed || !nudgeAgainConversations.has(conversationId)) break;
+      }
+    } finally {
+      continuingConversations.delete(conversationId);
+      // 与 `drainProjectLoop` 同一条:这里刻意不删 `nudgeAgainConversations` 里的这一项 ——
+      // 门铃可能恰好落在「循环判完条件、Set 还没放开」的缝里,删掉 = 那次敲门被吞。
+    }
+  }
+
+  /**
+   * 这条对话里排队的话**全部**烧穿了尝试预算 ⇒ **如实告诉甲方,一次**。
+   *
+   * 判据是现查的「还有没有一句预算没满」:一句都不剩才说,而且说完之后 tick 不再选中
+   * 这条对话(`openConversationsWithQueued`)⇒ 不会重播;之后又排下新的话、又烧穿,
+   * 那是另一批,再说一次。
+   *
+   * 只有 WS 事件与日志,没有落库的 system 消息:没挂项目的对话里没有「组织运行态」那一页,
+   * 平台通知落进去前端只会数成「另有 N 条平台通知」而无处可看。证据在库里 ——
+   * 就是那几行 `attempts`。
+   */
+  function announceQueuedExhausted(conversationId: string): void {
+    const left = pendingQueuedClientMessagesOfConversation(db, conversationId)
+      .filter((r) => r.attempts < queuedMaxAttempts());
+    if (left.length > 0) return;
+    const stuck = pendingQueuedClientMessagesOfConversation(db, conversationId).length;
+    if (stuck === 0) return;
+    log.warn(
+      `platform: 对话 ${conversationId} 里 ${stuck} 句排队的话连续 ${queuedMaxAttempts()} 轮都没能带上` +
+        " —— 不再自动续跑;甲方再说一句会把它们一起带上",
+    );
+    hub.broadcast({
+      type: "error", projectId: null, conversationId,
+      error: {
+        code: "queued_exhausted",
+        message:
+          `有 ${stuck} 句你在忙时说的话,连续 ${queuedMaxAttempts()} 轮都没能带上` +
+          "(多半是供应商或上下文的问题),不再自动重试。你再说一句话,会把它们一起带上。",
+      },
+    });
   }
 
   type SessionAcquire =
@@ -2399,10 +2562,13 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
    * 编译器能抓 —— 这也是为什么错的那个先炸了。
    */
   async function getOrCreateSession(
-    args: { projectId: string | null; sessionId: string; agentId: string },
+    args: { scope: TurnScope; sessionId: string; agentId: string },
   ): Promise<SessionAcquire> {
-    const { projectId, sessionId, agentId } = args;
-    const key = pooledKey(projectId, sessionId, agentId);
+    const { scope, sessionId, agentId } = args;
+    // 工具面 / 门铃 / 工作目录只看「挂没挂项目」:没挂项目的对话一律是立项与记忆那几样
+    // (批 5 才放开业务经理带着 projectId 办别的事)。
+    const projectId = typeof scope === "string" ? scope : null;
+    const key = pooledKey(scope, sessionId, agentId);
     const cached = sessions.get(key);
     if (cached !== undefined) return { ok: true, session: cached, fresh: false };
     // 按角色取模型槽(2026-12-04):模型 / key / 思考档**三者同源**。
@@ -2452,7 +2618,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     // 记下「这条会话是用哪一版自己仓库建的」(有仓库的角色才有内容;没有的角色是 null)。
     ownMcpBuilt.set(key, ownMcpFingerprintOf(agentId));
     log.muted(
-      `platform: 建了 ${agentId} 在${channelLabel(projectId)}的会话` +
+      `platform: 建了 ${agentId} 在${scopeLabel(scope)}上对话 ${sessionId} 的常驻会话` +
         `(工具面 ${created.plan.tools.length} 个 · 系统提示 ${created.wiring.systemPromptChars} 字符` +
         (created.wiring.missingPromptUnits.length > 0
           ? ` · ⚠️ 未落地单元 ${created.wiring.missingPromptUnits.join(",")}`
@@ -2520,14 +2686,24 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
    *
    * ⚠️ **不给默认值是刻意的**(与 `agentId` 同一条纪律):默认值会让漏传的调用点
    * 编译通过,而漏传那一支恰好就是会判错的那一支。
+   *
+   * ── `target`:这一轮跑在哪(批 3,2026-12-05)────────────────────────
+   *
+   * 项目里的回合可以不指名对话(= 项目对话,排空器触发的回合走这条);**没挂项目的
+   * 对话必须指名** —— 那里没有「哪条是主的」(类型上就不给省:`projectId: null` 的
+   * 那一支 `sessionId` 必填)。批 3 之前这里是 `(projectId | null, onSession?)`,而
+   * `null` + 省略 = 「最新那条没挂项目的对话」—— 两条这样的对话并存之后,那个取法
+   * 会把一轮回答写到另一条对话里。
    */
+  type TurnTarget =
+    | { readonly projectId: string; readonly sessionId?: string }
+    | { readonly projectId: null; readonly sessionId: string };
+
   async function runAgentTurn(
-    projectId: string | null,
+    target: TurnTarget,
     agentId: string,
     task: string,
     trigger: TurnTrigger,
-    /** 落在**哪条对话线**上。缺省 = 该项目的主对话(排空器触发的回合走这条) */
-    onSession?: string,
     /**
      * **本回合对应的甲方那条消息 id**(2026-10-07 历史重放配套)。
      *
@@ -2546,8 +2722,12 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     //
     // ⇒ 这里登记的是**中断意图**,不是一个 `abort()` 调用:意图先记下来,
     // 会话一建好就兑现(会话还没建好就按下的,那一轮**根本不会跑**)。
-    const sessionId = onSession ?? mainSessionOf(projectId, agentId);
-    const inflightKey = pooledKey(projectId, sessionId, agentId);
+    const projectId = target.projectId;
+    const sessionId = target.projectId === null
+      ? target.sessionId
+      : (target.sessionId ?? mainSessionOf(target.projectId));
+    const scope = scopeOf(projectId, sessionId);
+    const inflightKey = pooledKey(scope, sessionId, agentId);
     /** 用户是否按了中断。区分「用户停的」与「自己炸了」—— 两者呈现完全不同。 */
     let aborted = false;
     /**
@@ -2565,7 +2745,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       // WS 的消息处理器不该被一次取消阻塞住。但失败要留现场(7-N),不许静默。
       void s.abort().catch((err: unknown) => {
         log.error(
-          `platform: 中断${channelLabel(projectId)}上 ${agentId} 的回合失败:` +
+          `platform: 中断${scopeLabel(scope)}上 ${agentId} 的回合失败:` +
             `${err instanceof Error ? err.message : String(err)}`,
         );
       });
@@ -2667,7 +2847,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
         : 0;
       if (turnOk && consumed < steerState.delivered.length) {
         log.warn(
-          `platform:${channelLabel(projectId)}上 ${agentId} 的回合:补话销账 ${consumed}/${steerState.delivered.length} 条` +
+          `platform:${scopeLabel(scope)}上 ${agentId} 的回合:补话销账 ${consumed}/${steerState.delivered.length} 条` +
             "(其余已消费过或已不存在)",
         );
       }
@@ -2676,7 +2856,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       if (steerState.pending.length > 0 || !turnOk) sessionRef?.clearQueue?.();
       if (steerState.pending.length > 0) {
         log.muted(
-          `platform:${channelLabel(projectId)}上 ${agentId} 的回合先结束了,` +
+          `platform:${scopeLabel(scope)}上 ${agentId} 的回合先结束了,` +
             `${steerState.pending.length} 句补话没送达 —— 留到下一轮带上`,
         );
       }
@@ -2687,11 +2867,14 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     inflight.set(inflightKey, {
       abort: abortThisTurn,
       trigger,
+      agentId,
+      scope,
+      sessionId,
       steer,
       steered: () => steerState?.steered ?? 0,
     });
 
-    const got = await getOrCreateSession({ projectId, agentId, sessionId });
+    const got = await getOrCreateSession({ scope, sessionId, agentId });
     if (!got.ok) {
       turnFinished = true;
       inflight.delete(inflightKey);
@@ -2727,7 +2910,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     // 发一个只会多出一个空气泡。`agent_end` 照发 —— 前端要靠它把「推演中」收回去。
     if (aborted) {
       log.muted(
-        `platform: ${channelLabel(projectId)}上 ${agentId} 的回合在会话建好之前就被用户中断 —— 这一轮没有跑`,
+        `platform: ${scopeLabel(scope)}上 ${agentId} 的回合在会话建好之前就被用户中断 —— 这一轮没有跑`,
       );
       hub.emitAgentEnd(projectId, sessionId);
       turnFinished = true;
@@ -2853,7 +3036,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       if (turn.unanswered != null && trigger.kind === "user" && turn.providerError == null) {
         const u = turn.unanswered;
         log.warn(
-          `platform: ${channelLabel(projectId)}上 ${agentId} 的这一回合**没有回答甲方**` +
+          `platform: ${scopeLabel(scope)}上 ${agentId} 的这一回合**没有回答甲方**` +
             `(${u.kind === "no_text" ? "全程无正文" : `${u.toolCalls} 次工具结果之后无正文`}` +
             `,已说 ${u.textChars} 字符,又想了 ${u.thinkingChars} 字符)`,
         );
@@ -2874,7 +3057,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
         // 用户主动中断,但 SDK 的 prompt() 正常返回了(abort 让回合收敛)。
         // 已经拿到的正文照样落库 —— 中断不是丢弃,是「到此为止」。
         log.muted(
-          `platform: ${channelLabel(projectId)}上 ${agentId} 的回合被用户中断` +
+          `platform: ${scopeLabel(scope)}上 ${agentId} 的回合被用户中断` +
             `(已产出 ${text.length} 字符)`,
         );
       }
@@ -2906,13 +3089,13 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
           timedOut: turn.timedOut,
           aborted,
           hasBackup: candidates.length > 0,
-          otherTurnRunning: otherTurnRunning(projectId, agentId),
+          otherTurnRunning: otherTurnRunning(scope, agentId),
 
           // 归属判断(2026-11-13):quota/auth 只在候选里有「不同凭据」时才降级
           hasDifferentCredential: hasDifferentCredentialOf(candidates, entryForAgent(agentId) ?? undefined),
         });
         const degraded = decision.degrade
-          ? degradeProviderFor(agentId, decision.reason, () => otherTurnRunning(projectId, agentId))
+          ? degradeProviderFor(agentId, decision.reason, () => otherTurnRunning(scope, agentId))
           : null;
         providerDegraded = degraded !== null;
         if (degraded === null) {
@@ -2925,11 +3108,11 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
           // 不刹车(下面那个 if 按 retryable 判,context_overflow 本就不进任何轴)。
           if (failure.kind === "context_overflow") {
             disposeOneSession(
-              projectId, sessionId, agentId,
+              scope, sessionId, agentId,
               "context overflow(resume-unsafe,下一轮换新会话)",
             );
             log.warn(
-              `platform: ${channelLabel(projectId)}上 ${agentId} 的对话回合撞上上下文超长 —— ` +
+              `platform: ${scopeLabel(scope)}上 ${agentId} 的对话回合撞上上下文超长 —— ` +
                 `已丢弃这条常驻会话,下一轮从库里重放历史开新会话`,
             );
           }
@@ -3037,7 +3220,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       // 而他要的只是停下来。两条路径呈现不同,但都要收尾(前端还挂着流式气泡)。
       if (aborted) {
         log.muted(
-          `platform: ${channelLabel(projectId)}上 ${agentId} 的回合被用户中断:` +
+          `platform: ${scopeLabel(scope)}上 ${agentId} 的回合被用户中断:` +
             `${e instanceof Error ? e.message : String(e)}`,
         );
         hub.emitMessageEnd(projectId, sessionId, messageId);
@@ -3100,7 +3283,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     const workDir = ensureWorkDir(projectId, workId);
     // ⚠️ **内部角色固定走主对话**:工作项执行是**项目级**的,不是某条甲方开的线。
     const got = await getOrCreateSession({
-      projectId, agentId, sessionId: mainSessionOf(projectId, agentId),
+      scope: projectId, agentId, sessionId: mainSessionOf(projectId),
     });
     if (!got.ok) {
       hub.broadcast({
@@ -3118,7 +3301,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     // **通道 = `internal`(调用点显式声明)**:工作项执行是**内部**流水线,不是
     // 甲方对话。这一条正是 C4 的回归判据 —— 交付对话建出来之后,worker 的产出
     // **不得**落进那场交付的对话里(设计 1 §2.11.6)。
-    const sessionId = ensureSession(db, projectId, now(), newId, "internal");
+    const sessionId = ensureMainSession(db, projectId, now(), newId);
     const messageId = newId("msg");
     // 执行那条路的说话人是 `agentId`(worker,或派活的角色)—— 不是写死的 bm:
     // 它由 `drainOne` 的 `runWork` 回调按待办把 agent 传进来。`trigger` 同理:
@@ -3134,6 +3317,9 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     // (忙时的话照旧排队,由 `answer_client_message` 带回)。
     inflight.set(pooledKey(projectId, sessionId, agentId), {
       trigger: { kind: "todo", todoKind: "execute_work" },
+      agentId,
+      scope: projectId,
+      sessionId,
       steer: null,
       steered: () => 0,
       abort: () => {
@@ -3680,6 +3866,18 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
           ")",
       );
     }
+    // ── 没挂项目的对话里排下的话(批 3,2026-12-05)────────────────────
+    //
+    // 上面那一趟按项目查待办;没挂项目的对话没有项目,排空器看不见它 —— 多扫这一条:
+    // 哪些这样的对话里还有「自动续跑还该带」的话(`openConversationsWithQueued`:没处置、
+    // 预算没满、没归档)。用户那一轮结束时宿主已经敲过一次,这里是**兜底**:重启之后、
+    // 门铃丢了、或者上一趟撞上刹车 / 轮数上界 —— 冷却一过自然接上,不需要人来重启。
+    const openQueued = openConversationsWithQueued(db, queuedMaxAttempts());
+    await Promise.all(openQueued.map((id) =>
+      continueOpenConversation(id).catch((err: unknown) => {
+        log.error(`platform: 对话 ${id} 的续跑失败 —— ${err instanceof Error ? err.message : String(err)}`);
+      }),
+    ));
   }
 
   /**
@@ -3719,7 +3917,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       );
       // ⚠️ 首行前缀 `⚠️ 定时`:与 `⚠️ 供应商` / `⚠️ 工作区` 同族 —— 前端
       // `platformNotices.ts` 按首行前缀分类,不认识的前缀落「记录」桶,如实渲染。
-      const sessionId = ensureSession(db, projectId, now(), newId, "internal");
+      const sessionId = ensureMainSession(db, projectId, now(), newId);
       appendSessionMessage(db, {
         id: newId("m"),
         sessionId,
@@ -3741,7 +3939,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     // 其中「暂停」再弹一张桌面通知(它需要甲方去设置页恢复;「收掉一轮」不需要
     // 他做什么,下一轮照常开工,所以只落系统消息)。
     for (const s of settleExhaustedDuty(db, projectId, now())) {
-      const dutySession = ensureSession(db, projectId, now(), newId, "internal");
+      const dutySession = ensureMainSession(db, projectId, now(), newId);
       if (s.kind === "paused") {
         log.warn(
           `platform:${channelLabel(projectId)}的职责「${s.duty.name}」连续到点没能开工` +
@@ -3852,10 +4050,11 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       // 只是 `(agentId, task)`。
       runAgentTurn: async (agentId, task, todoKind, sessionId): Promise<DrainTurnReport> => {
         return withTurnLatch(projectId, agentId, { kind: "todo", todoKind }, async () => {
-          // `sessionId`(036):answer_client_message 的回应落在甲方排队的那条线;
-          // 其余待办不传 ⇒ runAgentTurn 自己取主对话(缺省行为不变)。
+          // `sessionId`(036):answer_client_message 的回应落在甲方排队的那条对话;
+          // 其余待办不传 ⇒ runAgentTurn 自己取项目对话(缺省行为不变)。
           const r = await runAgentTurn(
-            projectId, agentId, task, { kind: "todo", todoKind }, sessionId,
+            { projectId, ...(sessionId !== undefined ? { sessionId } : {}) },
+            agentId, task, { kind: "todo", todoKind },
           );
           if (r.aborted) cancelled = true;
           return {
@@ -3967,7 +4166,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
         `正文前 ${UNANNOUNCED_TEXT_HEAD_CHARS} 字:${JSON.stringify(hit.textHead)}`,
     );
     if (projectId === null) return;
-    const sessionId = ensureSession(db, projectId, now(), newId, "internal");
+    const sessionId = ensureMainSession(db, projectId, now(), newId);
     appendSessionMessage(db, {
       id: newId("m"),
       sessionId,
@@ -4037,7 +4236,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     // **通道 = `internal`(调用点显式声明)**:平台通知不是任何一个角色对甲方
     // 说的话 —— 它是机器的记录。前端把它渲染成 `system` 带(`agentId === null`
     // 且 `kind === 'system'`),不落进任何人的气泡。
-    const sessionId = ensureSession(db, projectId, now(), newId, "internal");
+    const sessionId = ensureMainSession(db, projectId, now(), newId);
     appendSessionMessage(db, {
       id: newId("m"),
       sessionId,

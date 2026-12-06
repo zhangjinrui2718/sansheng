@@ -45,7 +45,17 @@ CASES = [
     (
         "M4 阻塞的地址丢掉项目 id(半个地址:跳过去落不到点上)",
         "web/src/lib/relations.ts",
+        # (2026-12-06 重定锚:批 1 给「工件 → 它所属环节的阻塞」也加了一条同形状的边,
+        #  单看 `to:` 那一行数出来是 2 —— 带上一行 `filter` 才分得清是「工作项 → 阻塞」这一条。)
+        "          .filter((b) => b.blockedWorkIds.includes(workId))\n"
+        "          .map((b) => ({\n"
+        "            rel: \"\",\n"
+        "            label: b.title || b.id,\n"
         "            to: located(pid, (p) => blockerLocation(p, b.id)),",
+        "          .filter((b) => b.blockedWorkIds.includes(workId))\n"
+        "          .map((b) => ({\n"
+        "            rel: \"\",\n"
+        "            label: b.title || b.id,\n"
         "            to: located(pid, (p) => blockerLocation(\"\", b.id)),",
         ["tests/web/relations.test.ts", "tests/web/relations-wiring.test.ts"],
     ),
@@ -123,7 +133,11 @@ def run(files):
 
 def main() -> int:
     failures = []
+    # 可选参数 = 只跑指定编号的变异(重跑单条时用)。
+    only = set(sys.argv[1:])
     for name, rel, old, new, files in CASES:
+        if only and name not in only:
+            continue
         path = f"{ROOT}/{rel}"
         original = io.open(path, encoding="utf-8").read()
         if old not in original:

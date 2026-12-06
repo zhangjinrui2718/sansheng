@@ -31,6 +31,7 @@ import { insertSession, listSessions } from "../../src/platform/storage/repo/ses
 import { insertArtifact } from "../../src/platform/storage/repo/artifacts.js";
 import { insertAgent } from "../../src/platform/storage/repo/agents.js";
 import { ensureMainSession, PlatformHub } from "../../src/platform/transport/hub.js";
+import { latestOpenConversation } from "../../src/platform/storage/repo/conversations.js";
 
 let db: Database.Database;
 let seq = 0;
@@ -132,10 +133,30 @@ describe("ensureMainSession · 主对话按 kind 认,不按「谁最新」认", 
     ]);
   });
 
-  it("没挂项目的对话(projectId === null):批 3 之前沿用旧的取法 —— 取最新那一条,不另建", () => {
-    insertSession(db, { id: "s_intake", projectId: null, createdAt: 1 });
-    expect(ensureMainSession(db, null, 2, newId)).toBe("s_intake");
-    expect(listSessions(db, null)).toHaveLength(1);
+  it("没挂项目的对话**不归** `ensureMainSession`(批 3,2026-12-05):传 `null` 响亮失败,不悄悄挑一条", () => {
+    // 「项目对话」是项目的属性;没挂项目的对话没有「哪条是主的」—— 甲方在那里按对话
+    // id 说话(`send { conversationId }`)。批 3 之前这里是「取最新那一条没挂项目的对话」:
+    // 这样的对话可以有很多条之后,那个取法会把一轮回答写到另一条对话里。
+    insertSession(db, { id: "s_open_a", projectId: null, createdAt: 1 });
+    insertSession(db, { id: "s_open_b", projectId: null, createdAt: 2 });
+    const loose = ensureMainSession as unknown as (
+      db: unknown, id: string | null, at: number, newId: (p: string) => string,
+    ) => string;
+    expect(() => loose(db, null, 3, newId)).toThrow(/不存在/);
+    expect(listSessions(db, null), "一次失败的调用不许留下新建的对话").toHaveLength(2);
+  });
+
+  it("过渡形状说的「最近一条没挂项目的对话」在 `latestOpenConversation`:新的在前,归档的不算,没有就是 null", () => {
+    // 只有旧指令形状(`send { projectId: null }`,批 4 删)需要「猜是哪条」——
+    // 翻译点在 `transport/hub.ts` 的 `resolveSend`,它读这个函数。
+    expect(latestOpenConversation(db)).toBeNull();
+    insertSession(db, { id: "s_open_a", projectId: null, createdAt: 1 });
+    insertSession(db, { id: "s_open_b", projectId: null, createdAt: 2 });
+    insertSession(db, { id: "s_archived", projectId: null, createdAt: 5, archivedAt: 9 });
+    expect(latestOpenConversation(db)?.id).toBe("s_open_b");
+    // 挂了项目的不算(哪怕更新)
+    insertSession(db, { id: "s_in_project", projectId: "p1", createdAt: 50 });
+    expect(latestOpenConversation(db)?.id).toBe("s_open_b");
   });
 
   it("项目不存在时响亮失败(与 ensureSession 同一条纪律:不许往不存在的项目里写消息)", () => {

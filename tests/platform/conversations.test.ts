@@ -273,9 +273,27 @@ const projection = (db: Database.Database): Array<Record<string, unknown>> =>
 beforeEach(() => {
   workRoot = mkdtempSync(join(tmpdir(), "ss-conv-"));
 });
+/** `migrationsDirThrough` 造的临时目录(跑完那条迁移再用,用例结束后删)。 */
+let throughDirs: string[] = [];
 afterEach(() => {
   rmSync(workRoot, { recursive: true, force: true });
+  for (const d of throughDirs) rmSync(d, { recursive: true, force: true });
+  throughDirs = [];
 });
+
+/**
+ * 只含 **≤ version** 迁移文件的目录 —— 「迁移只跑到这一条」
+ * (`runMigrations` 的 `migrationsDir`):043 的用例不该被后来的迁移(044 加了一列)搅浑。
+ */
+function migrationsDirThrough(version: number): string {
+  const dir = mkdtempSync(join(tmpdir(), "ss-conv-through-"));
+  throughDirs.push(dir);
+  for (const m of allMigrations()) {
+    if (m.version > version) continue;
+    copyFileSync(join(MIGRATIONS_DIR, fileNameOf(m)), join(dir, fileNameOf(m)));
+  }
+  return dir;
+}
 
 // ══════════════════════════════════════════════════════════════════
 // ① 迁移 043
@@ -290,8 +308,8 @@ describe("① 迁移 043 · 逐表相等(在 042 的库 + 旧形状夹具上真�
     expect(before["queued_client_messages"], "正样本:排队账真的有两行(否则「没被清空」是空话)").toBe(2);
     expect(before["session_messages"]).toBeGreaterThan(0);
 
-    const result = runMigrations(db);
-    expect(result.applied).toEqual([TARGET]);
+    const result = runMigrations(db, { migrationsDir: migrationsDirThrough(TARGET) });
+    expect(result.applied, "只跑到 043(044 是下一条,另有自己的用例)").toEqual([TARGET]);
 
     const after = countsOf(db);
     expect(diffOf(before, after), "迁移不改任何一张表的行数").toEqual([]);
@@ -335,7 +353,7 @@ describe("① 迁移 043 · 逐表相等(在 042 的库 + 旧形状夹具上真�
 
   it("★ 存量行逐条映射(含「024 之前的交付线」与「两条 main」两种容易判错的形状)", () => {
     const db = stageAt42();
-    runMigrations(db);
+    runMigrations(db, { migrationsDir: migrationsDirThrough(TARGET) });
     const expected: Record<string, [SessionKind, string | null]> = {
       s_intake: ["open", null],
       p1_main: ["project", "p1"],
@@ -373,7 +391,7 @@ describe("① 迁移 043 · 逐表相等(在 042 的库 + 旧形状夹具上真�
     const sessionsBefore = projection(db);
     const messagesBefore = db.prepare(`SELECT * FROM session_messages ORDER BY id`).all();
     const queuedBefore = db.prepare(`SELECT * FROM queued_client_messages ORDER BY id`).all();
-    runMigrations(db);
+    runMigrations(db, { migrationsDir: migrationsDirThrough(TARGET) });
 
     for (const b of sessionsBefore) {
       const a = getSession(db, b["id"] as string)!;
@@ -390,7 +408,7 @@ describe("① 迁移 043 · 逐表相等(在 042 的库 + 旧形状夹具上真�
 
   it("索引:009 那个原样重建;「项目对话每项目恰一条」是部分唯一索引;「接待会话全局一条」不再重建", () => {
     const db = stageAt42();
-    runMigrations(db);
+    runMigrations(db, { migrationsDir: migrationsDirThrough(TARGET) });
     const idxRows = db.prepare(
       `SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'project_sessions'`,
     ).all() as Array<{ name: string; sql: string | null }>;
@@ -408,7 +426,7 @@ describe("① 迁移 043 · 逐表相等(在 042 的库 + 旧形状夹具上真�
 
   it("约束:项目对话每项目恰一条 / 类别闭集 / 项目对话必须有项目 / 没挂项目的对话与排队账都可以没有项目", () => {
     const db = stageAt42();
-    runMigrations(db);
+    runMigrations(db, { migrationsDir: migrationsDirThrough(TARGET) });
     const insert = (id: string, projectId: string | null, kind: string): void => {
       db.prepare(`INSERT INTO project_sessions (id, project_id, created_at, kind) VALUES (?, ?, ?, ?)`)
         .run(id, projectId, T0 + 900, kind);
