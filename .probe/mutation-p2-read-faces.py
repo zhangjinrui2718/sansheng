@@ -105,13 +105,14 @@ MUTATIONS = [
      ')?.status === "active");',
      ')?.status !== "done");', True),
     # 底座(读面四态)又拿空态壳装「加载中」(文字对、壳在说「查过了,没有」)
+    # 2026-12-07(P3)锚点随迁:读失败 / 读不到两支并成一支、多了一个「重试」入口之后,行文变了,变异不变。
     ("E6", "web/src/components/ui/DataState.tsx",
-     '    return <div className="ss-note">{message}</div>;\n  }\n  if (state.kind === "unavailable") {',
-     '    return <ReadError error={message} label="" variant="empty" />;\n  }\n  if (state.kind === "unavailable") {', True),
+     '    return <div className="ss-note">{message}</div>;\n  }\n  return <>{children(state.data)}</>;',
+     '    return <ReadError error={message} label="" variant="empty" />;\n  }\n  return <>{children(state.data)}</>;', True),
     # 「读不到」不再跟着外观走(card / inline 场合掉回空态卡)
     ("E7", "web/src/components/ui/DataState.tsx",
-     'return <ReadError error={message} label="" variant={variant} />;',
-     'return <ReadError error={message} label="" variant="note" />;', True),
+     '<ReadError error={unavailable ?? `读不到${what}。`} label="" variant={variant} />',
+     '<ReadError error={unavailable ?? `读不到${what}。`} label="" variant="note" />', True),
     # ── R · 错误条 ──
     ("R1", "web/src/entities/errorDisplay.ts",
      "if (info.retries > 0) facts.push(`已自动重试 ${info.retries} 次`);",

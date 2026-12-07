@@ -197,11 +197,12 @@
   (把旧写法喂回去,它当场变红)。这是本项目第 3 类静默失败(坏掉的检查返回了看起来正常的答案)的一次复发。
 - 日志只走 stdout:`~/.sansheng/logs/sansheng.log` 恒为 0 字节,别去 tail 它。
 
-> ⚠️ **上面那条基线是收尾批的。2026-12-07 企业级打磨 P2 提交时:3724 passed / 4 failed / 208 test files**
-> (比收尾批多 7 个文件 +45 条:P1 的 `ui-vocabulary` 16 + `ui-floor` 13;P2 的 `settings-live` 4 · `setup-state` 12 ·
-> `empty-states` 10 · `error-display` 12 · `goal-markdown` 6,加既有文件里 +1;4 条红相同)。分支 `feat/enterprise-polish`,
-> 见文末「企业级打磨」一节 —— 那一节每批会更新这个数。变异脚本现在 **43 份**(多了 `mutation-ui-vocabulary.py`、
-> `mutation-p2-read-faces.py`)。
+> ⚠️ **上面那条基线是收尾批的。2026-12-07 企业级打磨 P3 提交时:3734 passed / 4 failed / 208 test files**
+> (比收尾批多 7 个文件 +84 条:P1 的 `ui-vocabulary` 16 + `ui-floor` 13;P2 的 `settings-live` 4 · `setup-state` 12 ·
+> `empty-states` 11 · `error-display` 12 · `goal-markdown` 6;P3 的 `about-page` +9;加既有文件里 `provider-failure` +1;
+> 4 条红相同 —— 这个数是**逐文件比**出来的,见 P3 那节最后一条)。分支 `feat/enterprise-polish`,
+> 见文末「企业级打磨」一节 —— 那一节每批会更新这个数。变异脚本现在 **44 份**(多了 `mutation-ui-vocabulary.py`、
+> `mutation-p2-read-faces.py`、`mutation-p3-about.py`)。
 
 ## 源码地图(`find src -name '*.ts' | wc -l` = 119 —— 2026-12-06 批 5 核对:多出来的两个是
 `runtime/callProject.ts` 与 `tools/conversations.ts`;批 3 时是 117,批 2 是 115,批 1 是 114,此前写着 107)
@@ -4214,3 +4215,42 @@ web 侧文字预算:总量上限 10,887(`text-budget`,每处上调都带日期�
   **每改一次源码都要重跑审计再开跑**;脚本中途停了要看清停在哪(上面的运行脚本把退出码记成了管道末尾 `tail` 的 0)。
 - **基线(P2 提交时)**:3724 passed / 4 failed / 208 test files;web 侧 84 文件 1277 条全绿;
   文字预算总量上限 11,043 → 11,325(空态说清三件事 + 错误条 / 首启两屏的必需字;`lib/vocab.ts` +24 是规则表本身,不上屏)。
+
+### P3 · 关于页与「?」弹层:给甲方看,没有一个代码标识符
+
+**之前**:词语表每条是「一行话 + 判据落在哪个文件 + 数据来自哪个端点」,`?` 弹层三栏(一句话 / 判据 / 来源);
+关于页把 34 条连着 id、文件路径、端点全文铺开,「四态」写的是 `runtime: "unavailable"` 与 `ProjectLiveView`,
+已知不实之处带着迁移编号 —— 走查量到一页 **6690 字**,全站文字最多的一页,也是唯一一页没有一句站在甲方角度写的。
+这两个文件同时是词表哨兵的两条欠账(`NOT_YET`)与文字预算的两处豁免 —— 三个「以后再说」叠在同一个地方。
+
+| 东西 | 现在 | 判据 |
+|---|---|---|
+| 词语表 `web/src/lib/glossary.ts`(34 条) | 每条三样:**哪个词**(`term` ≤ 8 字)/ **一句话**(`line` ≤ 24 字)/ **多说一句**(`detail`,只说跟甲方有关的后果),外加它属于哪一页(`area`:对话 / 项目 / 成员 / 记忆 / 设置)。**「判据落在哪、数据从哪来」挪进每条上方的注释** —— 不上屏、不进产物、不过词表,但没有丢 | `tests/web/annotation-budget.test.ts`(有读者 / 长度 / 不空)+ `about-page` |
+| `?` 弹层(`components/ui/Help.tsx`) | 三行:哪个词 / 一句话 / 多说一句。「判据」「来源」两栏退场;正文抽成 `HelpBody`(判据测试直接渲染它) | `about-page` 的「?」弹层两条 |
+| 关于页(`features/about/AboutPage.tsx`) | **使用指南六段**:怎么开始(三步,真链接)/ 该你表态的四件事(用界面上已有的词,不另造一个「待你结项」)/ 怎么读屏幕(左边就是真样式:小字 / 红字 / 虚线框)/ 词语(按地方分,默认收起)/ 已知限制(按安全 / 花费 / 运转分,默认收起)/ 本机信息(版本 / 模型 / 数据目录 / 工作目录,读 `GET /api/health`) | `tests/web/about-page.test.ts`(21 条:六段顺序 / 真链接 / 两条顺序 / 全页无代码标识符 + 仪器自检 / 逐条渲染 / 无空条目 / 弹层 / 本机信息 / 接线) |
+| 已知限制 `KNOWN_GAPS`(11 条) | 普通话的 `what` / `why` + 类别;落点在每条上方的注释里 | 同上 |
+| 词表哨兵 | `NOT_YET` **清空** —— 整份 `web/src` 没有一个文件欠账;再加欠账之前先问:它是不是就该按词表改 | `ui-vocabulary` 自检 |
+| 文字预算 | **不再豁免**这两个文件(此前「那是出处与判据」不计数 —— 而它们一直整页上屏) | `text-budget` ④ |
+
+- **顺手:读面底座多了一个可选的 `onRetry`**(`components/ui/DataState.tsx`:读失败 / 读不到时给「重试」;不给就没有)——
+  入口只长在底座,读面不许为了一个重试按钮自己手写一遍四态链(`tests/web/empty-states.test.ts`)。
+- **撞上两条既有 ratchet,都是对的**:① 本机信息的状态第一版自己写了一套「加载 / 出错 / 就绪」⇒「四个状态字面量只在
+  `ui/DataState.tsx` 里出现」当场变红 ⇒ 改用 `RemoteState` + `<DataState>`;② 改完底座组件之后**这次重跑了审计** ——
+  `p2-read-faces` 两条锚点失配是审计报出来的,不是真跑中途停下来的(P2 那条教训起作用了)。
+- **走查**:关于页可见字数 **6690 → 665**(默认收起;词语与限制全部展开是 2842);「大块文字」0;小字 0;控制台 0 异常。
+  过小的点击目标 3(三条文字链接:「去设置 / 去对话 / 全部项目」)—— 归文字链接那一刀(P5 / P6)。
+  记下归后面几批的:`<details>` 展开之后摘要行还写着「展开…」(全站 `<Disclosure>` 的通病,收尾那批统一改);
+  角色配置页的「集合文件 / ceiling / 提示词单元」(P7)。
+- **变异**:`.probe/mutation-p3-about.py` **12 条**(11 条实测变红 + 1 条负对照全绿)。本批真跑 9 份:`p3-about` 12/12 ·
+  `wave2b` 4/4(三条锚点随迁到关于页开头 / 概览的短标 / 顶栏的 `?` 悬停)· `wave2d` 5/5(两条锚点随迁移到新字段)·
+  `wave0b` 5 红 + 1 退役 · `p2-read-faces` 33/33(两条锚点随迁)· `text-budget` 5/5 · `ui-vocabulary` 9 红 + 1 负对照 ·
+  `projects-page` · `feishu-deliverables` 全红。串行运行脚本从这一批起记**脚本自己的退出码**(P2 那次记的是 `tail` 的 0)。
+- **基线(P3 提交时)**:3734 passed / 4 failed / 208 test files(比 P2 多 10 条,全在既有文件里:
+  `about-page` +9(12 → 21)、`empty-states` +1;`annotation-budget` 换了一条,条数不变);web 侧 84 文件 1287 条全绿;
+  文字预算总量上限 11,325 → 13,683(**上屏的字没有变多,是开始计数了**:`lib/glossary.ts` 1,965 与关于页 382 此前豁免)。
+- **顺带更正一个数**:顶部那条里 P2 写的「比收尾批多 +45 条」是错的 —— 它自己列的八项相加就是 74。
+  这一次的数不是心算:收尾批 / P2 / P3 三棵树各跑一遍 JSON reporter,**按「每个文件里共有几条」逐文件比**
+  (比共有条数而不是通过条数 —— 偶发红不进这个差;命令:`git worktree add --detach /tmp/x <提交>` +
+  `npx vitest --run --reporter=json --outputFile=…`,临时树用完 `git worktree remove`)。
+  ⚠️ 顺手看到的一条:**三棵树同时跑**(机器满载)时,`provider-brake` ③④⑤ 与 `busy-latch-granularity` ① 也会红 ——
+  与 d1-d4 ③b 同类(计时判据,单跑 41/41 绿)。**别并行跑多份全量来比数**,串行跑。

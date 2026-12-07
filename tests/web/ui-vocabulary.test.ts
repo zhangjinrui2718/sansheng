@@ -52,12 +52,12 @@ const WEB_SRC = join(ROOT, "web/src");
 /**
  * 还没按词表改完的文件(连同原因)。**每一条都是欠账,不是豁免**:那一批做完就删掉这一行。
  * ⚠️ 列在这里的文件必须真的存在,否则这条豁免就成了没人读者的死条目。
+ *
+ * 2026-12-07(企业级打磨 P3)**还清**:最后两条是 `lib/glossary.ts` 与 `features/about/AboutPage.tsx`
+ * (「?」弹层与关于页的词条里带着文件路径、端点与内部叫法)—— 关于页重写成使用指南之后取消。
+ * 现在整份 `web/src` 没有一个文件欠账;要再加一条,先问一句:它是不是就该按词表改。
  */
-const NOT_YET: ReadonlyMap<string, string> = new Map([
-  // 「?」弹层与关于页的词条里带着文件路径与端点 —— 关于页那一批整篇重写成普通话之后取消。
-  ["lib/glossary.ts", "「?」弹层的词条仍带代码标识符与内部叫法"],
-  ["features/about/AboutPage.tsx", "关于页仍是词汇表清单,待改成使用指南"],
-]);
+const NOT_YET: ReadonlyMap<string, string> = new Map([]);
 
 /** 豁免:这一条字符串是拿去和服务端的文字做比对的,不是给人读的。键 = `文件 ⟂ 原文`。 */
 const ALLOW: ReadonlyMap<string, string> = new Map([
@@ -218,8 +218,8 @@ describe("界面词表 · ① 界面字符串里没有旧写法", () => {
     for (const rel of NOT_YET.keys()) {
       expect(rels.has(rel), `NOT_YET 里的 ${rel} 已经不存在了 —— 把这一条删掉`).toBe(true);
     }
-    // 还清的那一批把它从 NOT_YET 拿掉之后,这里要跟着红一次,提醒把数字改小。
-    expect([...NOT_YET.keys()].sort()).toEqual(["features/about/AboutPage.tsx", "lib/glossary.ts"]);
+    // 2026-12-07(P3)还清最后两条:欠账清单为空。再加欠账之前先问一句:它是不是就该按词表改。
+    expect([...NOT_YET.keys()].sort()).toEqual([]);
   });
 });
 

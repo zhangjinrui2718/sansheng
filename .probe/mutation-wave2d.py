@@ -35,18 +35,21 @@ CASES = [
         "M3 词汇表里多一条没有读者的条目",
         GLOSSARY,
         '  "member.runtime": {',
+        # 2026-12-07(企业级打磨 P3)锚点随迁:词条从 line/basis/source 换成 term/line/detail/area。
         '  "zzz.no-reader": {\n'
+        '    term: "没有读者",\n'
         '    line: "没有读者的条目",\n'
-        '    basis: "变异用",\n'
-        '    source: "变异用",\n'
+        '    detail: "变异用",\n'
+        '    area: "成员",\n'
         '  },\n'
         '  "member.runtime": {',
     ),
     (
-        "M4 一条条目的判据落点被清空",
+        # 2026-12-07(企业级打磨 P3)锚点随迁:判据落点挪进注释之后,这一条改盯「多说的那一句」被清空。
+        "M4 一条条目多说的那一句被清空",
         GLOSSARY,
-        '    basis: "transport/views.ts 的 memberActivity 视图(忙闩与工作项两路合读)",',
-        '    basis: "",',
+        '    detail: "在跑是此刻正在执行;欠着活是有活该他做、还没开始。",',
+        '    detail: "",',
     ),
     (
         "M5 真读一次 `artifact.body` ⇒ 「正文走现读」那条必须变红(仪器没被掏空)",

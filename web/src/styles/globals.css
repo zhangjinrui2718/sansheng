@@ -537,26 +537,23 @@
     z-index: 20;
     top: 26px;
     left: -4px;
-    width: 320px;
+    width: 300px;
     max-width: 70vw;
     display: grid;
-    gap: 4px;
-    padding: 8px 10px;
-    font-size: var(--text-caption);
-    line-height: 1.6;
-    color: var(--bone-dim);
-    background: var(--ink-1);
-    border: 1px solid var(--ink-3);
-    border-radius: 6px;
-    box-shadow: 0 6px 20px rgb(0 0 0 / 35%);
+    gap: 2px;
+    padding: 10px 12px;
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    color: var(--text-2);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
   }
-  .ss-help-line { color: var(--bone); }
-  .ss-help-key {
-    display: inline-block;
-    min-width: 28px;
-    margin-right: 6px;
-    color: var(--bone-mute);
-  }
+  /* 2026-12-07(企业级打磨 P3):弹层 = 哪个词 / 一句话 / 多说一句 —— 「判据 / 来源」两栏退场。 */
+  .ss-help-term { color: var(--text-3); font-size: var(--text-caption); line-height: var(--text-caption--line-height); }
+  .ss-help-line { color: var(--text-1); margin-bottom: 2px; }
+  .ss-help-detail { color: var(--text-2); }
 
   /*
    * 实体链接(身份条里的「另一个实体」)。

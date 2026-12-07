@@ -167,6 +167,22 @@ describe("空态 · ⑤ 读面四态的底座", () => {
     }
   });
 
+  it("「重试」入口只由底座给:给了 `onRetry` 才有,且只在读失败 / 读不到时出现", () => {
+    const rows = (): string => "拿到了";
+    const retry = createElement("button", { type: "button", className: "ss-link" }, "重试");
+    const withRetry = (state: NotReady): string =>
+      renderToStaticMarkup(createElement(DataState, { what: "成员", state, onRetry: () => undefined, children: rows }));
+    for (const state of [{ kind: "error", error: "boom" }, { kind: "unavailable" }] as const) {
+      expect(withRetry(state), JSON.stringify(state)).toContain('data-role="read-retry"');
+      expect(withRetry(state)).toContain(">重试</button>");
+    }
+    expect(withRetry({ kind: "loading" })).not.toContain("重试");
+    expect(withRetry({ kind: "loading" })).not.toContain("read-retry");
+    // 不给 `onRetry` 就没有这个入口(别的读面不许多出一个按钮)。
+    expect(renderState("empty", { kind: "error", error: "boom" })).not.toContain("重试");
+    expect(retry).toBeTruthy();
+  });
+
   it("源码里底座不再 import 空态壳", () => {
     const src = readFileSync(join(WEB_SRC, "components/ui/DataState.tsx"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     expect(src).not.toContain("<EmptyState");

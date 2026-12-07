@@ -13,10 +13,9 @@
  *
  *   · 每个 `web/src` 的 `.ts/.tsx`,剥掉注释与 import 之后数中文字符;
  *   · 注释里的字不算(那是给读代码的人的,`annotation-budget.test.ts` 管屏上那部分);
- *   · **豁免两处**:`lib/glossary.ts`(出处/判据的唯一落点 —— 29 条逐条有
- *     `?` 读者,由 `annotation-budget` 判据 ⑤ 钉)与 `features/about/AboutPage.tsx`
- *     (说明书的唯一落点,逐条内容由 `about-page.test.ts` 钉)。
- *     豁免 ≠ 不管:那两个文件的每一行都有**逐条**的测试,比这里的总量更严。
+ *   · **没有豁免**(2026-12-07,企业级打磨 P3):此前 `lib/glossary.ts` 与 `features/about/AboutPage.tsx`
+ *     不计数,理由是「那是出处与判据,不是散文」—— 而它们其实一直**整页上屏**(关于页 6690 字)。
+ *     词语表重写成「哪个词 / 一句话 / 多说一句」、关于页重写成使用指南之后,两个字段的字照常计数。
  *
  * ── 起点(2026-11-12,Wave 6 实测)────────────────────────────
  *
@@ -53,8 +52,8 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** 出处/判据与说明书有它们自己的家 —— 这两处的字量由逐条测试管,不在这里管。 */
-const EXEMPT = new Set(["lib/glossary.ts", "features/about/AboutPage.tsx"]);
+/** 豁免清单 —— 2026-12-07 起为空:上屏的字一律计数。要加一条先问:它真的不上屏吗? */
+const EXEMPT = new Set<string>();
 
 const cjkCount = (s: string): number => (s.match(/[\u4e00-\u9fff]/g) ?? []).length;
 
@@ -91,6 +90,11 @@ const BASELINE: Record<string, number> = {
   "features/chat/ConversationRail.tsx": 121,
   // 2026-12-07(企业级打磨 P2 · 读面如实 + 空态 / 错误态):对话页的错误条(一句话 + 下一步;原话与错误码折叠)。
   "features/chat/ErrorNotice.tsx": 4,
+  // 2026-12-07(企业级打磨 P3):关于页重写成使用指南(怎么开始 / 该你表态的四件事 / 怎么读屏幕 / 词语 / 已知限制 / 本机信息);
+  // 词语与限制的字在 `lib/glossary.ts`。此前豁免不计数(那一版 34 条连着 id、文件路径、端点全文)。
+  "features/about/AboutPage.tsx": 382,
+  // 同批:关于页「本机信息」那一段的判据(版本 / 模型 / 数据目录 / 工作目录;读不到带重试)。
+  "features/about/localInfo.ts": 16,
   "features/chat/Markdown.tsx": 0,
   // 2026-11-17(D3):「计划」卡 —— 新 UI(目标/判据摘要 + 拆解清单 + 确认开工)。
   // 2026-11-20(v5):117 → 57 —— band 形态退场,卡身随表态卡进流(判据在
@@ -265,8 +269,13 @@ const BASELINE: Record<string, number> = {
   // 项目,那个入口就是他;徽标里只有数字)。
   // 2026-12-05(领域模型重构批 1):16 → 11(−5)—— 导航 5 → 3 项:交付物 / 工件住进项目详情。
   "app/Sidebar.tsx": 11,
-  "components/ui/DataState.tsx": 14,
-  "components/ui/Help.tsx": 12,
+  // 2026-12-07(企业级打磨 P3):14 → 16(+2「重试」)—— 读失败 / 读不到时的重试入口收进底座(给了 `onRetry` 才有)。
+  "components/ui/DataState.tsx": 16,
+  // 2026-12-07(企业级打磨 P3):12 → 5(−7)—— 弹层里「判据 / 来源」两栏退场,只剩「哪个词 / 一句话 / 多说一句」。
+  "components/ui/Help.tsx": 5,
+  // 2026-12-07(企业级打磨 P3):词语表 —— 34 条「哪个词 / 一句话 / 多说一句」,按地方分(对话 / 项目 / 成员 / 记忆 / 设置);
+  // 出处与判据在每条上方的注释里,不上屏。此前豁免不计数。
+  "lib/glossary.ts": 1965,
   "components/ui/MetadataStrip.tsx": 0,
   "components/ui/primitives.tsx": 0,
   "lib/api.ts": 0,
@@ -389,7 +398,7 @@ const BASELINE: Record<string, number> = {
 const TOTAL_BASELINE = Object.values(BASELINE).reduce((a, b) => a + b, 0);
 
 describe("可见文字预算:屏上的中文只许减不许增", () => {
-  it("① 每个文件 ≤ 基线,总量 ≤ 11325", () => {
+  it("① 每个文件 ≤ 基线,总量 ≤ 13683", () => {
     const over: string[] = [];
     let total = 0;
     for (const abs of walk(WEB_SRC)) {
@@ -477,7 +486,12 @@ describe("可见文字预算:屏上的中文只许减不许增", () => {
     // 同批走查补的:11,324 → 11,329(+5)—— 「文件系统」读不到时拆成两行(界面的字说清是什么情况,
     // 服务端原话只说哪个文件夹、系统怎么说;原先是一句里套三个引号、再接一段带 `**` 的原话)。
     // 同批:11,329 → 11,325(−4)—— 用量那两处的「还没有读到用量。」改成「读不到用量。」(它是「读不到」,不是「还没读」)。
-    expect(total).toBeLessThanOrEqual(11325);
+    // 2026-12-07(企业级打磨 P3 · 关于页与「?」弹层):11,325 → 13,683(+2,358)—— **上屏的字没有变多,是开始计数了**:
+    // `lib/glossary.ts` 1,965 与 `features/about/AboutPage.tsx` 380 此前在豁免清单里(「那是出处与判据」),
+    // 而它们一直整页上屏;词语表重写成「哪个词 / 一句话 / 多说一句」、关于页重写成使用指南之后取消豁免。
+    // 真机走查里关于页的可见字数 6,690 → 约 2,400。另:`Help.tsx` −7(两栏退场)、`localInfo.ts` +16(本机信息)、
+    // `DataState.tsx` +2(「重试」入口收进底座)。
+    expect(total).toBeLessThanOrEqual(13683);
   });
 
   it("② 基线表覆盖所有文件(不许有文件悄悄逃出仪器)", () => {
@@ -496,10 +510,11 @@ describe("可见文字预算:屏上的中文只许减不许增", () => {
   });
 
   it("④ 自检:豁免是真的豁免(改了豁免清单要过这两条)", () => {
-    expect(EXEMPT.has("lib/glossary.ts")).toBe(true);
-    expect(EXEMPT.has("features/about/AboutPage.tsx")).toBe(true);
-    // 豁免的两个文件确实存在 —— 名字写错会让豁免变成「没人管」。
-    expect(walk(WEB_SRC).some((a) => a.endsWith("lib/glossary.ts"))).toBe(true);
-    expect(walk(WEB_SRC).some((a) => a.endsWith("features/about/AboutPage.tsx"))).toBe(true);
+    expect(EXEMPT.size).toBe(0);
+    // 曾经豁免的两个文件现在真的在计数(基线表里有它们的条目,文件也还在)。
+    expect(EXEMPT.has("lib/glossary.ts")).toBe(false);
+    expect(EXEMPT.has("features/about/AboutPage.tsx")).toBe(false);
+    expect("lib/glossary.ts" in BASELINE).toBe(true);
+    expect("features/about/AboutPage.tsx" in BASELINE).toBe(true);
   });
 });

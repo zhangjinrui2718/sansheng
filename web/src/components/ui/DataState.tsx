@@ -145,6 +145,11 @@ export interface DataStateProps<T> {
   errorNote?: string;
   /** 「加载中」那一支自己说(默认「{what}加载中…」)。 */
   loadingLabel?: string;
+  /**
+   * 读失败 / 读不到时给一个「重试」(点了由调用点重取);不给就没有这个入口。
+   * ⚠️ 入口只长在这一处 —— 读面不许为了一个重试按钮自己手写一遍四态链(2026-12-07,企业级打磨 P3)。
+   */
+  onRetry?: () => void;
   /** **只有拿到了数据**才会被调用 —— 空态文案也在里面自己说(见文件头)。 */
   children: (data: T) => ReactNode;
 }
@@ -157,20 +162,31 @@ export function DataState<T>({
   errorLabel = "加载失败",
   errorNote,
   loadingLabel,
+  onRetry,
   children,
 }: DataStateProps<T>) {
-  if (state.kind === "error") {
-    return <ReadError error={state.error} label={errorLabel} note={errorNote} variant={variant} />;
+  if (state.kind === "error" || state.kind === "unavailable") {
+    const shell =
+      state.kind === "error" ? (
+        <ReadError error={state.error} label={errorLabel} note={errorNote} variant={variant} />
+      ) : (
+        // 「读不到」与「读失败」是同一种事(这一快没读到):同一种红壳,只是不加「加载失败:」的前缀。
+        <ReadError error={unavailable ?? `读不到${what}。`} label="" variant={variant} />
+      );
+    if (onRetry === undefined) return shell;
+    return (
+      <span className="inline-flex items-center gap-3 flex-wrap" data-role="read-retry">
+        {shell}
+        <button type="button" className="ss-link" onClick={onRetry}>
+          重试
+        </button>
+      </span>
+    );
   }
   if (state.kind === "loading") {
     // 加载不是空态:虚线框的意思是「查过了,没有」—— 还在读的时候只给一行小字。
     const message = loadingLabel ?? `${what}加载中…`;
     return <div className="ss-note">{message}</div>;
-  }
-  if (state.kind === "unavailable") {
-    // 「读不到」与「读失败」是同一种事(这一快没读到):同一种红壳,只是不加「加载失败:」的前缀。
-    const message = unavailable ?? `读不到${what}。`;
-    return <ReadError error={message} label="" variant={variant} />;
   }
   return <>{children(state.data)}</>;
 }

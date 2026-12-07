@@ -12,7 +12,9 @@
  *   - `features/members/MembersSection.tsx` 里同一段 133 字被**逐字抄了两遍**(`:1010` 与 `:1022`)。
  *
  * ⇒ 处置:`hintTitle=` 这个 prop **从 `primitives.tsx` 里删掉**(不是「不用了」),
- *   出处 / 判据收进 `lib/glossary.ts`,由 `components/ui/Help.tsx` 的 `?` 呈现。
+ *   解释收进 `lib/glossary.ts`,由 `components/ui/Help.tsx` 的 `?` 呈现。
+ *   2026-12-07(企业级打磨 P3):`?` 里只剩「哪个词 / 一句话 / 多说一句」—— 出处与判据是写给读代码的人的,
+ *   挪进了词语表每条上方的注释,不再上屏。
  *
  * ── 这一份测试钉住的判据(每条都带自检)──────────────────────────────
  *
@@ -206,17 +208,19 @@ describe("词汇表:每条都有读者,每个读者都写得出条目", () => {
     expect({ viaProp, viaHelp }).toEqual({ viaProp: true, viaHelp: true });
   });
 
-  it("一条一行话:`line` ≤ 24 字(摆得下就不该藏)", () => {
+  it("一条一行话:`line` ≤ 24 字(摆得下就不该藏);「哪个词」≤ 8 字", () => {
     const long = ids
       .filter((id) => GLOSSARY[id].line.length > 24)
       .map((id) => `${id}: ${GLOSSARY[id].line.length} 字 —— ${GLOSSARY[id].line}`);
     expect(long.join("\n")).toBe("");
+    const longTerm = ids.filter((id) => GLOSSARY[id].term.length > 8).map((id) => `${id}: ${GLOSSARY[id].term}`);
+    expect(longTerm.join(", ")).toBe("");
     // 自检:边界确实是 24
     expect("汉".repeat(24).length).toBe(24);
   });
 
-  it("`basis` / `source` 都不许空(空着等于「查不到」)", () => {
-    const empty = ids.filter((id) => !GLOSSARY[id].basis.trim() || !GLOSSARY[id].source.trim());
+  it("`term` / `detail` 都不许空(空着等于「查不到」)", () => {
+    const empty = ids.filter((id) => !GLOSSARY[id].term.trim() || !GLOSSARY[id].detail.trim());
     expect(empty.join(", ")).toBe("");
   });
 

@@ -18,12 +18,30 @@
  * 在这套代码里 `<details>` 的约定含义就是「**可折叠的内容**」,拿它装一个 tooltip
  * 等于借用了那个含义。所以改成 `button` + 受控浮层:语义不混,判据不用改。
  *
+ * ── 弹层里是什么(2026-12-07,企业级打磨 P3)──────────────────────────
+ *
+ * 三行:这是在说哪个词(`term`)/ 一句话(`line`)/ 再多说一句跟甲方有关的后果(`detail`)。
+ * 此前还有「判据」「来源」两栏 —— 文件路径与端点,是写给读代码的人的,不是来看解释的人要读的;
+ * 那两部分挪进了 `lib/glossary.ts` 每条上方的注释。
+ *
  * ⚠️ 内容全部来自 `lib/glossary.ts`(唯一一份)。**不许在调用点再写一遍解释** ——
  * 那样就回到了「同一句话被抄 N 遍」(`features/members/MembersSection.tsx` 里同一段 133 字曾被逐字
  * 抄两遍的现场)。`tests/web/annotation-budget.test.ts` 会盯住 `helpId` 的使用。
  */
 import { useEffect, useState } from "react";
 import { GLOSSARY, type GlossaryId } from "@/lib/glossary";
+
+/** 弹层正文:哪个词 / 一句话 / 多说一句。(单独导出 —— 判据测试直接渲染它,不必先点开。) */
+export function HelpBody({ id }: { id: GlossaryId }) {
+  const entry = GLOSSARY[id];
+  return (
+    <>
+      <span className="ss-help-term">{entry.term}</span>
+      <span className="ss-help-line">{entry.line}</span>
+      <span className="ss-help-detail">{entry.detail}</span>
+    </>
+  );
+}
 
 export function Help({ id }: { id: GlossaryId }) {
   const entry = GLOSSARY[id];
@@ -45,7 +63,7 @@ export function Help({ id }: { id: GlossaryId }) {
         type="button"
         className="ss-help-btn"
         aria-expanded={open}
-        aria-label={`这是怎么算出来的:${entry.line}`}
+        aria-label={`${entry.term}是什么意思:${entry.line}`}
         title={entry.line}
         onClick={() => setOpen((v) => !v)}
       >
@@ -53,15 +71,7 @@ export function Help({ id }: { id: GlossaryId }) {
       </button>
       {open ? (
         <span className="ss-help-body" role="note">
-          <span className="ss-help-line">{entry.line}</span>
-          <span>
-            <span className="ss-help-key">判据</span>
-            {entry.basis}
-          </span>
-          <span>
-            <span className="ss-help-key">来源</span>
-            {entry.source}
-          </span>
+          <HelpBody id={id} />
         </span>
       ) : null}
     </span>
