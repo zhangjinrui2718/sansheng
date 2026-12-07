@@ -50,6 +50,7 @@ import { blockerMeta } from "@/lib/entityMeta";
 import { MetadataStrip } from "@/components/ui/MetadataStrip";
 import { RelationsRail } from "@/components/relations/RelationsRail";
 import type { RelationContext } from "@/lib/relations";
+import { isProjectFinished } from "@/entities/projectGroups";
 import { CostBreakdown } from "./Cost";
 
 /**
@@ -57,10 +58,9 @@ import { CostBreakdown } from "./Cost";
  * (`platformNotices.ts` 的 `platformNoticeLabel`)—— 这里不重复名字,只解释后果。
  */
 const NOTICE_TITLE: Record<PlatformNoticeKind, string> = {
-  stop: "自动派工停下了(撞上单次轮数上限,或待办的尝试次数用尽)—— 平台到界不静默,这条是它的现场",
-  compliance:
-    "平台叫醒了一轮,但这一轮没留下工作记录 —— 分得清「判断过、没事」与「漏了没报」",
-  other: "平台自己落的通知:作者不是任何角色,也不是甲方",
+  stop: "自动派活停过一次;不会自己过去的才需要你看",
+  compliance: "那一轮没留下工作记录;它是记录,不是待办",
+  other: "平台自己写下的通知,不来自任何角色",
 };
 
 /** 平台记录三合一(S-C)后的**一条记录**。三类同源(kind='system'),只是分类不同。 */
@@ -78,17 +78,29 @@ function recordNeedsYou(r: PlatformRecord): boolean {
 }
 
 /**
- * 平台记录正文的**唯一渲染口**:全文在 DOM 里(分类靠首行前缀,搜索/测试不丢),
- * 但屏幕上默认只摊开首行 —— 记录的正文是**平台的现场**,不是甲方的阅读材料
- * (阈值 80:首行前缀本来就60–70 字,超过它就算「长」,全文收进 Disclosure)。
+ * 平台记录正文的**唯一渲染口**。全文始终在 DOM 里(分类靠首行前缀,搜索 / 测试不丢)。
+ *
+ * `technical`(停下过 / 漏了工作记录这两类):正文是平台留给排查用的**现场**(派发了几次、哪条待办、
+ * 哪一轮调了什么),不是甲方的阅读材料 —— 停下过的只留上面那三句普通话(状态 / 为什么 / 该怎么办),
+ * 全文收进「技术细节」(2026-12-08,企业级打磨 P6:此前首行常显,「7 次派发 · 其中 7 个真回合」
+ * 直接摆在甲方眼前)。
+ * 其余通知(供应商 / 工作区 / 定时 / 飞书):正文本身就是内容 ⇒ 首行常显,长的全文折叠
+ * (阈值 80:超过它就算「长」)。
  */
-function NoticeBody({ content }: { content: string }) {
-  const long = content.length > 80;
+export function NoticeBody({ content, technical }: { content: string; technical?: boolean }) {
   const body = (
-    <div className="ss-body" style={{ color: "var(--bone)", whiteSpace: "pre-wrap" }}>
+    <div className="ss-body" style={{ color: technical ? "var(--bone-dim)" : "var(--bone)", whiteSpace: "pre-wrap" }}>
       {content}
     </div>
   );
+  if (technical) {
+    return (
+      <div className="mt-1">
+        <Disclosure summary="技术细节">{body}</Disclosure>
+      </div>
+    );
+  }
+  const long = content.length > 80;
   if (!long) return <div className="mt-1">{body}</div>;
   return (
     <div className="mt-1">
@@ -170,6 +182,8 @@ export function ProjectRecords({
   pickedBlocker: string | null;
 }) {
   const { detail, blockers, loading, error } = detailState;
+  /** 已结项的项目没有「此刻」:「此刻」那一行不出(停下来的记录照旧列出,它们是历史)。 */
+  const finished = detail !== null && isProjectFinished(detail.status);
   /**
    * 工作项 id → 标题。⚠️ 只用来把「地址格」里的 id 翻成人能读的标题 ——
    * 一个链接钣着 `w_1a2b3c` 也能点,但没人能读。
@@ -198,7 +212,8 @@ export function ProjectRecords({
     error: noticesError,
   } = useProjectMessages(projectId);
   // 「此刻」的唯一读面。`pollMs: 0` = **不轮询**(WS 事件会推 `activityRevision`)。
-  const live = useProjectLive(projectId, { pollMs: 0 });
+  // ⚠️ 详情读到之前不知道结没结项 ⇒ 先不取(传 `null` = 不发请求)。
+  const live = useProjectLive(detail === null || finished ? null : projectId, { pollMs: 0 });
   // 文件系统观测面:**不轮询** —— 盘上的形状只在用户主动看时取一次。
   const {
     data: workspace,
@@ -209,7 +224,8 @@ export function ProjectRecords({
 
   // 两类平台记录的**分类**(platformNotices.ts)与**状态派生**(orgState.ts)都是纯函数 ——
   // 页面只渲染结果,不自己认字符串、也不自己编状态。
-  const runtime = orgRuntime({ messages, live: live.data });
+  // 已结项的项目:记录是历史 —— 状态只看「这条之后有没有再做」,不读运行态,更不说「读不到」。
+  const runtime = orgRuntime({ messages, live: live.data, finished });
   /**
    * 平台记录三合一(S-C,2026-11-17 减法):停止推进 / 合规记录 / 认不出类别的记录
    * 并成**一份列表**(三类本就同源 —— 都是 `kind='system'` 的平台消息,只是分类器
@@ -235,17 +251,21 @@ export function ProjectRecords({
   );
 
   return (
-    <div data-role="project-records">
+    <div data-role="project-records" className="ss-stack">
       <Section title="平台记录" count={platformRecords.length} helpId="notice.record">
+        {/* 「此刻」那一行:已结项的项目没有此刻(结项之后不会再有轮次)—— 那时不出这一行 */}
+        {finished ? null : (
         <div className="ss-note mb-1.5">
-          {liveHeadline(live.data)}
+          {/* 第一次读还在路上:**「还没读到」不是「读不到」** —— 那一小会儿说正在读,不说读不到。 */}
+          {live.data === null && live.loading ? "此刻的状态加载中…" : liveHeadline(live.data)}
           {runtime.attention > 0 && (
             <span style={{ color: "var(--amber)" }}>
               {" · "}
-              有 {runtime.attention} 条停下来的原因不是自己会过去的
+              其中 {runtime.attention} 条不会自己恢复,需要你看
             </span>
           )}
         </div>
+        )}
         <Seg
           ariaLabel="平台记录的筛选"
           mark="record-filter"
@@ -282,7 +302,7 @@ export function ProjectRecords({
                       className="sansheng-card p-2.5"
                       data-notice-kind="stop"
                       data-stop-state={r.state.key}
-                      title={r.notice.id}
+                      data-notice-id={r.notice.id}
                     >
                       <div className="flex items-center gap-2 flex-wrap">
                         <Pill tone="amber" title={NOTICE_TITLE.stop}>
@@ -304,31 +324,30 @@ export function ProjectRecords({
                         </Pill>
                         <span className="ss-meta ml-auto">{fmtTime(r.notice.createdAt)}</span>
                       </div>
-                      <div className="ss-note mt-0.5" title="判据(为什么是左边那个状态)">
-                        {r.state.why}
-                      </div>
+                      <div className="ss-note mt-0.5">{r.state.why}</div>
                       <div className="ss-meta">该怎么办:{r.state.action}</div>
-                      <NoticeBody content={r.notice.content} />
+                      <NoticeBody content={r.notice.content} technical />
                     </article>
                   ) : (
                     <article
                       key={r.notice.id}
                       className="sansheng-card p-2.5"
                       data-notice-kind={r.kind}
-                      title={r.notice.id}
+                      data-notice-id={r.notice.id}
                     >
                       <div className="flex items-center gap-2 flex-wrap">
                         <Pill tone={r.kind === "compliance" ? "cyan" : "bone"} title={NOTICE_TITLE[r.kind]}>
                           {platformNoticeLabel(r.kind)}
                         </Pill>
                         {r.kind === "compliance" && (
-                          <Pill tone="mute" title="这一类没有「已解决」—— 它是记录,不是待办">
+                          <Pill tone="mute" title="这类记录没有「已解决」一说:它是记录,不是待办">
                             记录 · 不需要你动作
                           </Pill>
                         )}
                         <span className="ss-meta ml-auto">{fmtTime(r.notice.createdAt)}</span>
                       </div>
-                      <NoticeBody content={r.notice.content} />
+                      {/* 合规记录的正文也是平台的现场(哪一轮、调了哪些工具)⇒ 同样收进「技术细节」 */}
+                      <NoticeBody content={r.notice.content} technical={r.kind === "compliance"} />
                     </article>
                   ),
                 )}
@@ -371,9 +390,9 @@ export function ProjectRecords({
                     {() => (
                       <div className="grid gap-1.5">
                         {asks.map((a) => (
-                          <article key={a.id} className="sansheng-card p-2.5" title={a.id}>
+                          <article key={a.id} className="sansheng-card p-2.5" data-ask-id={a.id}>
                             <div className="flex items-center gap-2 flex-wrap">
-                              <Pill tone={askStatusTone(a.status)} title={`AskStatus.${a.status}`}>
+                              <Pill tone={askStatusTone(a.status)}>
                                 {askStatusLabel(a.status)}
                               </Pill>
                               <span className="ss-body" style={{ color: "var(--bone)" }}>
@@ -419,7 +438,8 @@ export function ProjectRecords({
                               {a.deadlineAt !== null && `截止 ${fmtTime(a.deadlineAt)}`}
                               {a.deadlineAt !== null && a.resolvedAt !== null && " · "}
                               {a.resolvedAt !== null && `答复于 ${fmtTime(a.resolvedAt)}`}
-                              {a.parentAskId !== null && ` · 上级提问 ${a.parentAskId}`}
+                              {/* 是对上一条提问的追问 —— 库里的编号对读的人没有用,不印 */}
+                              {a.parentAskId !== null && " · 追问"}
                             </div>
                           </article>
                         ))}
@@ -442,9 +462,9 @@ export function ProjectRecords({
                   {() => (
                     <div className="grid gap-1.5">
                       {changes.map((c) => (
-                        <article key={c.id} className="sansheng-card p-2.5" title={c.id}>
+                        <article key={c.id} className="sansheng-card p-2.5" data-change-id={c.id}>
                           <div className="flex items-center gap-2 flex-wrap">
-                            <Pill tone={changeStatusTone(c.status)} title={`ChangeStatus.${c.status}`}>
+                            <Pill tone={changeStatusTone(c.status)}>
                               {changeStatusLabel(c.status)}
                             </Pill>
                             <span className="ss-body" style={{ color: "var(--bone)" }}>
@@ -526,15 +546,15 @@ export function ProjectRecords({
                 · `truncated === true` ⇒ 明说「列表不全」,不许让「少列」看起来像「没有」。
             */}
             <Section
-              title="文件系统"
+              title="项目文件夹"
               count={workspace?.runtime === "ok" ? workspace.counts.entries : undefined}
               helpId="workspace.read"
             >
               <DataState
-                what="工作区"
+                what="项目文件夹"
                 state={remoteOf(workspace, workspaceError, workspaceLoading)}
                 variant="card"
-                unavailable="读不到工作区。"
+                unavailable="读不到项目文件夹。"
                 loadingLabel="加载中…"
               >
                 {(workspace) => (
@@ -564,14 +584,14 @@ export function ProjectRecords({
                     <>
                       <div className="flex items-center gap-2 flex-wrap ss-meta">
                         <span>条目 {workspace.counts.entries}</span>
-                        <span title="库不存正文,只记落点 · 与知识语料(检索索引)不同">
-                          正文已索引 {workspace.counts.indexed}
+                        <span title="正文在盘上哪个文件里,登记了多少份(与知识语料的检索索引不是一回事)">
+                          已登记正文位置 {workspace.counts.indexed}
                         </span>
-                        <span>孤儿文件 {workspace.counts.orphanFile}</span>
-                        <span>库里有盘上无 {workspace.missing.length}</span>
+                        <span title="文件夹里有、平台没登记过的文件">没登记的文件 {workspace.counts.orphanFile}</span>
+                        <span>登记过但文件不在 {workspace.missing.length}</span>
                         {/* 对账的分母:artifacts.body_path 的行数(它不会被遍历上限影响) */}
-                        <span title="落点索引的总条数 · 对账的另一个分母">
-                          正文索引行 {workspace.index.paths}
+                        <span title="正文位置一共登记了多少条(核对用)">
+                          正文位置登记共 {workspace.index.paths} 条
                         </span>
                         {workspace.truncated && (
                           <Pill tone="amber" title="到深度 / 条目上限,或有内容读不出来 —— 下面这份列表不全">
@@ -602,9 +622,9 @@ export function ProjectRecords({
                                 {e.indexed && (
                                   <Pill
                                     tone="cyan"
-                                    title="正文落点索引 · 与知识语料(检索索引)不同"
+                                    title="平台登记过这份文件的正文在盘上哪里"
                                   >
-                                    正文已索引
+                                    已登记正文位置
                                   </Pill>
                                 )}
                                 <span className="ss-meta ml-auto">
@@ -618,7 +638,7 @@ export function ProjectRecords({
 
                       {workspace.missing.length > 0 && (
                         <div className="grid gap-1">
-                          <div className="ss-note">库里有、盘上没有(索引指向的文件在盘上找不到):</div>
+                          <div className="ss-note">登记过、但文件夹里找不到的:</div>
                           {workspace.missing.map((m) => (
                             <div
                               key={m.path}

@@ -61,11 +61,13 @@ CASES = [
         '    key: "next_none",\n    label: "有一条小事在推进",',
         ["tests/web/project-dashboard.test.ts"],
     ),
+    # (2026-12-08 P6 随迁:概览把详情原样交给判据层 `overviewCardsOf`,数字只在 lib/dashboard.ts 里读 ——
+    #  锚点搬到那一处;页面一侧现在由「页面上一个 `.counts.` 都不该剩」那条哨兵钉着。)
     (
         "M7 计数卡自己数一遍(与服务端算好的 counts 漂开)",
-        "web/src/features/projects/ProjectOverview.tsx",
-        "          works: detail?.counts.works ?? 0,",
-        "          works: (detail?.works ?? []).length,",
+        "web/src/lib/dashboard.ts",
+        "      works: detail.counts.works,\n      openWorks: detail.counts.openWorks,",
+        "      works: (detail as unknown as { works: unknown[] }).works.length,\n      openWorks: detail.counts.openWorks,",
         ["tests/web/project-dashboard.test.ts"],
     ),
     (
@@ -75,11 +77,13 @@ CASES = [
         "      {detail && <DashboardCards cards={cards} next={next} />}\n      {detail && detail.works.map((w) => (\n        <div key={w.id}>{w.title}</div>\n      ))}",
         ["tests/web/project-dashboard.test.ts"],
     ),
+    # (2026-12-08 P6 随迁:「最要紧」那张卡对已结项的项目不出 —— `finished ? null : nextThing(...)`;
+    #  变异照旧是「页面自己判档位」,只是从不为 null 的那一支走。)
     (
         "M9 页面自己判档位(判据从一处散成两处)",
         "web/src/features/projects/ProjectOverview.tsx",
-        "  const next = useMemo(() => nextThing(dashboardFacts), [dashboardFacts]);",
-        '  const next = useMemo(() => (dashboardFacts.blockers.data.length > 0\n    ? { key: "next_high_blocker", label: "有阻塞", why: "", action: "", to: null }\n    : nextThing(dashboardFacts)), [dashboardFacts]);',
+        "    () => (finished || liveReading ? null : nextThing(dashboardFacts)),\n",
+        '    () => (finished || liveReading ? null : (dashboardFacts.blockers.data.length > 0\n    ? { key: "next_high_blocker", label: "有阻塞", why: "", action: "", to: null }\n    : nextThing(dashboardFacts))),\n',
         ["tests/web/project-dashboard.test.ts"],
     ),
     (

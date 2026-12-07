@@ -293,9 +293,10 @@ MUTATIONS = [
      "      to: toProjectConversation({ id: projectId }),\n",
      ["计数卡(「待答」)知道是哪一条"],
      "「待答」那张计数卡知道是哪一条也不直接给 ⇒ 「计数卡(待答)知道是哪一条」那条红(首轮点名写错,且当时还没有这条用例)"),
+    # (2026-12-08 P6 随迁:概览的卡片由 `overviewCardsOf` 选组,项目对话照旧从这一处传进去。)
     ("G3", OVERVIEW,
-     "        projectId,\n        conversationId,\n      ),\n    [detail?.counts, projectId, conversationId],\n",
-     "        projectId,\n      ),\n    [detail?.counts, projectId, conversationId],\n",
+     "        : overviewCardsOf(detail, projectId, conversationId, finished\n",
+     "        : overviewCardsOf(detail, projectId, finished\n",
      ["概览分段的项目来自外壳"],
      "概览的计数卡不传这条项目对话(「待答」卡永远绕旧地址)⇒ 接线哨兵红"),
     ("G4", OVERVIEW,

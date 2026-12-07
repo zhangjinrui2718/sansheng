@@ -84,10 +84,19 @@ describe("平台通知 · 分类(只认首行前缀)", () => {
     expect(classifyPlatformNotice("服务重启完成")).toBe("other");
   });
 
-  it("类名不带 emoji / 括号解释(与角色名同一条 UI 纪律)", () => {
-    expect(platformNoticeLabel("stop")).toBe("停止推进");
-    expect(platformNoticeLabel("compliance")).toBe("合规告警");
+  it("类名不带 emoji / 括号解释(与角色名同一条 UI 纪律),而且是普通话", () => {
+    // 2026-12-08(企业级打磨 P6):「停止推进」「合规告警」是内部的类名 —— 类名印在记录卡的标签上,
+    // 要说清它是什么:一次自动派工停过 / 有一轮漏了工作记录。**分类的前缀一个字没动**
+    // (上面那几条钉的是 `classifyPlatformNotice`,与服务端写入侧逐字同形)。
+    expect(platformNoticeLabel("stop")).toBe("自动派工停过");
+    expect(platformNoticeLabel("compliance")).toBe("漏了工作记录");
     expect(platformNoticeLabel("other")).toBe("平台通知");
+    for (const kind of ["stop", "compliance", "other"] as const) {
+      expect(platformNoticeLabel(kind), kind).not.toMatch(/推进|合规|告警|排空|派发|回合/);
+      expect(platformNoticeLabel(kind), kind).not.toMatch(/[()（）⚠️]/);
+    }
+    // 三个类名互不相同(同一个标签不许指两种记录)
+    expect(new Set((["stop", "compliance", "other"] as const).map(platformNoticeLabel)).size).toBe(3);
   });
 });
 

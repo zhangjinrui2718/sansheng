@@ -45,17 +45,17 @@ const STEPS: ReadonlyArray<{ title: string; text: string; link?: { label: string
   },
   {
     title: "看进展",
-    text: "项目页看每条工作项;该你表态的事,在对话页输入框上方。",
+    text: "项目页看每条工作项;该你表态的事,在业务经理页输入框上方。",
     link: { label: "全部项目", href: toHash(toRoute("projects")) },
   },
 ];
 
 /** 该甲方表态的四件事。标签用界面上已有的词(不多造一个「待你结项」)。 */
 const ACTIONS: ReadonlyArray<{ label: string; what: string; where: string }> = [
-  { label: "待你回答", what: "业务经理向你提的问题", where: "对话页输入框上方" },
+  { label: "待你回答", what: "业务经理向你提的问题", where: "业务经理页输入框上方" },
   { label: "待你确认开工", what: "项目经理拆出来的工作计划,确认了才开工", where: "同上" },
   { label: "待你验收", what: "一份交付物做完了", where: "同上,或项目页的「交付物」" },
-  { label: "同意结项", what: "全部做完、全部验收之后,业务经理会来问", where: "对话页输入框上方" },
+  { label: "同意结项", what: "全部做完、全部验收之后,业务经理会来问", where: "业务经理页输入框上方" },
 ];
 
 /** 屏幕上的四种样子 —— 左边是它长什么样(用的就是真样式),右边是什么意思。顺序即判据。 */

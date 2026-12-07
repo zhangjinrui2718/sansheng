@@ -26,8 +26,16 @@
  *    (「一切顺利」不是待办,「没有需要你动作的事」才是事实)。
  */
 import { toProjectConversation, toProjectSection, type AppLocation } from "../app/router";
+import { isProjectFinished } from "../entities/projectGroups";
 import { blockerLocation, workLocation } from "./entityMeta";
-import type { BlockerView, ProjectLiveView, WorkView } from "@shared/types/platform";
+import { blockerSeverityLabel } from "./vocab";
+import type {
+  BlockerView,
+  ProjectDeliverablesView,
+  ProjectDetail,
+  ProjectLiveView,
+  WorkView,
+} from "@shared/types/platform";
 
 /**
  * 仪表盘读到的事实。
@@ -109,8 +117,8 @@ export function nextThing(facts: DashboardFacts): NextThing {
   if (facts.live === null || facts.live.runtime === "unavailable") {
     return {
       key: "next_unreadable",
-      label: "运行态读不到",
-      why: "运行态快照没拿到 —— 读不到不等于没事",
+      label: "此刻的状态读不到",
+      why: "没拿到最新的运行状态 —— 读不到不等于没事",
       to: null,
       action: "不需要你动作 —— 刷新页面再看一次",
     };
@@ -123,8 +131,9 @@ export function nextThing(facts: DashboardFacts): NextThing {
   if (high.length > 0) {
     return {
       key: "next_high_blocker",
-      label: `有 ${high.length} 条高危阻塞没解决`,
-      why: `状态 open/acknowledged · 严重度 high/critical(${high[0]?.title ?? ""})`,
+      label: `有 ${high.length} 个严重阻塞没解决`,
+      // 严重程度用界面上的说法(「重」/「致命」),不写库里的英文取值。
+      why: `「${high[0]?.title ?? ""}」${high.length > 1 ? "等" : ""}还没处理,标成了「${blockerSeverityLabel(high[0]?.severity ?? "")}」`,
       // ⚠️ 地址带项目 id —— 阻塞只存在于某一个项目里(见 `entityMeta.blockerLocation`)。
       to: blockerLocation(facts.projectId, high[0]?.id ?? ""),
       action: "要你动作 —— 它影响时间表",
@@ -135,11 +144,11 @@ export function nextThing(facts: DashboardFacts): NextThing {
   if (facts.pendingQuestions.count > 0) {
     return {
       key: "next_waiting_client",
-      label: `有 ${facts.pendingQuestions.count} 个问题等你答`,
-      why: "还没等到你的回答 —— 球在你这边,平台动不了",
+      label: `有 ${facts.pendingQuestions.count} 个问题待你回答`,
+      why: "还没等到你的回答 —— 你不答,这件事就停在这里",
       // 落到这个项目的项目对话(问答在业务经理页的行动区里;行动区是全局的,当前对话所属项目的排最前)。
       to: toProjectConversation({ id: facts.projectId, conversationId: facts.conversationId }),
-      action: "要你动作 —— 对话页输入区上方的行动区",
+      action: "要你动作 —— 到业务经理页回答(输入框上方)",
     };
   }
 
@@ -148,11 +157,11 @@ export function nextThing(facts: DashboardFacts): NextThing {
     return {
       key: "next_waiting_acceptance",
       label: `有 ${facts.pendingAcceptance.count} 份交付物待你验收`,
-      why: "已交付、还没有你的裁决",
+      why: "已经交给你了,还没有你的验收结论",
       // 041(2026-11-29):验收住在「交付物」那一处 —— 一处看全、带飞书地址
       // (2026-12-05 起是项目详情里的「交付物」分段)。
       to: toProjectSection(facts.projectId, "deliverables"),
-      action: "要你动作 —— 项目详情的「交付物」里验收",
+      action: "要你动作 —— 在「交付物」里验收",
     };
   }
 
@@ -161,10 +170,11 @@ export function nextThing(facts: DashboardFacts): NextThing {
   if (stalled.length > 0) {
     return {
       key: "next_stalled_work",
-      label: `有 ${stalled.length} 条工作项停了`,
-      why: `状态 failed/blocked(${stalled[0]?.title ?? ""})—— 平台会自己重划范围`,
+      label: `有 ${stalled.length} 件活停了`,
+      // 「停了」= 做失败了,或被卡住(工作项的两个状态,用的是界面上的说法)。
+      why: `「${stalled[0]?.title ?? ""}」${stalled.length > 1 ? "等" : ""}做失败了或被卡住,项目经理会重新安排`,
       to: workLocation(facts.projectId, stalled[0]?.id ?? ""),
-      action: "暂时不需要你动作 —— 平台会重新划范围",
+      action: "暂时不需要你动作",
     };
   }
 
@@ -173,9 +183,10 @@ export function nextThing(facts: DashboardFacts): NextThing {
   if (running > 0) {
     return {
       key: "next_running",
-      label: `有 ${running} 轮正在跑`,
-      why: "运行状态里正在跑的轮数",
-      to: toProjectSection(facts.projectId, "works"),
+      label: `有 ${running} 轮工作正在做`,
+      why: "此刻正在干活的数量",
+      // 谁在干、干到哪了 —— 成员页是全员并发板(工作项页看的是活的结构,不看人)。
+      to: toProjectSection(facts.projectId, "members"),
       action: "不需要你动作",
     };
   }
@@ -184,7 +195,7 @@ export function nextThing(facts: DashboardFacts): NextThing {
   return {
     key: "next_none",
     label: "此刻没有等你动作的事",
-    why: "高危阻塞 0 · 待你回答 0 · 待你验收 0 · 停下的工作项 0",
+    why: "严重阻塞 0 · 待你回答 0 · 待你验收 0 · 停了的工作项 0",
     to: null,
     action: "不需要你动作",
   };
@@ -217,6 +228,28 @@ export interface CountCardFacts {
   pendingReviews?: number | null;
 }
 
+/**
+ * 两组卡片都有的那两张(工件 / 工作项)—— 进行中的项目与已结项的项目都出它们,
+ * 字只写一遍:同一张卡在两个地方不许有两种说法。
+ */
+function sharedCard(projectId: string, which: "artifacts" | "works", value: number): CountCard {
+  return which === "artifacts"
+    ? {
+        key: "artifacts",
+        label: "工件",
+        value,
+        to: toProjectSection(projectId, "artifacts"),
+        title: "这个项目产出的工件数",
+      }
+    : {
+        key: "works",
+        label: "工作项",
+        value,
+        to: toProjectSection(projectId, "works"),
+        title: "这个项目一共几条工作项",
+      };
+}
+
 export function countCards(
   facts: CountCardFacts,
   projectId: string,
@@ -224,48 +257,130 @@ export function countCards(
   conversationId?: string,
 ): CountCard[] {
   return [
-    {
-      key: "works",
-      label: "工作项",
-      value: facts.works,
-      to: toProjectSection(projectId, "works"),
-      title: "本项目的工作项总数(详情里的 works)—— 点了去项目详情的「工作项」看图与推进",
-    },
+    sharedCard(projectId, "works", facts.works),
     {
       key: "openWorks",
       label: "没做完",
       value: facts.openWorks,
       to: toProjectSection(projectId, "works"),
-      title: "非终态的工作项数(open / in_progress / blocked)",
+      title: "还没做完的工作项(正在做的、卡住的都算)",
     },
-    {
-      key: "artifacts",
-      label: "工件",
-      value: facts.artifacts,
-      to: toProjectSection(projectId, "artifacts"),
-      title: "本项目的工件数 —— 按时间排在项目详情的「工件」里",
-    },
+    sharedCard(projectId, "artifacts", facts.artifacts),
     {
       key: "blockers",
       label: "阻塞",
       value: facts.openBlockers,
       to: toProjectSection(projectId, "records"),
-      title: "还没解决的阻塞数 —— 阻塞只存在于这一个项目里,所以地址带着项目 id",
+      title: "还没解决的阻塞",
     },
     {
       key: "questions",
       label: "待答",
       value: facts.pendingQuestions,
       to: toProjectConversation({ id: projectId, conversationId }),
-      title: "等甲方回答的问题数",
+      title: "待你回答的问题",
     },
     {
       key: "acceptance",
       label: "待验收",
       value: facts.pendingAcceptance,
       to: toProjectSection(projectId, "deliverables"),
-      title: "已交付、还没有裁决的交付物数",
+      title: "已交付、还没验收的交付物",
     },
+  ];
+}
+
+/** 已结项项目的成果从哪来:交付物清单的计数 —— 与「交付物」分段同一个读面,前端不自己数。 */
+export type DeliverableCounts = Pick<ProjectDeliverablesView["counts"], "total" | "accepted" | "internal">;
+
+/** 那份读面的状态:`data === null` = 还没读到或读不到(两种都由调用方按 `loading` / `error` 分开说)。 */
+export interface DeliverableCountsLoad {
+  readonly data: DeliverableCounts | null;
+  readonly loading: boolean;
+  readonly error: string | null;
+}
+
+/**
+ * 概览该出哪一组卡片(**判据只有这一处**):已结项的项目出成果卡,其余出计数卡。
+ * 概览分段只调它 —— 「已结项」那一条读详情里的状态(`isProjectFinished`),不在页面上再判一遍。
+ *
+ * ⚠️ 成果里「交付物 / 已验收」两个数**只认交付物清单的读面**。2026-12-08 走查实测:第一版拿详情里的
+ * 「有过裁决的 + 还没验收的」当交付物数,一个交付过东西的已结项项目显示「交付物 0」—— 定稿了却没交出去的、
+ * 结项时没来得及验收的都不在那两份清单里。同一个数在「交付物」分段是「全部 N」,这里必须是同一个来源。
+ */
+export function overviewCardsOf(
+  detail: Pick<ProjectDetail, "counts" | "status">,
+  projectId: string,
+  /** 这个项目的项目对话(可省,见 `DashboardFacts.conversationId`)。 */
+  conversationId?: string,
+  /** 已结项的项目才用:交付物清单的计数。没给 / 读不到 ⇒ 那两张卡如实说「读不到」,不编一个数。 */
+  outcome?: DeliverableCountsLoad,
+): CountCard[] {
+  if (isProjectFinished(detail.status)) {
+    return outcomeCards(
+      {
+        deliverables: outcome?.data?.total ?? null,
+        accepted: outcome?.data?.accepted ?? null,
+        internal: outcome?.data?.internal ?? 0,
+        artifacts: detail.counts.artifacts,
+        works: detail.counts.works,
+      },
+      projectId,
+    );
+  }
+  return countCards(
+    {
+      works: detail.counts.works,
+      openWorks: detail.counts.openWorks,
+      artifacts: detail.counts.artifacts,
+      pendingQuestions: detail.counts.pendingQuestions,
+      openBlockers: detail.counts.openBlockers,
+      pendingAcceptance: detail.counts.pendingAcceptance,
+    },
+    projectId,
+    conversationId,
+  );
+}
+
+/**
+ * 已结项项目的**成果卡**(2026-12-08,企业级打磨 P6)。结项之后没有「此刻」:概览不再说
+ * 「现在最要紧的一件事」,也不出那排 0(没做完 0 / 阻塞 0 / 待答 0 / 待验收 0),只说做成了什么。
+ *
+ * ⚠️ 数字一律不自己数:工作项与工件读 `detail.counts`;交付物与已验收读交付物清单的计数
+ * (与「交付物」分段里的「全部 N」是同一份)—— 两个地方显示不同的数字是最难查的一类病。
+ */
+export interface OutcomeCardFacts {
+  /** 交付物一共几份(含内部记录);读不到时为 `null`(那一格显示「读不到」)。 */
+  deliverables: number | null;
+  /** 其中你验收通过的;读不到时为 `null`。 */
+  accepted: number | null;
+  /** 其中不交给你、只留档的内部记录有几份。 */
+  internal: number;
+  artifacts: number;
+  works: number;
+}
+
+export function outcomeCards(facts: OutcomeCardFacts, projectId: string): CountCard[] {
+  return [
+    {
+      key: "deliverables",
+      label: "交付物",
+      value: facts.deliverables,
+      to: toProjectSection(projectId, "deliverables"),
+      title:
+        facts.internal > 0
+          ? `一共 ${facts.deliverables} 份,其中内部记录 ${facts.internal} 份(不交给你)`
+          : "这个项目一共有几份交付物",
+    },
+    {
+      key: "accepted",
+      label: "已验收",
+      value: facts.accepted,
+      to: toProjectSection(projectId, "deliverables"),
+      title: "其中你验收通过的",
+    },
+    sharedCard(projectId, "artifacts", facts.artifacts),
+    sharedCard(projectId, "works", facts.works),
   ];
 }
 

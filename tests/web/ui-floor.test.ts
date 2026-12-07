@@ -186,6 +186,17 @@ describe("界面底线 · ② 24px 是最小的点击目标", () => {
     expect(decl(globals, ".sansheng-button", "padding")).toBe("6px 12px");
   });
 
+  it("次要按钮的那个类自己带 24px 的下限(它也挂在 <a> 上,基线规则管不到)—— 2026-12-08", () => {
+    // 走查量到项目页头的「对话」(<a class="sansheng-button">)只有 22px 高:`button, summary, [role=button]`
+    // 那条基线规则只认标签,不认类。下限写在类上,挂它的 <a> / <button> / 未来的元素一律够 24。
+    expect(decl(globals, ".sansheng-button", "min-height")).toBe("var(--button-height-xs)");
+    // 同批:详情页头的位置行「项目 › 某某项目」—— 前一节是回列表的真链接,可点区域与 a.ss-link 同一个做法
+    expect(decl(globals, ".ss-crumb", "padding-top")).toBe("4px");
+    expect(decl(globals, ".ss-crumb", "padding-bottom")).toBe("4px");
+    expect(decl(globals, ".ss-crumb", "margin-top")).toBe("-4px");
+    expect(decl(globals, ".ss-crumb", "margin-bottom")).toBe("-4px");
+  });
+
   it("文字链接的可点区域至少 24px:上下各垫 4px 再用负外边距抵掉(行高不变);下划线跟着字走(2026-12-08)", () => {
     expect(decl(globals, "a.ss-link", "padding-top")).toBe("4px");
     expect(decl(globals, "a.ss-link", "padding-bottom")).toBe("4px");

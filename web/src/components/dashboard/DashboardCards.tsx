@@ -29,7 +29,8 @@ export function DashboardCards({
   next,
 }: {
   cards: readonly CountCard[];
-  next: NextThing;
+  /** `null` = 不出这一张(已结项的项目没有「此刻」—— 那时卡片说的是成果)。 */
+  next: NextThing | null;
 }) {
   return (
     <div className="ss-dashboard">
@@ -38,7 +39,7 @@ export function DashboardCards({
           <CountCardView key={c.key} card={c} />
         ))}
       </div>
-      <NextThingView next={next} />
+      {next !== null && <NextThingView next={next} />}
     </div>
   );
 }

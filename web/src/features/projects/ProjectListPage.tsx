@@ -8,7 +8,9 @@
  * · 分组判据 = `entities/projectGroups.ts`(`groupProjects`)—— 与左栏那份紧凑列表
  *   **同一份**:同一组项目在两处分到同一组、排同一顺序。
  * · 每行:名字 + 状态 + 职责标记 + 非零徽标(待答 / 待验收)+ 目标摘要一行 + 计数;
- *   行尾「对话」= 去业务经理的对话里只看这个项目说过的。
+ *   行尾「对话」= 去这个项目的项目对话(全站的文字链接 `.ss-link`:点击区域 ≥ 24px)。
+ * · 列表屏的左栏只留导航 —— 这一份就是那份列表(2026-12-08,企业级打磨 P6:此前左栏还有一份紧凑的)。
+ *   点开某个项目之后,左栏才出现项目列表用来切换。
  * · 四态纪律照旧,且**只有一处写法**(`DataState` + `remoteListOf`):列表没到 ≠ 没有
  *   (加载中)、读失败说读失败,不渲染成空;红壳出自 `RedNote`(经 `ReadError`),不手写。
  *
@@ -18,7 +20,7 @@
  */
 import { DataState, remoteListOf } from "@/components/ui/DataState";
 import { EmptyState, PageHeader, Pill, toneColor } from "@/components/ui/primitives";
-import { groupProjects } from "@/entities/projectGroups";
+import { groupProjects, isProjectFinished } from "@/entities/projectGroups";
 import { excerpt, fmtTime, projectStatusLabel, projectStatusTone } from "@/lib/vocab";
 import { toConversation, toHash, toProjectConversation } from "@/app/router";
 import { useProjectsStore } from "@/stores/projects";
@@ -118,10 +120,7 @@ export function ProjectList({
  * 状态点:已收口 ⇒ 灰阶(组的归属已说了状态,绿点会读成「在跑」)。
  */
 function ProjectRow({ project: p, onPick }: { project: ProjectSummary; onPick: (projectId: string) => void }) {
-  const dotColor =
-    p.status === "done" || p.status === "abandoned"
-      ? "var(--ink-4)"
-      : toneColor(projectStatusTone(p.status));
+  const dotColor = isProjectFinished(p.status) ? "var(--ink-4)" : toneColor(projectStatusTone(p.status));
   // 目标是模型写的、常带 markdown 记号:一行摘要里原样露出 `**` 就是没渲染 —— 去掉记号再截。
   const plainGoal = plainTextOfMarkdown(p.goal);
   return (
@@ -160,9 +159,8 @@ function ProjectRow({ project: p, onPick }: { project: ProjectSummary; onPick: (
         </button>
         <a
           href={toHash(toProjectConversation(p))}
-          className="ss-meta flex-none"
+          className="ss-link flex-none"
           data-role="project-row-chat"
-          style={{ color: "var(--cyan)", textDecoration: "underline dotted", textUnderlineOffset: 3 }}
           title="去这个项目和业务经理的对话"
         >
           对话

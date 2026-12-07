@@ -12,7 +12,9 @@
  *   - 业务经理页:**对话历史**(`features/chat/ConversationRail`,2026-12-06 领域模型重构批 4)——
  *     「+ 新对话」在栏头,下面按最后一条消息的时刻分组;点一行 = 打开那条对话。
  *     (2026-12-05 到 12-06 之间这里是项目列表的紧凑形态,随「一条跨项目的流」一起退场。)
- *   - 项目页:项目列表 —— 「列表 + 详情」里的那一半,点项目 = 右侧换成它的详情;
+ *   - 项目页:**点开了某个项目之后**才是项目列表 —— 「列表 + 详情」里的那一半,点项目 = 右侧换成它的详情;
+ *     列表屏(`#/projects`,没点名项目)只留导航 —— 主区就是那份列表(带目标摘要与计数),
+ *     左栏再放一份紧凑的是同一个东西画两遍(2026-12-08,企业级打磨 P6;此前两处各一份);
  *   - 记忆页:只有导航(项目列表与那一页无关)。
  * · 折叠态由 AppShell 管(整栏 48px 只留导航图标;列表只在展开态可见)。
  * · 导航按钮是**真 button 且走 onRoute**(地址可分享;不用 pushState 手写)。
@@ -53,6 +55,12 @@ export function Sidebar(props: {
     ),
   );
   const conversation = props.conversationInAddress;
+  /**
+   * 导航以下挂不挂列表:业务经理页恒挂对话历史;项目页**点开了某个项目**才挂项目列表
+   * (「点了哪个项目」只认地址 —— 空串与没写同义,与 `ProjectsPage` 的列表屏同一条判据)。
+   */
+  const projectOpen = props.projectInAddress !== null && props.projectInAddress !== "";
+  const withRail = props.route === "chat" || (props.route === "projects" && projectOpen);
   return (
     <div className="ss-sidebar-inner">
       <nav className="ss-nav" aria-label="主导航">
@@ -77,7 +85,7 @@ export function Sidebar(props: {
           </button>
         ))}
       </nav>
-      {props.route === "chat" || props.route === "projects" ? (
+      {withRail ? (
         <>
           <div className="ss-sidebar-divider" />
           <div className="ss-sidebar-rail">

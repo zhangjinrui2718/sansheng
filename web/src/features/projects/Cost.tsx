@@ -29,8 +29,13 @@ export type UsageLoad = {
   error: string | null;
 };
 
-/** 概览分段里的成本:三个总数 + 参考线提醒。 */
-export function CostSummary({ load }: { load: UsageLoad }) {
+const ALL_TIME = "全历史";
+
+/**
+ * 概览分段里的成本:三个总数 + 参考线提醒。
+ * `finished`(已结项的项目):只说全历史 —— 结项之后没有「最近 7 天」「今日」「最近一次」,那几格只会是一排 0。
+ */
+export function CostSummary({ load, finished = false }: { load: UsageLoad; finished?: boolean }) {
   return (
     <Section title="成本" helpId="usage.cost">
       <DataState
@@ -43,12 +48,15 @@ export function CostSummary({ load }: { load: UsageLoad }) {
       >
         {(u) => (
           <div className="sansheng-card p-3">
-            <div className="flex items-center gap-3 flex-wrap">
-              {[
-                { label: "全历史", b: u.allTime },
-                { label: `最近 ${u.window.days} 天`, b: u.totals },
-                { label: "今日", b: u.today },
-              ].map(({ label, b }) => {
+            <div className="flex items-center gap-x-8 gap-y-2 flex-wrap">
+              {(finished
+                ? [{ label: ALL_TIME, b: u.allTime }]
+                : [
+                    { label: ALL_TIME, b: u.allTime },
+                    { label: `最近 ${u.window.days} 天`, b: u.totals },
+                    { label: "今日", b: u.today },
+                  ]
+              ).map(({ label, b }) => {
                 const total = b.input + b.output;
                 return (
                   <div key={label} className="flex flex-col">
@@ -63,11 +71,14 @@ export function CostSummary({ load }: { load: UsageLoad }) {
                   </div>
                 );
               })}
-              <span className="ss-meta ml-auto">
-                {u.updatedAt === null
-                  ? "这个窗口里一笔都没有"
-                  : `最近一笔 ${fmtTime(u.updatedAt)}`}
-              </span>
+              {!finished && (
+                <span className="ss-meta ml-auto">
+                  {/* `updatedAt === null` = 最近这段时间里一笔都没有(窗口必须写出来 —— 「这个窗口」是开发者对自己说的话) */}
+                  {u.updatedAt === null
+                    ? `最近 ${u.window.days} 天没有花费`
+                    : `最近一次花费 ${fmtTime(u.updatedAt)}`}
+                </span>
+              )}
             </div>
             {(() => {
               const warn = costWarning(u.totals.input + u.totals.output);

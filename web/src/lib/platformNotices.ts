@@ -92,9 +92,9 @@ export function classifyPlatformNotice(content: string): PlatformNoticeKind {
 export function platformNoticeLabel(kind: PlatformNoticeKind): string {
   switch (kind) {
     case "stop":
-      return "停止推进";
+      return "自动派工停过";
     case "compliance":
-      return "合规告警";
+      return "漏了工作记录";
     case "other":
       return "平台通知";
   }

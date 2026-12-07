@@ -18,7 +18,9 @@
 import { describe, expect, it } from "vitest";
 import type { MemberActivityView, ProjectLiveView, SessionMessageView } from "@shared/types/platform";
 import { liveHeadline, needsAttention, orgRuntime, stopState } from "@/lib/orgState";
+import type { StopStateInput } from "@/lib/orgState";
 import { collectPlatformNotices } from "@/lib/platformNotices";
+import { durationLabel } from "@/lib/duration";
 
 const T0 = 1_700_000_000_000;
 
@@ -80,34 +82,44 @@ describe("stopState · 停止推进的五档判据", () => {
     expect(needsAttention(s), "读不到不是「要你动手」,别把它染成告警色").toBe(false);
   });
 
-  it("此刻有回合在跑 / 正在排空 ⇒ 正在接回", () => {
+  it("此刻有活在做 / 平台正在派活 ⇒ 正在接着做", () => {
     expect(stopState({ ...base, live: live({ runningTurns: 2 }), turnsAfter: 0 }).key).toBe("resumed");
-    expect(
-      stopState({
-        ...base,
-        live: live({ dispatch: { intervalMs: 10_000, lastRunAgeMs: 1_000, draining: true } }),
-        turnsAfter: 0,
-      }).label,
-    ).toBe("正在接回");
+    const draining = stopState({
+      ...base,
+      live: live({ dispatch: { intervalMs: 10_000, lastRunAgeMs: 1_000, draining: true } }),
+      turnsAfter: 0,
+    });
+    expect(draining.label).toBe("正在接着做");
+    expect(draining.why).toContain("平台正在派活");
   });
 
-  it("这条之后又落了回合 ⇒ 已接回(判据是**回合**,不是任何消息)", () => {
+  it("这条之后又落了回合 ⇒ 已经接着做了(判据是**回合**,不是任何消息)", () => {
     const s = stopState({ ...base, live: live({ openWorks: 1 }), turnsAfter: 3 });
     expect(s.key).toBe("resumed");
-    expect(s.why).toContain("又跑完了 3 轮");
+    expect(s.label).toBe("已经接着做了");
+    expect(s.why).toContain("又做完了 3 轮");
   });
 
-  it("还有可执行待办 ⇒ **会被接回**(兜底定时器每 10 s 重查),且判据里带上心跳", () => {
+  it("还有活等着做 ⇒ **会自己接着做**(平台每 10 秒自动检查一次),且带上上次检查的时间", () => {
     const s = stopState({
       ...base,
       live: live({ agents: [agent({ todos: [{ kind: "execute_work", label: "干活", attempts: 1, maxAttempts: 3, target: "w1" }] })] }),
       turnsAfter: 0,
     });
     expect(s.key).toBe("will_resume");
-    expect(s.why).toContain("1 条可执行待办");
-    expect(s.why).toContain("10s");
-    expect(s.why).toContain("4s 前");
+    expect(s.label).toBe("会自己接着做");
+    expect(s.why).toContain("1 件活等着做");
+    expect(s.why).toContain("每 10 秒自动检查一次");
+    expect(s.why).toContain("上次是 4 秒前");
     expect(s.action).toBe("不需要你动作");
+    // 启动后还没检查过:如实说,不编一个时间
+    const fresh = stopState({
+      ...base,
+      live: live({ dispatch: { intervalMs: 10_000, lastRunAgeMs: null, draining: false }, agents: [agent({ todos: [{ kind: "execute_work", label: "干活", attempts: 0, maxAttempts: 3, target: "w1" }] })] }),
+      turnsAfter: 0,
+    });
+    expect(fresh.why).toContain("启动后还没检查过");
+    expect(fresh.why).not.toContain("上次");
   });
 
   it("⚠️ 待办与「等你答」同时成立 ⇒ 说**会被接回**,不说「在等你」(说反会让人以为不答就不动)", () => {
@@ -123,38 +135,40 @@ describe("stopState · 停止推进的五档判据", () => {
     expect(needsAttention(s)).toBe(false);
   });
 
-  it("没有可执行待办、但有问题等甲方 ⇒ 在等你(这一档要人动手)", () => {
+  it("没有能自己开工的活、但有问题等甲方 ⇒ 在等你(这一档要人动手)", () => {
     const s = stopState({ ...base, live: live({ pendingQuestions: 2, openWorks: 1 }), turnsAfter: 0 });
     expect(s.key).toBe("waiting_client");
-    // 指引跟着页面走:「待办」页签已删(2026-10-06),待答住在对话页右栏
-    // (`ClientQuestionDock`)—— 断言改钉「待答」,钉的是「指引指对地方」。
-    expect(s.action).toContain("待答");
+    // 指引指对地方:问题在**业务经理页**回答(左栏那一项就叫这个名字;右栏与「待答」页签早已不在)。
+    expect(s.action).toContain("业务经理页");
+    expect(s.action).not.toMatch(/对话页|右栏|待答页/);
     expect(needsAttention(s)).toBe(true);
   });
 
-  it("**预算用尽 ⇒ 不会自愈** —— 这一档才是真的要人看", () => {
+  it("**试了几次都没推进 ⇒ 停住了,需要你看** —— 这一档才是真的要人看", () => {
     const s = stopState({
       ...base,
       live: live({ agents: [agent({ exhaustedTodos: 3 })] }),
       turnsAfter: 0,
     });
     expect(s.key).toBe("stalled");
-    expect(s.label).toBe("不会自愈");
-    expect(s.why).toContain("3 条待办的尝试预算用尽");
+    expect(s.label).toBe("停住了,需要你看");
+    expect(s.why).toContain("3 件活试了几次都没推进");
+    expect(s.action).toContain("「成员」");
     expect(needsAttention(s)).toBe(true);
   });
 
-  it("未终态工作项 0 ⇒ 已收口(那一刻之后没有新的活)", () => {
+  it("手上的活都做完了 ⇒ 已结项(那一刻之后没有新的活)", () => {
     const s = stopState({ ...base, live: live({ openWorks: 0 }), turnsAfter: 0 });
     expect(s.key).toBe("done");
     expect(s.action).toBe("不需要你动作");
   });
 
-  it("兜底档:还有未终态工作项、但可执行待办为空 ⇒ 如实说「停着且没有下一步」", () => {
+  it("兜底档:还有活没做完、但没有一件能开工 ⇒ 如实说「停着,没有下一步」", () => {
     const s = stopState({ ...base, live: live({ openWorks: 4 }), turnsAfter: 0 });
     expect(s.key).toBe("stalled");
-    expect(s.why).toContain("4 个未终态工作项");
-    expect(s.action).toContain("「工作项」页");
+    expect(s.label).toBe("停着,没有下一步");
+    expect(s.why).toContain("4 件活没做完");
+    expect(s.action).toContain("「工作项」");
   });
 });
 
@@ -176,11 +190,11 @@ describe("orgRuntime · 两类记录分组 + 接回判据只认回合", () => {
     expect(s.why).not.toContain("又有");
   });
 
-  it("真回合落在后面 ⇒ 已接回", () => {
+  it("真回合落在后面 ⇒ 已经接着做了", () => {
     const r = orgRuntime({ messages: rows, live: live({ runningTurns: 0, openWorks: 1 }) });
     expect(r.stops).toHaveLength(1);
     expect(r.stops[0]!.state.key).toBe("resumed");
-    expect(r.stops[0]!.state.why).toContain("又跑完了 1 轮");
+    expect(r.stops[0]!.state.why).toContain("又做完了 1 轮");
   });
 
   it("⚠️ 合规告警**不带状态**:它原样分组,不做任何派生", () => {
@@ -221,16 +235,116 @@ describe("liveHeadline · 「此刻」那一行", () => {
     expect(t).not.toContain("0 轮在跑");
   });
 
-  it("读得到时给齐四件事实,预算用尽/等你答只在真有时才出现", () => {
+  it("读得到时给齐四件事实,停住了 / 等你答只在真有时才出现", () => {
     const t = liveHeadline(live({ runningTurns: 1, openWorks: 2, pendingQuestions: 0 }));
-    expect(t).toContain("1 轮在跑");
-    expect(t).toContain("未终态工作项 2");
-    expect(t).toContain("每 10s 自动检查");
-    expect(t).not.toContain("预算用尽");
+    expect(t).toContain("此刻 1 轮工作在做");
+    expect(t).toContain("没做完的活 2 件");
+    expect(t).toContain("平台每 10 秒自动检查一次");
+    expect(t).toContain("上次是 4 秒前");
+    expect(t).not.toContain("不会自己恢复");
     expect(t).not.toContain("待你回答");
 
     const t2 = liveHeadline(live({ agents: [agent({ exhaustedTodos: 2 })], pendingQuestions: 1 }));
-    expect(t2).toContain("预算用尽 2 条");
-    expect(t2).toContain("待你回答 1 条");
+    expect(t2).toContain("停住了、不会自己恢复 2 件");
+    expect(t2).toContain("待你回答 1 个");
+  });
+});
+
+// ── 2026-12-08(企业级打磨 P6):已结项的项目,「停下过」是历史 ──────────
+//
+// 结项之后没有「此刻」,运行态那一份也不取 ⇒ `live === null`。若照旧按「读不到」判,一个结了项的项目
+// 会在每条历史记录上写「此刻的状态读不到 —— 刷新页面再看一次」:读不到说的是「现在的情况不知道」,
+// 而一个结了项的项目现在的情况是明摆着的。
+describe("已结项的项目:「停下过」是历史(2026-12-08)", () => {
+  it("不读运行态也不说「读不到」:之后又做过的 ⇒ 已经接着做了;没有 ⇒ 已结项", () => {
+    const after = orgRuntime({ messages: [msg("m-sys", "system", REAL_STOP, T0), msg("m-turn", "assistant", "pm 干的活", T0 + 30)], live: null, finished: true });
+    expect(after.stops[0]!.state.key).toBe("resumed");
+    expect(after.stops[0]!.state.label).toBe("已经接着做了");
+    const lone = orgRuntime({ messages: [msg("m-sys", "system", REAL_STOP, T0)], live: null, finished: true });
+    expect(lone.stops[0]!.state.key).toBe("done");
+    expect(lone.stops[0]!.state.label).toBe("已结项");
+    expect(lone.attention, "历史记录不是要你现在动手的事").toBe(0);
+  });
+
+  it("⚠️ 仪器自检:同一个项目**没结项**、运行态读不到 ⇒ 才说读不到(上一条不是因为夹具落空才绿的)", () => {
+    const s = stopState({ createdAt: T0, live: null, turnsAfter: 0 });
+    expect(s.key).toBe("unreadable");
+    expect(s.action).toContain("刷新页面");
+  });
+
+  it("结项了就不看「此刻」:哪怕运行态里还有没做完的活、试够了没推进的,也按历史说", () => {
+    const s = stopState({ createdAt: T0, live: live({ openWorks: 3, agents: [agent({ exhaustedTodos: 2 })] }), turnsAfter: 0, finished: true });
+    expect(s.key).toBe("done");
+    expect(needsAttention(s)).toBe(false);
+  });
+});
+
+// ── 2026-12-08(企业级打磨 P6):说的是普通话 ──────────────────────
+//
+// 这几句话印在项目页「记录」分段的卡片上,读者是甲方。此前写着「可执行待办」「未终态工作项」
+// 「尝试预算用尽」「每 3600s」—— 那是开发者对自己的说法。判据只有一条:**任何一档的话里
+// 都不许再出现内部叫法与裸秒数**;钉的是全部八档(含读不到),不是挑一档。
+describe("说的是普通话(2026-12-08)", () => {
+  const todo = { kind: "execute_work" as const, label: "干活", attempts: 0, maxAttempts: 3, target: "w1" };
+  const every: Record<string, StopStateInput> = {
+    unreadable: { createdAt: T0, live: null, turnsAfter: 0 },
+    "resumed · 在做": { createdAt: T0, live: live({ runningTurns: 2 }), turnsAfter: 0 },
+    "resumed · 派活中": { createdAt: T0, live: live({ dispatch: { intervalMs: 3_600_000, lastRunAgeMs: 7_200_000, draining: true } }), turnsAfter: 0 },
+    "resumed · 之后做过": { createdAt: T0, live: live({ openWorks: 1 }), turnsAfter: 5 },
+    will_resume: { createdAt: T0, live: live({ agents: [agent({ todos: [todo] })] }), turnsAfter: 0 },
+    waiting_client: { createdAt: T0, live: live({ pendingQuestions: 2, openWorks: 1 }), turnsAfter: 0 },
+    "stalled · 试够了": { createdAt: T0, live: live({ agents: [agent({ exhaustedTodos: 3 })] }), turnsAfter: 0 },
+    done: { createdAt: T0, live: live({ openWorks: 0 }), turnsAfter: 0 },
+    "stalled · 没有下一步": { createdAt: T0, live: live({ openWorks: 4 }), turnsAfter: 0 },
+  };
+  /** 内部叫法与裸记法:出现在任何一档的 label / why / action 里都算违规。 */
+  const JARGON = /可执行待办|未终态|预算|排空|兜底|忙闩|叫醒|自愈|回合|[0-9]\s?s(?=[\s);·,]|$)/;
+
+  it("⚠️ 夹具覆盖全部八档(少一档,下面那条就是空转)", () => {
+    const keys = new Set(Object.values(every).map((input) => stopState(input).key));
+    expect([...keys].sort()).toEqual(["done", "resumed", "stalled", "unreadable", "waiting_client", "will_resume"]);
+    // 两个「停住了」各有一句自己的话;「正在接着做」的两种情形(有活在做 / 平台正在派活)话不同。
+    const said = Object.values(every).map((input) => {
+      const s = stopState(input);
+      return `${s.label}|${s.why}`;
+    });
+    expect(new Set(said).size, "九种情形各说各的话").toBe(said.length);
+  });
+
+  it("每一档的话里都没有内部叫法,也没有裸秒数", () => {
+    for (const [name, input] of Object.entries(every)) {
+      const s = stopState(input);
+      expect(`${s.label}|${s.why}|${s.action}`, name).not.toMatch(JARGON);
+    }
+    expect(`${liveHeadline(null)}|${liveHeadline(live({ agents: [agent({ todos: [todo], exhaustedTodos: 1 })], pendingQuestions: 1 }))}`).not.toMatch(JARGON);
+  });
+
+  it("⚠️ 仪器自检:旧写法喂回去,它会被判出来(否则上面那条是恒真)", () => {
+    for (const old of ["还有 2 条可执行待办", "未终态工作项 2", "每 3600s 自动检查一次", "预算用尽 3 条", "上次 4s 前", "8 个真回合"]) {
+      expect(old, old).toMatch(JARGON);
+    }
+    for (const plain of ["还有 2 件活等着做", "每 1 小时自动检查一次", "试了几次都没推进", "又做完了 3 轮"]) {
+      expect(plain, plain).not.toMatch(JARGON);
+    }
+  });
+
+  it("时长带单位:秒 → 分钟 → 小时 → 天;四舍五入之后落在上一档,不说「60 分钟」", () => {
+    expect(durationLabel(0)).toBe("0 秒");
+    expect(durationLabel(4_000)).toBe("4 秒");
+    expect(durationLabel(59_400)).toBe("59 秒");
+    expect(durationLabel(59_600)).toBe("1 分钟");
+    expect(durationLabel(10_000)).toBe("10 秒");
+    expect(durationLabel(3_600_000)).toBe("1 小时");
+    expect(durationLabel(80_000)).toBe("1 分钟");
+    expect(durationLabel(90_000)).toBe("2 分钟"); // 四舍五入:一分半说「2 分钟」
+    expect(durationLabel(5_400_000)).toBe("2 小时");
+    expect(durationLabel(86_400_000)).toBe("1 天");
+    expect(durationLabel(3 * 86_400_000)).toBe("3 天");
+  });
+
+  it("时长不猜:负数与非数值说「—」,不编一个数", () => {
+    expect(durationLabel(-5)).toBe("—");
+    expect(durationLabel(Number.NaN)).toBe("—");
+    expect(durationLabel(Number.POSITIVE_INFINITY)).toBe("—");
   });
 });

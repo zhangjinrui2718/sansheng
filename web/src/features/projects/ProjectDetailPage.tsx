@@ -12,6 +12,11 @@
  *
  * ⚠️ **页签是真链接**(`<a>`):每一面都有自己的地址,可以分享、可以后退。
  * 缺省那一面(概览)不写进地址(`toProjectSection`)。
+ *
+ * ── 页头 = 位置行(2026-12-08,企业级打磨 P6)────────────────────────
+ * 「项目 › 某某项目 · 状态」。前一节就是左栏导航上那个名字(一个东西只有一个名字),点了回列表;
+ * 此前它写作「全部项目」、16px 高、紧贴着标题(读起来像标题的开头)。行尾的「对话」是一枚真按钮
+ * (`<a>` 挂 `.sansheng-button` —— 那个类自己带 24px 的下限,不靠行内样式补)。
  */
 import type { AppLocation } from "@/app/router";
 import {
@@ -57,16 +62,16 @@ export function ProjectDetailPage({
 
   return (
     <div className="ss-page" data-role="project-detail" data-project-id={projectId} data-section={section}>
-      <header className="flex items-baseline justify-between gap-3 flex-wrap">
+      <header className="flex items-baseline justify-between gap-3 flex-wrap" data-role="project-head">
         <div className="flex items-baseline gap-2 min-w-0 flex-wrap">
-          <a
-            href="#/projects"
-            className="ss-meta"
-            data-role="project-back"
-            style={{ color: "var(--bone-dim)", textDecoration: "underline dotted", textUnderlineOffset: 3 }}
-          >
-            全部项目
-          </a>
+          <nav aria-label="位置" className="flex items-baseline gap-2">
+            <a href="#/projects" className="ss-crumb" data-role="project-back">
+              项目
+            </a>
+            <span className="ss-meta" aria-hidden>
+              ›
+            </span>
+          </nav>
           {/* 详情还没到 / 读不到 ⇒ 名字位置只写「项目」—— 不拿列表里的旧名字冒充这次读到的。 */}
           <h1 className="ss-title">{project?.name ?? "项目"}</h1>
           {project && (
@@ -81,7 +86,6 @@ export function ProjectDetailPage({
           <a
             href={toHash(toProjectConversation({ id: projectId, conversationId }))}
             className="sansheng-button"
-            style={{ padding: "2px 8px", fontSize: "var(--text-caption)" }}
             title="去这个项目和业务经理的对话"
             data-role="project-to-chat"
           >

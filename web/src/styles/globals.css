@@ -79,6 +79,9 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    /* 下限写在这个类上(2026-12-08,企业级打磨 P6):基线规则只管 `button`,而它也挂在 `<a>` 上
+       (项目页头的「对话」就是)—— 走查量到 22px 高。 */
+    min-height: var(--button-height-xs);
     padding: 6px 12px;
     border-radius: 6px;
     background: transparent;
@@ -226,6 +229,14 @@
     font-weight: 500;
     line-height: 20px;
     color: var(--bone);
+  }
+  /* 分段里几块内容竖着排的节奏(2026-12-08,企业级打磨 P6):`.ss-page` 自己有 12px 的间距,
+     但项目详情各分段的根节点不是它 —— 概览里「目标」的小标题贴着上一张卡的下沿。
+     块与块之间统一 16px(卡片 / 分区 / 读面的那一行,都是直接子元素)。 */
+  .ss-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
   }
 
   .ss-body {
@@ -777,6 +788,27 @@
   }
   a.ss-link:hover {
     text-decoration-style: solid;
+  }
+  /* 详情页头的位置行「项目 › 某某项目」(2026-12-08,企业级打磨 P6):前一节是回列表的真链接。
+     它是位置,不是正文里的链接 ⇒ 颜色比标题淡一档、不带下划线,悬停才出现;
+     可点的地方与 a.ss-link 同一个做法:上下各垫 4px 再用负外边距抵掉。 */
+  .ss-crumb {
+    color: var(--text-2);
+    text-decoration: none;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    margin-top: -4px;
+    margin-bottom: -4px;
+  }
+  .ss-crumb:hover {
+    color: var(--text-1);
+    text-decoration-line: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: 3px;
+  }
+  .ss-crumb:focus-visible {
+    outline: 1px solid var(--jade);
+    outline-offset: 1px;
   }
 
   /* 空态:一句话 + 可选的下一步动作。不再塞三段「这是真实空态,不是没接上」 */

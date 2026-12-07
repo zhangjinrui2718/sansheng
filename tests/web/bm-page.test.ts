@@ -493,8 +493,13 @@ describe("接线 · 左栏与外壳", () => {
     expect(sb).toContain("<HistoryRail activeProjectId={props.projectInAddress} onPick={props.onPickProject} />");
     // 「点项目 ⇒ 去他的对话」那一步退场(项目列表不再挂在业务经理页下面)
     expect(sb).not.toContain("onOpenChat");
+    // 挂不挂列表由一个判据说:业务经理页恒挂;项目页**点开了某个项目**才挂
+    // (2026-12-08 企业级打磨 P6:列表屏的主区就是那份列表,左栏再放一份是同一个东西画两遍);
     // 记忆页不挂列表(那一页与项目、对话都无关)
-    expect(sb).toContain('props.route === "chat" || props.route === "projects" ? (');
+    expect(sb).toContain('const withRail = props.route === "chat" || (props.route === "projects" && projectOpen);');
+    expect(sb).toContain('const projectOpen = props.projectInAddress !== null && props.projectInAddress !== "";');
+    expect(sb).toContain("{withRail ? (");
+    expect(sb).not.toContain('props.route === "projects" ? (');
   });
 
   it("ConversationRail:高亮哪一行由地址决定(activeId 是 prop);点行只转发意图;「等你 N」读项目列表的计数", () => {

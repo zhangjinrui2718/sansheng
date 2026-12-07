@@ -21,6 +21,7 @@
  * 与 `GET /api/projects/:id/messages`。**不加表、不加写面、不改迁移。**
  */
 import type { ProjectLiveView, SessionMessageView } from "@shared/types/platform";
+import { durationLabel } from "./duration";
 import { collectPlatformNotices, type PlatformNotice } from "./platformNotices";
 
 /**
@@ -56,11 +57,29 @@ export interface StopStateInput {
   readonly live: ProjectLiveView | null;
   /** 这条记录**之后**落库的回合数(assistant 消息条数)—— 「已接回」的直接证据 */
   readonly turnsAfter: number;
+  /**
+   * 这个项目已经结项(2026-12-08):记录是**历史** —— 不读运行态(结项之后没有「此刻」,那一份也不取),
+   * 只看「这条之后有没有再做」。不说「读不到」:读不到说的是「现在的情况不知道」,
+   * 而一个结了项的项目现在的情况是明摆着的。
+   */
+  readonly finished?: boolean;
 }
 
-function seconds(ms: number): string {
-  return `${Math.round(ms / 1000)}s`;
-}
+/** 「已结项」那一档:手上的活都做完了(进行中的项目与已结项的项目的历史记录共用这一句)。 */
+const doneState = (): StopState => ({
+  key: "done",
+  label: "已结项",
+  why: "手上的活都做完了,之后没有新的活",
+  action: "不需要你动作",
+});
+
+/** 这条记录之后又做过 ⇒ 已经接着做了(两种来路共用这一句:读运行态 / 已结项的项目看历史)。 */
+const resumedAfter = (turnsAfter: number): StopState => ({
+  key: "resumed",
+  label: "已经接着做了",
+  why: `这条之后又做完了 ${turnsAfter} 轮`,
+  action: "不需要你动作",
+});
 
 /** 库里的可执行待办总数(`collectTodos().runnable`,排空器自己的判据)。 */
 function runnableTodos(live: ProjectLiveView): number {
@@ -78,46 +97,44 @@ function exhaustedTodos(live: ProjectLiveView): number {
  */
 export function stopState(input: StopStateInput): StopState {
   const { live, turnsAfter } = input;
+  if (input.finished === true) {
+    return turnsAfter > 0 ? resumedAfter(turnsAfter) : doneState();
+  }
   if (live === null) {
     return {
       key: "unreadable",
-      label: "读不到运行态",
-      why: "这一条是那一刻的记录;此刻有没有在跑,读不到",
-      action: "不需要你动作 —— 刷新页面再看一次;读不到不等于空闲",
+      label: "此刻的状态读不到",
+      why: "这一条是那时候的记录;现在的情况读不到",
+      action: "不需要你动作 —— 刷新页面再看一次(读不到不等于空闲)",
     };
   }
   const running = live.runningTurns;
   if (running > 0 || live.dispatch.draining) {
     return {
       key: "resumed",
-      label: "正在接回",
+      label: "正在接着做",
       why:
-        `此刻${running > 0 ? `有 ${running} 轮在跑` : "正在处理待办"}` +
-        (turnsAfter > 0 ? `;这条之后已经跑完 ${turnsAfter} 轮` : ""),
+        `此刻${running > 0 ? `有 ${running} 轮工作在做` : "平台正在派活"}` +
+        (turnsAfter > 0 ? `;这条之后又做完了 ${turnsAfter} 轮` : ""),
       action: "不需要你动作",
     };
   }
   if (turnsAfter > 0) {
-    return {
-      key: "resumed",
-      label: "已接回",
-      why: `这条之后又跑完了 ${turnsAfter} 轮`,
-      action: "不需要你动作",
-    };
+    return resumedAfter(turnsAfter);
   }
-  // ⚠️ 顺序:**有可执行待办 ⇒ 会被接回**,排在「等你」之前。
+  // ⚠️ 顺序:**有可执行待办 ⇒ 会自己接着做**,排在「等你」之前。
   // 两者同时成立时(既有待办、又欠着甲方一个回答),平台仍会把待办跑掉 ——
   // 那时说「在等你」是不准确的,让人以为不答就不动。
   const pending = runnableTodos(live);
   if (pending > 0) {
     return {
       key: "will_resume",
-      label: "会被接回",
+      label: "会自己接着做",
       why:
-        `还有 ${pending} 条可执行待办;每 ${seconds(live.dispatch.intervalMs)} 自动重查一次` +
+        `还有 ${pending} 件活等着做;平台每 ${durationLabel(live.dispatch.intervalMs)}自动检查一次` +
         (live.dispatch.lastRunAgeMs !== null
-          ? `(上次 ${seconds(live.dispatch.lastRunAgeMs)} 前)`
-          : "(本进程还没触发过)"),
+          ? `(上次是 ${durationLabel(live.dispatch.lastRunAgeMs)}前)`
+          : "(启动后还没检查过)"),
       action: "不需要你动作",
     };
   }
@@ -125,33 +142,28 @@ export function stopState(input: StopStateInput): StopState {
     return {
       key: "waiting_client",
       label: "在等你",
-      why: `此刻没有可执行待办,但有 ${live.pendingQuestions} 个问题待你回答`,
-      // 「待办」页签已删(2026-10-06)—— 待答现在住在对话页右栏,指引跟着搬。
-      action: "到对话页右栏「待答」回答",
+      why: `眼下没有能自己开工的活,但有 ${live.pendingQuestions} 个问题待你回答`,
+      // 问题在业务经理页回答(输入框上方那一块是全局的,带项目名)—— 指引指到那里。
+      action: "到业务经理页回答(输入框上方)",
     };
   }
   const exhausted = exhaustedTodos(live);
   if (exhausted > 0) {
     return {
       key: "stalled",
-      label: "不会自愈",
-      why: `${exhausted} 条待办的尝试预算用尽 —— 平台不再叫醒它们`,
-      action: "要你看:成员页「预算用尽」那几条(通常是某个前置一直没动)",
+      label: "停住了,需要你看",
+      why: `有 ${exhausted} 件活试了几次都没推进,平台不再自动重试`,
+      action: "到「成员」里看是谁的活停了",
     };
   }
   if (live.openWorks === 0) {
-    return {
-      key: "done",
-      label: "已结项",
-      why: "未终态工作项 0 · 可执行待办 0 —— 之后没有新的活",
-      action: "不需要你动作",
-    };
+    return doneState();
   }
   return {
     key: "stalled",
-    label: "停着且没有下一步",
-    why: `还有 ${live.openWorks} 个未终态工作项,但可执行待办为空(前置没满足,或派给了不能执行的角色)`,
-    action: "要你看:到「工作项」页看它们在等什么",
+    label: "停着,没有下一步",
+    why: `还有 ${live.openWorks} 件活没做完,但没有一件能开工(在等别的工作项,或派错了人)`,
+    action: "到「工作项」里看它们在等什么",
   };
 }
 
@@ -162,17 +174,17 @@ export function stopState(input: StopStateInput): StopState {
  * 那类谎(见 `ProjectLiveView.runtime` 的注释)。
  */
 export function liveHeadline(live: ProjectLiveView | null): string {
-  if (live === null) return "此刻运行态读不到(读不到 ≠ 空闲)";
+  if (live === null) return "此刻的运行状态读不到(读不到不等于空闲)";
   const pending = runnableTodos(live);
   const exhausted = exhaustedTodos(live);
   return [
-    `此刻:${live.runningTurns} 轮在跑`,
-    `未终态工作项 ${live.openWorks}`,
-    `可执行待办 ${pending} 条`,
-    ...(exhausted > 0 ? [`预算用尽 ${exhausted} 条`] : []),
-    ...(live.pendingQuestions > 0 ? [`待你回答 ${live.pendingQuestions} 条`] : []),
-    `每 ${seconds(live.dispatch.intervalMs)} 自动检查一次${
-      live.dispatch.lastRunAgeMs !== null ? `(上次 ${seconds(live.dispatch.lastRunAgeMs)} 前)` : ""
+    `此刻 ${live.runningTurns} 轮工作在做`,
+    `没做完的活 ${live.openWorks} 件`,
+    `等着开工 ${pending} 件`,
+    ...(exhausted > 0 ? [`停住了、不会自己恢复 ${exhausted} 件`] : []),
+    ...(live.pendingQuestions > 0 ? [`待你回答 ${live.pendingQuestions} 个`] : []),
+    `平台每 ${durationLabel(live.dispatch.intervalMs)}自动检查一次${
+      live.dispatch.lastRunAgeMs !== null ? `(上次是 ${durationLabel(live.dispatch.lastRunAgeMs)}前)` : ""
     }`,
   ].join(" · ");
 }
@@ -202,6 +214,8 @@ export interface OrgRuntime {
 export function orgRuntime(input: {
   readonly messages: readonly Pick<SessionMessageView, "id" | "kind" | "content" | "createdAt">[];
   readonly live: ProjectLiveView | null;
+  /** 这个项目已经结项:每条「停下过」都按历史看(见 `StopStateInput.finished`)。 */
+  readonly finished?: boolean;
 }): OrgRuntime {
   const notices = collectPlatformNotices(input.messages);
   const turns = input.messages.filter((m) => m.kind === "assistant");
@@ -211,6 +225,7 @@ export function orgRuntime(input: {
       createdAt: notice.createdAt,
       live: input.live,
       turnsAfter: turns.filter((t) => t.createdAt > notice.createdAt).length,
+      finished: input.finished,
     }),
   }));
   return {

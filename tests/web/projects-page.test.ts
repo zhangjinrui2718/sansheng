@@ -153,6 +153,9 @@ describe("② 项目列表:四态分开(真渲染)", () => {
     expect(html).toContain('href="#/chat?project=p_1"');
     // ⚠️ 不用 onClick 改 hash —— 右键复制 / 中键 / 后退三件全靠真 href
     expect(html).not.toContain("onclick");
+    // 2026-12-08(企业级打磨 P6):走查量到这个链接只有 17px 高。文字链接的可点区域由 `a.ss-link` 给
+    // (上下各垫 4px),行里的位置不因此挪动(`flex-none`:行尾动作不参与收缩)。
+    expect(html).toMatch(/<a href="#\/chat\?project=p_1" class="ss-link flex-none"/);
   });
 
   it("行尾「对话」:列表带着这个项目的项目对话 id ⇒ 直接是那一条对话的地址(批 4,不绕重定向)", () => {
@@ -283,6 +286,18 @@ describe("③ 接线:详情只取一次,六个分段都有落点", () => {
     expect(shell).not.toContain("onclick");
     expect(shell).toContain('data-role="project-back"');
     expect(shell).toContain('href="#/projects"');
+  });
+
+  it("详情页头是一个位置行:「项目」回列表是真链接,后面跟着项目名(2026-12-08,企业级打磨 P6)", () => {
+    const shell = source("features/projects/ProjectDetailPage.tsx");
+    // 此前是「全部项目 ›」:项目只有一处列表,叫「全部」多一个名字;而且只有 17px 高、点得中的只是字。
+    expect(shell).toContain('<nav aria-label="位置" className="flex items-baseline gap-2">');
+    expect(shell).toMatch(/<a href="#\/projects" className="ss-crumb" data-role="project-back">\s*项目\s*<\/a>/);
+    expect(shell).not.toContain("全部项目");
+    expect(shell).not.toMatch(/<button[^>]*data-role="project-back"/);
+    // 页头的「对话」:挂的是按钮的类(那个类自己带 24px 的下限),不再靠行内内边距凑
+    expect(shell).toMatch(/className="sansheng-button"\s+title="去这个项目和业务经理的对话"\s+data-role="project-to-chat"/);
+    expect(shell).not.toMatch(/className="sansheng-button"\s+style=\{\{\s*padding:/);
   });
 
   it("App 把项目页接上了:项目页左栏换项目走 switchProjectIn(选中态不带)", () => {

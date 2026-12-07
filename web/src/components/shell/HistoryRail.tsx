@@ -28,7 +28,7 @@ import { useProjectsStore } from "@/stores/projects";
 import { Pill, toneColor } from "@/components/ui/primitives";
 import { RailReadState } from "@/components/shell/RailReadState";
 import { projectStatusLabel, projectStatusTone } from "@/lib/vocab";
-import { groupProjects } from "@/entities/projectGroups";
+import { groupProjects, isProjectFinished } from "@/entities/projectGroups";
 import type { ProjectSummary } from "@shared/types/platform";
 
 export function HistoryRail(props: {
@@ -137,10 +137,7 @@ function ProjectNode(props: {
 }) {
   const { project: p, isActive, pending } = props;
   // 状态点颜色:已收口 ⇒ 灰阶(组的归属已说了状态,绿点会读成「在跑」)
-  const dotColor =
-    p.status === "done" || p.status === "abandoned"
-      ? "var(--ink-4)"
-      : toneColor(projectStatusTone(p.status));
+  const dotColor = isProjectFinished(p.status) ? "var(--ink-4)" : toneColor(projectStatusTone(p.status));
 
   return (
     <div className="ss-rail-row" data-active={isActive ? "true" : undefined}>

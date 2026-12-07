@@ -24,6 +24,14 @@ export type RailGroup = {
   items: ProjectSummary[];
 };
 
+/**
+ * 项目已经结束(已结项 / 已放弃)。⚠️ **判据只有这一处** —— 左栏的状态点、列表行、概览「只说成果」、
+ * 这里的「已结项」分组都问它(2026-12-08,企业级打磨 P6:此前同一个判断写在三处)。
+ */
+export function isProjectFinished(status: string): boolean {
+  return status === "done" || status === "abandoned";
+}
+
 export function groupProjects(projects: readonly ProjectSummary[]): RailGroup[] {
   const waiting: ProjectSummary[] = [];
   const running: ProjectSummary[] = [];
@@ -32,7 +40,7 @@ export function groupProjects(projects: readonly ProjectSummary[]): RailGroup[] 
   const closed: ProjectSummary[] = [];
   for (const p of projects) {
     const isWaiting = p.counts.pendingQuestions > 0 || p.counts.pendingAcceptance > 0;
-    const terminal = p.status === "done" || p.status === "abandoned";
+    const terminal = isProjectFinished(p.status);
     if (terminal) closed.push(p);
     else if (isWaiting) waiting.push(p);
     else if ((p.runningTurns ?? 0) > 0) running.push(p);

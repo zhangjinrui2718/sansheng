@@ -27,16 +27,33 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { PRIORITY, countCards, nextThing, costWarning } from "../../web/src/lib/dashboard";
+import {
+  PRIORITY,
+  countCards,
+  costWarning,
+  nextThing,
+  outcomeCards,
+  overviewCardsOf,
+} from "../../web/src/lib/dashboard";
 import type { DashboardFacts, NextThingKey } from "../../web/src/lib/dashboard";
 import { DashboardCards } from "../../web/src/components/dashboard/DashboardCards";
+import { NoticeBody } from "../../web/src/features/projects/ProjectRecords";
+import { CostSummary } from "../../web/src/features/projects/Cost";
+import { platformNoticeLabel } from "../../web/src/lib/platformNotices";
 import { toHash } from "../../web/src/app/router";
-import type { BlockerView, ProjectLiveView, WorkView } from "../../shared/types/platform";
+import type {
+  BlockerView,
+  ProjectDetail,
+  ProjectLiveView,
+  ProjectUsageView,
+  WorkView,
+} from "../../shared/types/platform";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string): string => readFileSync(join(here, "..", "..", rel), "utf8");
 
 const projectOverview = read("web/src/features/projects/ProjectOverview.tsx");
+const projectRecords = read("web/src/features/projects/ProjectRecords.tsx");
 const dashboard = read("web/src/lib/dashboard.ts");
 // v5(2026-11-20):右栏收件箱退场,详情实例的唯一落点搬到了对话页本体。
 const chatSurface = read("web/src/features/chat/ChatSurface.tsx");
@@ -384,8 +401,15 @@ describe("接线:项目详情的概览分段 = 仪表盘", () => {
 
   it("⚠️ 计数读服务端算好的 detail.counts —— 不许自己数一遍", () => {
     // 自己数一遍会与左栏徽标漂开,而「两个地方显示不同的数字」是最难查的一类病。
-    expect(stripComments(projectOverview)).toContain("detail?.counts.works");
-    expect(stripComments(projectOverview)).toContain("detail?.counts.pendingAcceptance");
+    // 2026-12-08(P6):页面把详情**原样**交给判据层(`overviewCardsOf`),数字只在判据层读 ——
+    // 页面上一个 `.counts.` 都不该剩(留一处就多一处会漂的地方)。
+    const page = stripComments(projectOverview);
+    expect(page).not.toMatch(/\.counts\./);
+    expect(page).toMatch(/overviewCardsOf\(detail, projectId, conversationId, finished\s*\?/);
+    const lib = stripComments(dashboard);
+    expect(lib).toContain("detail.counts.works");
+    expect(lib).toContain("detail.counts.pendingAcceptance");
+    expect(lib).not.toMatch(/\.works\.length|\.artifacts\.length/);
   });
 
   it("⚠️ 档位名只允许出现在 lib/dashboard.ts —— 页面不许自己判「哪件最要紧」", () => {
@@ -426,12 +450,259 @@ describe("接线:项目详情的概览分段 = 仪表盘", () => {
     expect(page).not.toMatch(/useConversationsStore\(/);
     // `facts.projectId` 必须真被用上(写死一个常量项目 = 所有项目的卡都指到同一个地方)
     expect(page).toMatch(/projectId,\s+conversationId,\s+works:\s*\{/);
-    expect(page).toMatch(/countCards\([\s\S]*\},\s+projectId,\s+conversationId,\s*\)/);
+    expect(page).toMatch(/overviewCardsOf\(detail, projectId, conversationId, finished/);
     // 批 4:「等你答」的地址靠**这个项目**的项目对话 —— 从项目列表里按当前项目找,
     // 不是「此刻打开的那条对话」(那可能是别的项目的,或者一条没挂项目的)
     expect(page).toMatch(
       /useProjectsStore\(\(s\) => s\.projects\.find\(\(p\) => p\.id === projectId\)\?\.conversationId\)/,
     );
+  });
+});
+
+// ── 2026-12-08(企业级打磨 P6):已结项的项目只说成果 ────────────────
+//
+// 结项之后没有「此刻」:概览不再说「现在最要紧的一件事」,也不出那一排 0
+// (没做完 0 / 阻塞 0 / 待答 0 / 待验收 0),只说做成了什么。
+describe("概览出哪一组卡片:进行中 = 计数,已结项 = 成果", () => {
+  const COUNTS = { works: 11, openWorks: 0, artifacts: 9, pendingQuestions: 0, openBlockers: 0, pendingAcceptance: 0 };
+  const verdict = (id: string, v: string) => ({ id, verdict: v }) as unknown as ProjectDetail["recentDeliveryVerdicts"][number];
+  const detailOf = (
+    status: string,
+    extra: Partial<Pick<ProjectDetail, "recentDeliveryVerdicts" | "awaitingAcceptance">> = {},
+  ): Pick<ProjectDetail, "counts" | "recentDeliveryVerdicts" | "awaitingAcceptance" | "status"> =>
+    ({
+      status,
+      counts: COUNTS,
+      recentDeliveryVerdicts: [],
+      awaitingAcceptance: [],
+      ...extra,
+    }) as unknown as Pick<ProjectDetail, "counts" | "recentDeliveryVerdicts" | "awaitingAcceptance" | "status">;
+
+  it("进行中的项目出六张计数卡 —— 与 countCards 逐张相同(没有第二套算法)", () => {
+    const cards = overviewCardsOf(detailOf("active"), "p_1", "c_1");
+    expect(cards).toEqual(countCards(COUNTS, "p_1", "c_1"));
+    // 草稿 / 暂停 / 待收货都还是「进行中」的那一组(只有两个终态算结项)
+    for (const s of ["draft", "paused", "awaiting_acceptance"]) {
+      expect(overviewCardsOf(detailOf(s), "p_1").map((c) => c.key)).toEqual([
+        "works", "openWorks", "artifacts", "blockers", "questions", "acceptance",
+      ]);
+    }
+  });
+
+  /** 交付物清单读面的三种状态。 */
+  const OUTCOME = { data: { total: 5, accepted: 2, internal: 1 }, loading: false, error: null } as const;
+
+  it("已结项 / 已放弃的项目出四张成果卡 —— 那一排 0 不再出现", () => {
+    for (const s of ["done", "abandoned"]) {
+      const cards = overviewCardsOf(detailOf(s), "p_1", undefined, OUTCOME);
+      expect(cards.map((c) => c.key), s).toEqual(["deliverables", "accepted", "artifacts", "works"]);
+      expect(cards.map((c) => c.label), s).toEqual(["交付物", "已验收", "工件", "工作项"]);
+      expect(cards.map((c) => c.value), s).toEqual([5, 2, 9, 11]);
+      for (const c of cards) expect(toHash(c.to!), `${s} ${c.key} 这张卡不带项目`).toContain("project=p_1");
+    }
+    const sections = overviewCardsOf(detailOf("done"), "p_1", undefined, OUTCOME).map((c) => (c.to?.route === "projects" ? c.to.params["section"] : null));
+    expect(sections).toEqual(["deliverables", "deliverables", "artifacts", "works"]);
+    // 其中有内部记录(不交给你的)⇒ 悬停里说清,数与「交付物」分段的「全部 5」是同一个
+    expect(overviewCardsOf(detailOf("done"), "p_1", undefined, OUTCOME)[0]?.title).toContain("内部记录 1 份");
+    expect(overviewCardsOf(detailOf("done"), "p_1", undefined, { ...OUTCOME, data: { total: 5, accepted: 2, internal: 0 } })[0]?.title).not.toContain("内部记录");
+  });
+
+  it("⚠️ 「交付物 / 已验收」两个数只认交付物清单的读面(与「交付物」分段是同一份)—— 不从详情里拼", () => {
+    // 2026-12-08 走查实测:第一版拿「有过裁决的 + 还没验收的」当交付物数,一个交付过东西的已结项项目显示「交付物 0」。
+    // 这里详情里两份清单都是空的,而清单读面说有 5 份 ⇒ 卡片必须说 5。
+    const cards = overviewCardsOf(detailOf("done"), "p_1", undefined, OUTCOME);
+    expect(cards[0]?.value).toBe(5);
+    expect(cards[1]?.value).toBe(2);
+  });
+
+  it("⚠️ 读面没给 / 读不到 ⇒ 那两张卡说「读不到」,不编一个数;工件与工作项照旧", () => {
+    for (const outcome of [undefined, { data: null, loading: false, error: "读不到交付物" }]) {
+      const cards = overviewCardsOf(detailOf("done"), "p_1", undefined, outcome);
+      expect(cards.map((c) => c.value)).toEqual([null, null, 9, 11]);
+    }
+    const html = renderToStaticMarkup(
+      createElement(DashboardCards, { cards: overviewCardsOf(detailOf("done"), "p_1", undefined), next: null }),
+    );
+    expect(html.match(/读不到/g)).toHaveLength(2);
+  });
+
+  it("一份都没交付过的已结项项目如实出 0(不编数,也不藏卡)", () => {
+    expect(outcomeCards({ deliverables: 0, accepted: 0, internal: 0, artifacts: 3, works: 4 }, "p_1").map((c) => c.value)).toEqual([0, 0, 3, 4]);
+  });
+
+  it("进行中的项目即使给了交付物清单,也不出成果卡(判据只看状态)", () => {
+    const cards = overviewCardsOf(detailOf("active"), "p_1", "c_1", OUTCOME);
+    expect(cards.some((c) => c.key === "accepted")).toBe(false);
+    expect(cards).toEqual(countCards(COUNTS, "p_1", "c_1"));
+  });
+});
+
+describe("「现在最要紧的一件事」这张卡可以不出", () => {
+  const cards = countCards({ works: 1, openWorks: 1, artifacts: 1, pendingQuestions: 0, openBlockers: 0, pendingAcceptance: 0 }, "p_1");
+
+  it("next = null ⇒ 卡片那一排照出,「最要紧」那一张不渲染", () => {
+    const html = renderToStaticMarkup(createElement(DashboardCards, { cards, next: null }));
+    expect(html).toContain('href="#/projects?project=p_1&amp;section=works"');
+    expect(html).not.toContain("ss-dashboard-next");
+    expect(html).not.toContain("data-next-key");
+    expect(html).not.toContain("现在最要紧的一件事");
+  });
+
+  it("⚠️ 仪器自检:给了 next 就渲染(上一条不是因为选择器写错才绿的)", () => {
+    const html = renderToStaticMarkup(createElement(DashboardCards, { cards, next: nextThing(facts({ live: live({ runningTurns: 2 }) })) }));
+    expect(html).toContain("ss-dashboard-next");
+    expect(html).toContain('data-next-key="next_running"');
+    expect(html).toContain("有 2 轮工作正在做");
+    expect(html).toContain('href="#/projects?project=p_1&amp;section=members"');
+  });
+
+  it("每一档的话都是普通话:不印库里的英文取值,也不把页面指向已经不存在的地方", () => {
+    for (const key of [...PRIORITY]) {
+      const t = nextThing(factsFor(key));
+      expect(`${t.label}${t.why}${t.action}`, key).not.toMatch(/[a-z]+\/[a-z]+|open\/|high\/|failed\/|对话页|行动区|输入区|球在你/);
+    }
+    const high = nextThing(factsFor("next_high_blocker"));
+    expect(high.label).toBe("有 1 个严重阻塞没解决");
+    expect(high.why).toBe("「等第三方接口」还没处理,标成了「重」");
+    expect(high.action).toContain("要你动作");
+    const stalled = nextThing(factsFor("next_stalled_work"));
+    expect(stalled.why).toContain("做失败了或被卡住");
+    expect(stalled.action).toBe("暂时不需要你动作");
+  });
+});
+
+describe("已结项的项目:概览与记录都没有「此刻」", () => {
+  const page = stripComments(projectOverview);
+
+  it("⚠️ 运行态那一份按「已结项」决定取不取(传 null = 不发请求);「最要紧」那张卡也不出", () => {
+    // 判据只有一处:`isProjectFinished(detail.status)`(与左栏分组、项目列表的圆点、状态表是同一个)。
+    // 钉的是**定义的那一行**:页面上另有一处也读 `isProjectFinished(detail.status)`(结项项目的提问说明),
+    // 只钉函数名的话,把定义改成恒假也不会红(变异 O3 第一轮就是这样漏网的)。
+    expect(page).toContain("const finished = detail !== null && isProjectFinished(detail.status);");
+    // 详情读到之前不知道结没结项 ⇒ 先不取(否则已结项的项目第一帧也会打一次 /live —— 走查实测)
+    expect(page).toContain("useProjectLive(detail === null || finished ? null : projectId, { pollMs: 0 })");
+    expect(page).toContain("finished || liveReading ? null : nextThing(dashboardFacts)");
+    expect(page).toContain("<DashboardCards cards={cards} next={next} />");
+    // 负样本:不许在页面上再写一遍终态判断(两个地方判「结没结项」就会漂)
+    expect(page).not.toMatch(/status === "done"|status === "abandoned"/);
+  });
+
+  it("⚠️ 「还没读到」不是「读不到」:运行态第一次读还在路上时不下判断,交付物清单读到之前不出卡", () => {
+    expect(page).toContain("const liveReading = live.loading && live.data === null;");
+    expect(page).toMatch(/finished && deliverables\.loading && deliverableCounts === null\)\s*\? \[\]/);
+    // 已结项的项目才取交付物清单(进行中的项目不为它多打一次请求)
+    expect(page).toContain("useProjectDeliverables(finished ? projectId : null)");
+  });
+
+  it("页头下面右浮的那一行统计退场,连同它多出来的两次请求", () => {
+    // 状态页头已经写着;内部提问 / 变更 / 成员三个数「记录」「成员」分段各自带着。
+    expect(page).not.toContain("<StatStrip");
+    expect(page).not.toMatch(/\buseProjectAsks\(|\buseProjectChanges\(/);
+    expect(page).not.toMatch(/import \{[^}]*StatStrip/);
+  });
+
+  it("记录分段:「此刻」那一行只为没结项的项目渲染,运行态那一份同样不取", () => {
+    const records = stripComments(projectRecords);
+    expect(records).toContain("isProjectFinished(detail.status)");
+    expect(records).toContain("useProjectLive(detail === null || finished ? null : projectId, { pollMs: 0 })");
+    expect(records).toMatch(/\{finished \? null : \(\s*<div className="ss-note mb-1\.5">/);
+    // 「还没读到」不是「读不到」:第一次读还在路上时说正在读
+    expect(records).toContain('{live.data === null && live.loading ? "此刻的状态加载中…" : liveHeadline(live.data)}');
+  });
+
+  it("记录分段:已结项的项目把「停下过」当历史看(判据层带着 finished)", () => {
+    const records = stripComments(projectRecords);
+    expect(records).toContain("orgRuntime({ messages, live: live.data, finished })");
+  });
+
+  it("两段的根节点用同一个竖向节奏(块与块 16px)—— 节奏只有样式表里的一处定义", () => {
+    expect(page).toMatch(/data-role="project-overview" className="ss-stack"/);
+    expect(stripComments(projectRecords)).toMatch(/data-role="project-records" className="ss-stack"/);
+    const css = read("web/src/styles/globals.css");
+    expect(css).toMatch(/\.ss-stack \{\s*display: flex;\s*flex-direction: column;\s*gap: 16px;\s*\}/);
+  });
+});
+
+describe("成本汇总:窗口里一笔都没有时说人话(2026-12-08)", () => {
+  const zero = { input: 0, output: 0, turns: 0 };
+  const usage = (updatedAt: number | null): ProjectUsageView =>
+    ({
+      projectId: "p_1",
+      window: { days: 7, since: 1, until: 2 },
+      totals: zero,
+      allTime: { input: 1_200, output: 300, turns: 3 },
+      today: zero,
+      byAgent: [],
+      byAgentModel: [],
+      byWork: [],
+      byDay: [],
+      byDayTruncated: false,
+      updatedAt,
+    }) as unknown as ProjectUsageView;
+  const textOf = (u: ProjectUsageView): string =>
+    renderToStaticMarkup(createElement(CostSummary, { load: { data: u, loading: false, error: null } })).replace(/<[^>]+>/g, "");
+
+  it("窗口内没有花费 ⇒ 「最近 7 天没有花费」—— 「窗口」是开发者对自己说的话", () => {
+    const text = textOf(usage(null));
+    expect(text).toContain("最近 7 天没有花费");
+    expect(text).not.toMatch(/这个窗口|最近一笔/);
+    expect(text).toContain("最近 7 天");
+  });
+
+  it("窗口内有花费 ⇒ 说最近一次是什么时候(不拿「现在」冒充,也不说「没有」)", () => {
+    const text = textOf(usage(1_700_000_000_000));
+    expect(text).toContain("最近一次花费");
+    expect(text).not.toContain("没有花费");
+  });
+
+  it("已结项的项目只说全历史 —— 没有「最近 7 天」「今日」「最近一次」(结项之后没有此刻,那几格只会是一排 0)", () => {
+    const text = renderToStaticMarkup(createElement(CostSummary, { load: { data: usage(null), loading: false, error: null }, finished: true })).replace(/<[^>]+>/g, "");
+    expect(text).toContain("全历史");
+    expect(text).not.toMatch(/最近|今日|没有花费/);
+    expect(text).toContain("3 轮");
+  });
+});
+
+describe("平台记录的正文:现场收进「技术细节」,内容照旧常显", () => {
+  const REAL =
+    "⚠️ 组织停止推进(8 次派发 · 其中 2 个真回合):已达单次排空上限 8 次派发(其中 2 个真回合)," +
+    "仍有待办没跑完 —— 已停下\n本轮路径:pm → wk";
+
+  it("停下过 / 漏了工作记录:全文在 DOM 里,但默认折叠在「技术细节」下面", () => {
+    for (const content of [REAL, "⚠️ 平台检测:平台叫醒的回合没留工作记录\n项目 pj_x · bm · 回合 msg_1"]) {
+      const html = renderToStaticMarkup(createElement(NoticeBody, { content, technical: true }));
+      // 全文不许丢(分类靠首行前缀,搜索与测试都靠它)—— 每一份认它自己第二行里的那句
+      expect(html).toContain(content.split("\n")[1]!);
+      expect(html).toContain("<details");
+      expect(html).not.toMatch(/<details[^>]*\open/);
+      expect(html).toContain("技术细节");
+      expect(html).not.toContain("展开全文");
+    }
+  });
+
+  it("其他通知(供应商 / 工作区 / 定时 / 飞书):正文就是内容 ⇒ 首行常显;长的全文折叠", () => {
+    const short = renderToStaticMarkup(createElement(NoticeBody, { content: "⚠️ 飞书:暂时连不上,15 分钟后再试" }));
+    expect(short).toContain("暂时连不上");
+    expect(short).not.toContain("<details");
+    const long = renderToStaticMarkup(
+      createElement(NoticeBody, { content: "⚠️ 供应商:已切换到另一家模型服务。" + "后续每一步都会记录在这里。".repeat(12) }),
+    );
+    expect(long).toContain("已切换到另一家模型服务");
+    expect(long).toContain("展开全文");
+    expect(long).not.toContain("技术细节");
+  });
+
+  it("⚠️ 记录分段:停下过与漏了工作记录两类都走 technical;悬停里不再放库里的编号与英文取值", () => {
+    const records = stripComments(projectRecords);
+    expect(records).toContain("<NoticeBody content={r.notice.content} technical />");
+    expect(records).toContain('technical={r.kind === "compliance"}');
+    expect(records).not.toMatch(/title=\{[^}]*\.id\}/);
+    expect(records).not.toMatch(/title=\{`(?:AskStatus|ChangeStatus)\./);
+    expect(records).not.toContain("上级提问");
+    // 类名与判据层同源(页面上不另写一张名字表)
+    expect(records).toContain('platformNoticeLabel("stop")');
+    expect(records).toContain("platformNoticeLabel(r.kind)");
+    expect(platformNoticeLabel("stop")).toBe("自动派工停过");
   });
 });
 
