@@ -37,7 +37,7 @@ let clock = 1_700_000_000_000;
 beforeEach(() => {
   db = openPlatformMemoryDb();
   ensureOrg(db, clock);
-  // 经验库不按项目限定,但 `experience.*` 不在接待能力清单里(三个执行角色从不在接待阶段
+  // 经验库不按项目限定,但 `experience.*` 不在没挂项目时的能力清单里(三个执行角色从不在没有项目的上下文里
   // 跑回合)—— 所以工具测试要在一个真项目里调。
   insertProject(db, { id: "p1", name: "项目一", client: "甲", goal: "g", status: "active", createdAt: clock });
   ensureProjectOrg(db, "p1", clock);
@@ -324,7 +324,7 @@ describe("经验库 · 能力面", () => {
     expect(getAgentNote(db, explicit)?.sourceProjectId).toBe("pj_other");
     call("experience_save", { kind: "lesson", title: "t2", content: "改写", noteId: explicit }, "wk");
     expect(getAgentNote(db, explicit)?.sourceProjectId).toBe("pj_other");
-    // 这两条能力不按项目限定(收口后仍在)、也不在接待能力清单里(接待阶段拿不到)
+    // 这两条能力不按项目限定(收口后仍在)、也不在没挂项目时的能力清单里(没有项目时拿不到)
     for (const role of PROJECT_ROLES) {
       expect(ROLE_SPECS[role].ceiling.includes("experience.read")).toBe(role !== "business_manager" && role !== "project_manager");
     }

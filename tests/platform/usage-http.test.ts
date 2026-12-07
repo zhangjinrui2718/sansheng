@@ -284,7 +284,7 @@ describe("GET /api/projects/:id/usage · ★ 项目隔离", () => {
     const b = await usage(`/api/projects/${P2}/usage`);
     expect(a.totals).toEqual({ input: 111, output: 11, cacheRead: 1, turns: 1 });
     expect(b.totals).toEqual({ input: 222, output: 22, cacheRead: 2, turns: 1 });
-    // 负样本:串项目(或把接待会话算进来)会让合计变成 777 —— 这里必须不是
+    // 负样本:串项目(或把没挂项目的对话算进来)会让合计变成 777 —— 这里必须不是
     expect(a.totals.input).not.toBe(111 + 222);
     expect(a.totals.input).not.toBe(111 + 222 + 444);
     expect(a.allTime.input).toBe(111);

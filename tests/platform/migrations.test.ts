@@ -50,7 +50,7 @@ const INTENTIONAL_REBUILDS: ReadonlyArray<{
     table: "project_sessions",
     files: ["009_collaboration.sql", "012_intake_session.sql", "043_conversations.sql"],
     why:
-      "012 把 project_id 从 NOT NULL 放宽为可空(接待会话)。SQLite 没有 ALTER COLUMN," +
+      "012 把 project_id 从 NOT NULL 放宽为可空(没挂项目的对话)。SQLite 没有 ALTER COLUMN," +
       "放宽可空性只能重建表;而重建前后表名必须相同(其他表与全部代码都按这个名字引用它)。" +
       "⚠️ 043 **第三次重建**(对话成为一等实体:kind 的 CHECK 从 main|thread 换成 open|project|delivery," +
       "加 last_read_at / archived_at 两列)—— 同一条理由(SQLite 改不了 CHECK)。这次与 012 的关键不同:" +
@@ -281,7 +281,7 @@ describe("真实迁移序列能跑通", () => {
  *   - 「唯一」约束写错 → 约束形同虚设,不报错
  * 所以这里把三件事都钉住:数据、索引、唯一性。
  */
-describe("012 接待会话重建(静默失败的三处守卫)", () => {
+describe("012 没挂项目的对话重建(静默失败的三处守卫)", () => {
   async function upTo011Then012() {
     const Database = (await import("better-sqlite3")).default;
     const db = new Database(":memory:");
@@ -335,7 +335,7 @@ describe("012 接待会话重建(静默失败的三处守卫)", () => {
     db.close();
   });
 
-  it("接待会话全局唯一,但「一个项目多条会话」不受影响", async () => {
+  it("没挂项目的对话全局唯一,但「一个项目多条会话」不受影响", async () => {
     const db = await upTo011Then012();
     db.exec(`INSERT INTO project_sessions (id,project_id,created_at) VALUES ('s_intake',NULL,9)`);
     expect(() =>

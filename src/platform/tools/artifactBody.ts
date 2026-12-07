@@ -85,8 +85,8 @@ export interface WorkspaceAccess {
 /**
  * 从 ctx 取工作区。**缺任何一半 ⇒ `null`**(调用方必须如实报装配错误)。
  *
- * 接待会话(`project === null`)也回 `null`:没有项目就没有项目根,
- * 而写正文的工具本来就进不了接待模式的工具面 —— 这是纵深防御。
+ * 没挂项目的对话(`project === null`)也回 `null`:没有项目就没有项目根,
+ * 而写正文的工具本来就进不了没挂项目的上下文的工具面 —— 这是纵深防御。
  */
 export function workspaceAccess(ctx: ToolRunContext): WorkspaceAccess | null {
   const { workspace, workspaceRoot, project } = ctx;

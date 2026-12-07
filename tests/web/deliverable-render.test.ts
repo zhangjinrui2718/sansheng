@@ -237,7 +237,7 @@ describe("HTML 报告 · 沙箱渲染判据(srcDoc + sandbox=\"\",且没有同�
   });
 
   it("正文走现读:**没有一处代码再读 `artifact.body` / `a.body`**", () => {
-    const works = stripComments(readWebSrc("routes/Works.tsx"));
+    const works = stripComments(readWebSrc("features/works/WorksSection.tsx"));
     // ⚠️ 2026-10-26(Wave 2d):正则加了 `(?!-)`。
     // **判据没变**(仍然禁止读 `artifact.body` / `a.body` 这个字段),变的是**它能匹配的形状**:
     // 原来的 `/\bartifact\.body\b/` 会把**词汇表条目 id**`artifact.body-index` 一并匹配上

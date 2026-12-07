@@ -225,7 +225,7 @@ describe("mcp-solve · 交给 pi 的配置", () => {
   });
 });
 
-describe("mcp-solve · 作用域:收口项目 / 接待会话 ⇒ 零 server", () => {
+describe("mcp-solve · 作用域:收口项目 ⇒ 零 server;没挂项目的对话只对其余角色是零", () => {
   it("收口项目(status=done)⇒ 一个 server 都不连", () => {
     const d = tmp();
     seedCatalog(d, { servers: { docs: { url: "https://x/mcp" } } });
@@ -237,13 +237,33 @@ describe("mcp-solve · 作用域:收口项目 / 接待会话 ⇒ 零 server", ()
     expect(s.patterns).toEqual([]);
   });
 
-  it("接待会话(project=null)⇒ 同样零 server", () => {
+  it("没挂项目的对话(project=null)里,其余角色 ⇒ 同样零 server(它们今天不会在这种上下文里建会话;纵深防御)", () => {
     const d = tmp();
     seedCatalog(d, { servers: { docs: { url: "https://x/mcp" } } });
     seedGrants(d, { project_manager: { allow: ["docs"] } });
     const deps = depsFor(d);
     const s = solveMcpFor(deps, agentOf("a-pm", "project_manager"), null);
     expect(s.state).toBe("intake");
+    expect(s.patterns).toEqual([]);
+  });
+
+  it("没挂项目的对话里,业务经理**照它的授权解**(2026-12-07):授权是人按角色给的,与项目无关", () => {
+    const d = tmp();
+    seedCatalog(d, { servers: { docs: { url: "https://x/mcp" } } });
+    seedGrants(d, { business_manager: { allow: ["docs"] } });
+    const deps = depsFor(d);
+    const s = solveMcpFor(deps, agentOf("a-bm", "business_manager"), null);
+    expect(s.state).toBe("ok");
+    expect(s.patterns).toEqual([mcpPattern("docs")]);
+    expect(s.servers.filter((x) => x.granted).map((x) => x.name)).toEqual(["docs"]);
+  });
+
+  it("没挂项目的对话里,业务经理没有授权 ⇒ `no_grants`,不是 `intake`(原因要说对)", () => {
+    const d = tmp();
+    seedCatalog(d, { servers: { docs: { url: "https://x/mcp" } } });
+    const deps = depsFor(d);
+    const s = solveMcpFor(deps, agentOf("a-bm", "business_manager"), null);
+    expect(s.state).toBe("no_grants");
     expect(s.patterns).toEqual([]);
   });
 

@@ -54,7 +54,7 @@ const conversationAddress = read("web/src/app/conversationAddress.ts");
 const chatSurface = read("web/src/features/chat/ChatSurface.tsx");
 const app = read("web/src/App.tsx");
 const sidebar = read("web/src/app/Sidebar.tsx");
-const memory = read("web/src/routes/Memory.tsx");
+const memory = read("web/src/features/memory/MemoryPage.tsx");
 const entityMeta = read("web/src/lib/entityMeta.ts");
 const router = read("web/src/app/router.ts");
 /** 项目页的全部文件(列表 + 详情外壳 + 各分段容器)—— 它们都不许碰任何「当前项目」。 */
@@ -217,7 +217,7 @@ describe("换项目不带选中态(判据在 `switchProjectIn`,这里钉接线)"
     // 此前每个页面有一份 `shouldClearSelection(prev, scope, …)`:项目是 store 里的全局状态、
     // 选中项各页自己记,所以换项目时要各页自己清。现在两者都在地址里,换项目的那条地址
     // 由 `switchProjectIn` 生成、根本不带选中态 —— 没有第二处要清。
-    for (const p of ["web/src/routes/Works.tsx", "web/src/routes/Members.tsx"]) {
+    for (const p of ["web/src/features/works/WorksSection.tsx", "web/src/features/members/MembersSection.tsx"]) {
       const body = stripComments(read(p));
       expect(body, `${p} 里不该再有清选中项的效果`).not.toContain("shouldClearSelection");
       expect(body, `${p} 里不该自己切项目`).not.toMatch(/selectProject\(/);

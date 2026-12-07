@@ -70,7 +70,7 @@ export interface RuntimeSession<E extends RuntimeSessionEventBase = RuntimeSessi
  * 具体形状由适配器解释(比如 `model` 在 pi 适配器里是 pi-ai 的 `Model`)。
  */
 export interface RuntimeSessionRequest {
-  /** 会话工作目录(项目根;接待会话 = 工作根)。 */
+  /** 会话工作目录(项目根;没挂项目的对话 = 工作根)。 */
   cwd: string;
   /** 运行时的全局配置目录(会话持久化 / 日志落在这里)。 */
   agentDir: string;

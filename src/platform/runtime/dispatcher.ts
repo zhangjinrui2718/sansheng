@@ -1178,7 +1178,7 @@ export const RULES: readonly Rule[] = [
   {
     id: "decompose_empty_project",
     // 立项(`project.open`)与第一件工作项(`work.create`)都不在闭合触发集里 ——
-    // 而 §9.4 明写「接待会话里那次立项**刻意不 nudge**」,所以这条只可能靠 tick。
+    // 而 §9.4 明写「没挂项目的对话里那次立项**刻意不 nudge**」,所以这条只可能靠 tick。
     on: ["tick"],
     if: (q) => {
       const out: TodoDraft[] = [];

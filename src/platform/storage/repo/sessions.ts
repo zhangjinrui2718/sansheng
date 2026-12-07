@@ -241,7 +241,7 @@ interface RawMessage {
  * 它由 {@link openDeliverableSession} 显式带 `channel: "client"` 写。
  *
  * ⚠️ **`kind` 的缺省按「挂在哪」推**(migration 043):没挂项目 ⇒ `open`,挂了 ⇒ `project`。
- * 这与 043 给存量行做的是同一条判据(024 之前每一行要么是接待会话、要么是项目的主对话),
+ * 这与 043 给存量行做的是同一条判据(024 之前每一行要么是没挂项目的对话、要么是项目的主对话),
  * 所以老调用方一个都不用改;要建交付对话必须**显式**说 —— 它同时要带交付物 id,
  * 缺省推不出来。
  */
@@ -288,7 +288,7 @@ export function toSessionRow(raw: RawConversation): SessionRow {
     );
   }
   // ⚠️ 迁移之前的历史现场(`.probe/` 的库副本)没有这几列 ⇒ 兜底,与迁移给存量行做的
-  // 是同一条判据(024 之前:没挂项目 = 接待会话,挂了 = 项目的主对话)。抛错的那条纪律
+  // 是同一条判据(024 之前:没挂项目 = 没挂项目的对话,挂了 = 项目的主对话)。抛错的那条纪律
   // 在这里**故意不适用** —— 那不是「数据错了」,是「这张表更宽了」。
   const kind = raw.kind === undefined ? (raw.project_id === null ? "open" : "project") : raw.kind;
   if (!isSessionKind(kind)) {
@@ -318,10 +318,10 @@ export function getSession(db: Database.Database, id: string): SessionRow | null
 }
 
 /**
- * 某个项目(或接待会话)的全部会话,新的在前。
+ * 某个项目(或没挂项目的对话)的全部会话,新的在前。
  *
  * `projectId === null` 要写成 `IS NULL` —— SQL 里 `project_id = NULL` 恒为
- * unknown,一条也查不出来。这不是风格问题:写成 `= ?` 的话接待会话的历史会
+ * unknown,一条也查不出来。这不是风格问题:写成 `= ?` 的话没挂项目的对话的历史会
  * **静默变成空列表**,而「空列表」和「这段对话真的没有消息」在接口上长得一样。
  */
 export function listSessions(db: Database.Database, projectId: string | null): SessionRow[] {

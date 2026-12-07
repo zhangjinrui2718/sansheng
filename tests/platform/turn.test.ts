@@ -372,8 +372,8 @@ describe("runTurn · 超时与会话生命周期", () => {
 
 // ── 立项的现场(openedProjectIds)─────────────────────────────────
 //
-// 宿主靠它做「接待会话 → 新项目」的切换:`project_open` 成功之后要把接待会话的
-// 消息迁进新项目、让前端切过去、并丢掉那条接待会话。**读的是结构化 details,
+// 宿主靠它把这条对话挂到新项目上:`project_open` 成功之后这条对话自己变成项目对话
+// (改两列,消息一条不搬 —— 领域模型重构批 3)。**读的是结构化 details,
 // 不是解析给模型的文本** —— 文案改一个字就会让文本解析静默失效。
 
 describe("runTurn · 立项现场(openedProjectIds)", () => {
@@ -407,7 +407,7 @@ describe("runTurn · 立项现场(openedProjectIds)", () => {
 
   it("**只认 project_open** —— 别的工具带 projectId 不算立项", async () => {
     // `ToolResult.data` 是通用逃逸口,别的工具完全可能带一个 projectId
-    // (「我刚读的是哪个项目」)。放进 openedProjectIds 会让宿主**误迁移接待会话**,
+    // (「我刚读的是哪个项目」)。放进 openedProjectIds 会让宿主**误迁移没挂项目的对话**,
     // 所以这里把工具名过滤钉住。
     const { result } = await turn((emit) => {
       emit(toolStart("c1", "board_write", {}));
@@ -440,16 +440,16 @@ describe("runTurn · 立项现场(openedProjectIds)", () => {
   });
 });
 
-// ── 接待会话的待办注入 ───────────────────────────────────────────
+// ── 没挂项目的对话的待办注入 ───────────────────────────────────────────
 
-describe("runTurn · 接待会话(projectId null)", () => {
+describe("runTurn · 没挂项目的对话(projectId null)", () => {
   it("不注入待办,并如实说明为什么(而不是拼一个空壳)", async () => {
     const { result } = await turn(() => {}, { projectId: null, agentId: "pm" });
     expect(result.pending.injected).toBe(false);
-    expect(result.pending.summary).toContain("接待会话");
+    expect(result.pending.summary).toContain("没挂项目");
   });
 
-  it("接待会话里也能跑完一个回合(不需要项目存在)", async () => {
+  it("没挂项目的对话里也能跑完一个回合(不需要项目存在)", async () => {
     const { result } = await turn((emit) => {
       emit(textDelta("你想做什么?"));
     }, { projectId: null, agentId: "pm" });

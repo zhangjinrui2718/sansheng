@@ -3,7 +3,7 @@
  *
  * ── 这一份从哪来(2026-12-06 · 领域模型重构批 4)──────────────────
  * 前身是 `tests/web/bm-stream.test.ts`(2026-12-05 · 批 1.2):那一版钉的是「业务经理跨项目的
- * 一条流」——`turns` 是接待 + 全部项目归并成的一条流,`projectId` / `sessionId` 只是说话的对象。
+ * 一条流」——`turns` 是没挂项目的对话 + 全部项目归并成的一条流,`projectId` / `sessionId` 只是说话的对象。
  * 批 4 起业务经理页 = **对话历史 + 单条对话**:`turns` 只是当前打开的那条对话的消息,
  * 「当前」只有一样(`conversationId`)。**判据一条条迁过来,只换键**:
  *
@@ -25,7 +25,7 @@
  *     读对话列表(`entities/conversations.ts` 的 `projectConversationIdOf`,
  *     回归 tests/web/conversations-entity.test.ts);
  *   · 「过滤之下别的项目里收口的本地轮不丢」—— `turns` 里不再有别的项目的轮;
- *   · 「立项:接待的消息被搬进了新项目 ⇒ 整页重取」—— 立项**不再搬消息**(这条对话自己变成
+ *   · 「立项:没挂项目的对话的消息被搬进了新项目 ⇒ 整页重取」—— 立项**不再搬消息**(这条对话自己变成
  *     项目对话;回归 tests/web/context-pointer-hygiene.test.ts)。
  *
  * 服务端那一半(预筛 / 两个方向的游标)在 `tests/platform/bm-read-faces.test.ts`;

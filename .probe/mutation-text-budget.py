@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 TEXT_BUDGET = ROOT / "tests/web/text-budget.test.ts"
 ANNOTATION = ROOT / "tests/web/annotation-budget.test.ts"
-WORKS = ROOT / "web/src/routes/Works.tsx"
+WORKS = ROOT / "web/src/features/works/WorksSection.tsx"
 # M2 的落点(2026-12-05 改):原先在成员页的页签上,那排页签 2026-11-20 就删了 ⇒ 锚点
 # 早已找不到、这条变异一直没施加(实跑才看出来)。换到一个稳定存在的行:左栏项目行的属性列表。
 RAIL = ROOT / "web/src/components/shell/HistoryRail.tsx"

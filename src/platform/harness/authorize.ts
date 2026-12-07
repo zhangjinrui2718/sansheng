@@ -193,23 +193,24 @@ const TARGETED_CAPS: ReadonlySet<Capability> = new Set<Capability>([
   "collab.escalate",
 ]);
 
-// ── 接待模式:第一个项目之前 ─────────────────────────────────────
+// ── 没挂项目的上下文(`project === null`)──────────────────────────────
 
 /**
- * **接待模式** = `project === null`,即「会话还没有项目」。
+ * **没挂项目的上下文** = `project === null`:这次求解 / 调用没有挂在任何项目上
+ * (对话没挂项目,调用里也没带 `projectId`)。
  *
- * 它对应的是那条 `project_id IS NULL` 的接待会话(全局唯一一条,见
- * `migrations/012_intake_session.sql`):甲方在这里与业务经理把诉求谈清楚,
- * 谈拢了由**业务经理**调 `project_open` 立项 —— 而不是让甲方填一张
- * 「创建项目」表单(那等于让甲方替业务经理立项,业务经理在整件事里没有位置)。
+ * 2026-12-06 之前这里叫「接待模式」,对应库里全局唯一一条「接待会话」
+ * (`migrations/012_intake_session.sql`;043 起没挂项目的对话可以有很多条,那个前提没了)。
+ * 名字退了、名单还在,**只管其余四个角色**(见 `INTAKE_CAPABILITIES` 上面那条 ⚠️):
+ * 业务经理在没挂项目的对话里工具面不收窄,立项也不再是它的唯一出口。
  *
  * ── 这份名单是怎么定的(不是照抄谁)────────────────────────────
  *
  * 判据只有一条:**这个能力的工具需不需要 `ctx.project`**。
  * 四个 `ROLE_SPECS[*].ceiling` 里,业务经理是唯一 clientFacing、也是唯一持有
- * `project.open` 的角色,所以实际的接待工具面就是下面这三个能力的展开:
+ * `project.open` 的角色,所以在没有项目的上下文里能给的只有下面这三个能力的展开:
  *
- *   - `project.open`   —— 立项这个动作本身就是接待模式的出口。它只需要
+ *   - `project.open`   —— 立项不需要项目。它只需要
  *                         db / newId / now / ctx.agent,**不读 ctx.project**
  *                         (见 tools/project.ts 的 project_open)。
  *   - `memory.read` / `memory.write` —— 记忆是关于**用户**的、跨项目
@@ -222,10 +223,9 @@ const TARGETED_CAPS: ReadonlySet<Capability> = new Set<Capability>([
  *     全部按 project_id 归属,`needsActiveProject()` 已把这一类挡住。
  *   - `client.ask` / `client.message` —— **这一条是刻意的**:`ask_client` 落的
  *     `client_question` 是**工件**,而 `artifacts.project_id` 是 NOT NULL。
- *     接待阶段没有项目可挂,所以澄清只能走**正常对话**。
- *     (「候选项 + 倾向」那套纪律是**项目内**结构化决策的纪律,不是接待阶段的。)
- *   - `code.*` —— 业务经理的 ceiling 里没有它,而接待会话的 agent 固定是业务经理
- *     (宿主接线),所以这一族不在接待模式的实际工具面上。
+ *     没有项目可挂,所以澄清只能走**正常对话**。
+ *     (「候选项 + 倾向」那套纪律是**项目内**结构化决策的纪律。)
+ *   - `code.*` —— 业务经理的 ceiling 里没有它,所以在没有项目的上下文里没人拿得到这一族。
  */
 /**
  * ⚠️ **领域模型重构批 5(2026-12-06)起,这份名单只管其余四个角色。** 面向甲方的角色(只有业务经理)
@@ -240,7 +240,7 @@ const INTAKE_CAPABILITIES: ReadonlySet<Capability> = new Set<Capability>([
 ]);
 
 /**
- * 接待模式下这条能力可用吗。
+ * 没挂项目的上下文下这条能力可用吗。
  *
  * **导出**是为了让 `tools/registry.ts` 的调用期门用同一份判定 —— 求解期给过的
  * 工具面不构成「调用一定合法」的理由(会话可能是旧形态下建的)。
@@ -249,7 +249,7 @@ export function isIntakeCapability(cap: Capability): boolean {
   return INTAKE_CAPABILITIES.has(cap);
 }
 
-/** 接待模式的能力面(报告 / 报错文案用;顺序稳定,便于断言)。 */
+/** 没挂项目的上下文的能力面(报告 / 报错文案用;顺序稳定,便于断言)。 */
 export function intakeCapabilities(): readonly Capability[] {
   return CAPABILITIES.filter((c) => INTAKE_CAPABILITIES.has(c));
 }
@@ -302,9 +302,8 @@ export function capabilityOfTool(tool: string): Capability | undefined {
 /**
  * 求解一个 Agent 在某个项目里的有效工具面。
  *
- * `project === null` = **接待模式**(第一个项目之前,见 `INTAKE_CAPABILITIES`)。
- * 此时 scope 门只放行项目无关的能力,`project.open` 是其中之一 —— 否则
- * 业务经理永远开不了第一个项目。
+ * `project === null` = **没挂项目的上下文**(见 `INTAKE_CAPABILITIES`)。此时对业务经理
+ * **不收窄**(规则 0,领域模型重构批 5);对其余角色 scope 门只放行项目无关的能力。
  *
  * ── 粒度:工具级,不是能力级 ────────────────────────────────────
  *
@@ -432,9 +431,9 @@ function scopeGateAtSolve(
           code: "scope",
           subject: cap,
           reason:
-            `接待会话里还没有项目,不能调「${cap}」—— ask_client 落的 client_question 是` +
-            `**工件**,而工件必须挂 project_id。接待阶段的澄清直接写在回复里(那是正常对话),` +
-            `谈拢之后用 project_open 立项,项目内的结构化决策再走 ask_client`,
+            `这次求解没有挂在任何项目上,「${cap}」给不了 —— ask_client 落的 client_question 是` +
+            `**工件**,而工件必须挂 project_id。没有项目时澄清只能走正常对话;` +
+            `立项是业务经理的事(project_open),项目内的结构化决策再走 ask_client`,
         },
       };
     }
@@ -444,8 +443,8 @@ function scopeGateAtSolve(
         code: "scope",
         subject: cap,
         reason:
-          `能力「${cap}」需要项目作用域,而当前是接待会话(还没有项目)。` +
-          `接待模式可用的能力只有:${intakeCapabilities().join(" / ")}`,
+          `能力「${cap}」需要项目作用域,而这次求解没有挂在任何项目上(没挂项目的上下文)。` +
+          `这个角色在没有项目时可用的能力只有:${intakeCapabilities().join(" / ")}`,
       },
     };
   }
@@ -500,7 +499,7 @@ export function scopeGateAtCall(cap: Capability, agent: Agent, project: Project 
 export interface CallContext {
   readonly agent: Agent;
   /**
-   * 当前项目。**可空** = 接待会话(第一个项目之前)。
+   * 当前项目。**可空** = 没挂项目的对话(第一个项目之前)。
    *
    * 这里不写「不可达」的假设:调用期门必须自己处理 `project === null`,
    * 而不是依赖「求解期已经挡过了」—— 那正是求解期与调用期分两道的理由。
@@ -575,8 +574,8 @@ export function authorizeCall(
         },
       };
     }
-    // 接待会话里没有项目,也就没有「项目内的目标」可指。
-    // 这一条在今天的接待能力面上不可达(INTAKE_CAPABILITIES 不含 collab.*),
+    // 没挂项目的对话里没有项目,也就没有「项目内的目标」可指。
+    // 这一条在今天的没挂项目时的能力面上不可达(INTAKE_CAPABILITIES 不含 collab.*),
     // 但门必须自己判断,而不是假设调用方不会走到这里。
     if (ctx.project === null) {
       return {
@@ -584,7 +583,7 @@ export function authorizeCall(
         denial: {
           code: "scope",
           subject: capability,
-          reason: `接待会话里没有项目,无法指定项目内的通信目标`,
+          reason: `这次调用没有挂在任何项目上,无法指定项目内的通信目标`,
         },
       };
     }

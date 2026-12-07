@@ -65,7 +65,7 @@ const itT = (name: string, fn: () => Promise<void>): void => {
 
 interface Turn {
   readonly projectId: string | null;
-  /** 这个回合是**哪个角色**的(从注入的项目上下文里读;接待会话没有上下文 ⇒ null) */
+  /** 这个回合是**哪个角色**的(从注入的项目上下文里读;没挂项目的对话没有上下文 ⇒ null) */
   readonly role: string | null;
   readonly workId: string | null;
   readonly text: string;
@@ -92,7 +92,7 @@ interface Harness {
   readonly blockedRole: Set<string>;
   /** 只卡某个项目的某一条工作项回合(`项目 → 工作项`) */
   readonly blockedWork: Map<string, string>;
-  /** 接待会话的回合也卡住(它没有 projectId 可用) */
+  /** 没挂项目的对话的回合也卡住(它没有 projectId 可用) */
   blockIntake: boolean;
   /** 卡住的回合:键 → 等待者 FIFO */
   readonly waiters: Map<string, Array<() => void>>;
@@ -867,10 +867,10 @@ describe("活 2 · usage 接线(`turn_usage.session_id` + `usage_recorded`)", ()
     expect(usage?.sessionId, "事件里也带那条会话 —— 与库里那一行同一件事").toBe(row.session_id);
   });
 
-  itT("接待会话回合:project_id 为 NULL;`session_id` 的实际取值**如实钉住**", async () => {
+  itT("没挂项目的对话回合:project_id 为 NULL;`session_id` 的实际取值**如实钉住**", async () => {
     const s = await startHost();
     const db = s.db();
-    ensureOrg(db, 1); // 接待会话也要有组织(否则会话建不出来)
+    ensureOrg(db, 1); // 没挂项目的对话也要有组织(否则会话建不出来)
     h.emitUsage = true;
 
     s.send({ type: "send", conversationId: null, content: "我想做个东西" });
@@ -882,19 +882,19 @@ describe("活 2 · usage 接线(`turn_usage.session_id` + `usage_recorded`)", ()
     const row = db
       .prepare(`SELECT project_id, session_id FROM turn_usage WHERE agent_id = 'bm'`)
       .get() as { project_id: string | null; session_id: string | null };
-    expect(row.project_id, "接待会话的真语义:还没有项目").toBeNull();
-    // ⚠️ **实测**:接待会话在回合开始**之前**就已经有会话行了(`handleUserMessage`
+    expect(row.project_id, "没挂项目的对话的真语义:还没有项目").toBeNull();
+    // ⚠️ **实测**:没挂项目的对话在回合开始**之前**就已经有会话行了(`handleUserMessage`
     // 先 `ensureSession` 再跑回合),所以按「宿主两处调用点各传一个 sessionId」接线
-    // 之后,这一格**不是** NULL —— 而是**那条接待会话自己的 id**。
-    // 也就是说 018 注释里的「NULL = 接待会话(还没有会话行)」在今天的接线之后
-    // **不再由接待会话产生**;NULL 只剩「调用方没传」(已不存在)与「那条会话已被删」
+    // 之后,这一格**不是** NULL —— 而是**那条没挂项目的对话自己的 id**。
+    // 也就是说 018 注释里的「NULL = 没挂项目的对话(还没有会话行)」在今天的接线之后
+    // **不再由没挂项目的对话产生**;NULL 只剩「调用方没传」(已不存在)与「那条会话已被删」
     // (无外键,值不会被抹掉 —— 只会留一个指向已删行的 id)。
     // 这条断言钉的是**事实**,不是期望:要它变成 NULL 得改接线(见报告)。
     const intakeSession = (
       db.prepare(`SELECT id FROM project_sessions WHERE project_id IS NULL`).get() as
         | { id: string } | undefined
     )?.id;
-    expect(intakeSession, "接待会话行真的存在 —— 这就是 session_id 非 NULL 的原因").toBeTruthy();
+    expect(intakeSession, "没挂项目的对话行真的存在 —— 这就是 session_id 非 NULL 的原因").toBeTruthy();
     expect(row.session_id).toBe(intakeSession);
   });
 });

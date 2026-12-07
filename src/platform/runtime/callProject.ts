@@ -14,7 +14,11 @@
  * 挂的项目。项目是否存在、它是不是这个角色的成员、项目还在不在进行中,都不在这里判 ——
  * 那是 `buildToolContext` 与 `scopeGateAtCall` 的事(各只有一处判据)。
  *
- * ⚠️ **其余四个角色一字不改**:`clientFacing === false` 时参数原样透传、项目就是对话挂的那个。
+ * **其余四个角色:一次会话属于一个项目。** 它们的项目永远是这条对话挂的那个;调用参数里点名了
+ * **别的**项目 ⇒ 拒(2026-12-07)。在此之前只有 `board_list` / `board_write` 自己带这道闸,另外 13 个
+ * 自带 `projectId` 的工具对它们是「参数指向哪个项目就读写哪个项目」,不校验成员 —— 同一条规则
+ * (「真需要跨项目时那该是另一个会话」,见 `tools/blackboard.ts` 那道闸的注释)只有两个工具在守。
+ * 现在`resolveCallProject` 一处守全部;那两道旧闸留着作纵深防御(直接派发不经会话包装层时还在)。
  */
 import { Kind, Type, type TObject, type SchemaOptions } from "@sinclair/typebox";
 import type { PlatformTool } from "../tools/types.js";
@@ -78,7 +82,7 @@ export interface CallProjectInput {
   readonly args: Readonly<Record<string, unknown>>;
   /** 这条对话挂的项目;`null` = 没挂项目。 */
   readonly conversationProjectId: string | null;
-  /** 面向甲方的角色才读参数里的 `projectId`;其余角色原样透传。 */
+  /** 面向甲方的角色才按参数里的 `projectId` 换项目;其余角色点名别的项目会被拒(见函数注释)。 */
   readonly clientFacing: boolean;
   /** 这个工具自己的参数里声明了 `projectId` —— 那就不剥,留给工具自己读。 */
   readonly toolDeclaresProjectId: boolean;
@@ -92,18 +96,41 @@ export type CallProjectResolution =
       /** 真正交给工具的参数。 */
       readonly args: Readonly<Record<string, unknown>>;
     }
-  | { readonly ok: false; readonly message: string };
+  | {
+      /** `invalid_args` = 参数形状不对(改了就能重试);`denied` = 这次调用不该发生在那个项目上。 */
+      readonly ok: false;
+      readonly code: "invalid_args" | "denied";
+      readonly message: string;
+    };
 
 /**
  * 解出这次调用挂在哪个项目,并给出交给工具的参数。
  *
- *   · 不是面向甲方的角色 ⇒ 项目 = 对话挂的,参数原样(它的 schema 里也没有这个参数);
+ *   · **不是面向甲方的角色**(其余四个)⇒ 项目 = 对话挂的,参数原样 —— 除非点名了**别的**项目:
+ *     那是拿错了 id(首跑真机实测过:模型对着一个可选参数自己猜了一个),拒,并说清这条会话属于谁。
+ *     没带、空串、恰好是自己这个项目 ⇒ 都当没带(与工具自己的读法 `?? 当前项目` 一致);
  *   · 没带 `projectId` ⇒ 项目 = 对话挂的,参数原样;
  *   · 带了 ⇒ 它必须是**非空字符串**(存在与否由 `buildToolContext` 判),项目 = 它;
  *     这个 `projectId` 不是工具自己声明的 ⇒ 从参数里剥掉(工具不认识它,不该看见)。
  */
 export function resolveCallProject(input: CallProjectInput): CallProjectResolution {
   if (!input.clientFacing) {
+    const named = input.args[CALL_PROJECT_ARG];
+    if (
+      input.conversationProjectId !== null
+      && typeof named === "string"
+      && named !== ""
+      && named !== input.conversationProjectId
+    ) {
+      return {
+        ok: false,
+        code: "denied",
+        message:
+          `本次会话属于项目 ${input.conversationProjectId},不能办项目 ${named} 的事。` +
+          "要办当前项目就别带 projectId(它是可选的,缺省即当前项目);" +
+          "别的项目的事由那个项目里的会话去办",
+      };
+    }
     return { ok: true, projectId: input.conversationProjectId, args: input.args };
   }
   const raw = input.args[CALL_PROJECT_ARG];
@@ -111,7 +138,7 @@ export function resolveCallProject(input: CallProjectInput): CallProjectResoluti
     return { ok: true, projectId: input.conversationProjectId, args: input.args };
   }
   if (typeof raw !== "string" || raw === "") {
-    return { ok: false, message: "projectId 必须是项目的 id(非空字符串;有哪些项目用 project_list 查)" };
+    return { ok: false, code: "invalid_args", message: "projectId 必须是项目的 id(非空字符串;有哪些项目用 project_list 查)" };
   }
   if (input.toolDeclaresProjectId) {
     return { ok: true, projectId: raw, args: input.args };

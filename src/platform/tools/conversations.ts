@@ -27,7 +27,9 @@
  * 挂了项目的对话按 `projectId` 参数筛。
  */
 import { Type } from "@sinclair/typebox";
-import { CLIENT_FACING_TODO_KINDS } from "@shared/types/platform.js";
+// ⚠️ **值**导入 ⇒ 相对路径,不是 `@shared/*`(别名只在编译期解析,发到 dist 的 JS 里 Node 认不出)。
+// 哨兵:`tests/platform/runtime-imports.test.ts`。
+import { CLIENT_FACING_TODO_KINDS } from "../../../shared/types/platform.js";
 import { ROLE_SPECS } from "../identity/role.js";
 import { getAgent } from "../storage/repo/agents.js";
 import { firstClientMessageOf, listConversations, type ConversationCard } from "../storage/repo/conversations.js";

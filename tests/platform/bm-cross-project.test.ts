@@ -35,12 +35,13 @@ import { SqliteMemory } from "../../src/platform/memory/sqliteMemory.js";
 import { createGitWorkspace } from "../../src/platform/workspace/git.js";
 import type { ClientChannel } from "../../src/platform/client/port.js";
 import { createPlatformSession, type CreateSessionFn } from "../../src/platform/runtime/agentRuntime/pi/session.js";
+import { declaresProjectId } from "../../src/platform/runtime/callProject.js";
 import { buildToolContext, type RuntimeDeps } from "../../src/platform/runtime/assembly.js";
 import { dispatch } from "../../src/platform/tools/registry.js";
 import { renderProjectContext } from "../../src/platform/runtime/projectContext.js";
 import { runTurn } from "../../src/platform/runtime/turn.js";
 import { paramNames } from "../../src/platform/runtime/agentRuntime/pi/toolsAdapter.js";
-import { ALL_TOOLS, expandCapabilities, isSdkToolName } from "../../src/platform/harness/capability.js";
+import { ALL_TOOLS, expandCapabilities, isSdkToolName, type ToolName } from "../../src/platform/harness/capability.js";
 import { PROJECT_ROLES, ROLE_SPECS } from "../../src/platform/identity/role.js";
 import { TOOL_INDEX } from "../../src/platform/tools/registry.js";
 import { isExchangeRow } from "../../src/platform/tools/conversations.js";
@@ -365,7 +366,7 @@ describe("挂在项目上的对话 · 缺省是对话挂的项目,带了才是�
   });
 });
 
-describe("其余四个角色一字不改", () => {
+describe("其余四个角色:一次会话属于一个项目(点名别的项目一律拒)", () => {
   it("工具定义里没有被包进 projectId(原本没有的仍然没有,原本有的还只有那一个)", async () => {
     for (const role of ORG) {
       if (role === "business_manager") continue;
@@ -392,8 +393,8 @@ describe("其余四个角色一字不改", () => {
   });
 
   it("会话建好之后被移出项目 ⇒ 逐调用重新校验拦住,且**不附**给业务经理的那句「下一步」", async () => {
-    // 只有这条路能让其余角色的调用走到「组装上下文被拒」:它的调用不会点名别的项目(参数原样透传),
-    // 而 `project_read({ projectId: 别的 })` 是工具自己回 not_found,根本不经过那里。
+    // 这条路上调用没有点名别的项目(不带 projectId),走的是「组装上下文被拒」那一道;
+    // 点名别的项目在它之前就被 `resolveCallProject` 拒了(下面几条),根本到不了这里。
     const pm = await session(ids.project_manager, "p1");
     removeMember(db, "p1", ids.project_manager, T0 + 5);
     const r = await pm.call("board_list", {});
@@ -404,12 +405,62 @@ describe("其余四个角色一字不改", () => {
     expect(r.text).not.toContain("查到正确的 id");
   });
 
-  it("项目经理往别的项目写仍被那道旧闸拦住 —— 业务经理的跨项目不是顺手给所有人的", async () => {
+  it("项目经理往别的项目写被拦住 —— 业务经理的跨项目不是顺手给所有人的", async () => {
     const pm = await session(ids.project_manager, "p1");
     const r = await pm.call("board_write", { projectId: "p2", kind: "note", title: "t", body: "b" });
     expect(r.ok, r.text).toBe(false);
+    expect(r.code).toBe("denied");
     expect(r.text).toContain("本次会话属于项目 p1");
     expect(listArtifacts(db, "p2")).toHaveLength(0);
+  });
+
+  it("**全量**:其余四个角色工具面上每一个自带 projectId 的工具,从 p1 的会话里点名 p2 ⇒ 一律拒(读与写都一样),p2 里什么都没落", async () => {
+    for (const role of ORG) {
+      if (role === "business_manager") continue;
+      const h = await session(ids[role]!, "p1");
+      const names = expandCapabilities(ROLE_SPECS[role].ceiling)
+        .filter((name): name is ToolName => TOOL_INDEX.has(name as never))
+        .filter((name) => declaresProjectId(TOOL_INDEX.get(name)!));
+      expect(names.length, `${role} 的工具面上自带 projectId 的工具`).toBeGreaterThan(0);
+      for (const name of names) {
+        const r = await h.call(name, { projectId: "p2" });
+        expect(r.ok, `${role} 的 ${name}:${r.text}`).toBe(false);
+        expect(r.code, `${role} 的 ${name}`).toBe("denied");
+        expect(r.text, `${role} 的 ${name}`).toContain("本次会话属于项目 p1");
+        expect(r.text, `${role} 的 ${name}`).toContain("不能办项目 p2 的事");
+      }
+    }
+    // 读的工具没读成(不靠返回内容判断),写的工具没写进去
+    expect(db.prepare("SELECT COUNT(*) AS n FROM works WHERE project_id = 'p2'").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM blockers WHERE project_id = 'p2'").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM change_requests WHERE project_id = 'p2'").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM asks WHERE project_id = 'p2'").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM artifacts WHERE project_id = 'p2'").get()).toEqual({ n: 0 });
+  });
+
+  it("带的恰好是自己这个项目 ⇒ 不被这道闸拦(与不带一样,照常办;`board_*` 那道旧闸也不误伤)", async () => {
+    const pm = await session(ids.project_manager, "p1");
+    const w = await pm.call("board_write", { projectId: "p1", kind: "note", title: "自己项目的", body: "b" });
+    expect(w.ok, w.text).toBe(true);
+    expect(listArtifacts(db, "p1").map((a) => a.title)).toEqual(["自己项目的"]);
+    const read = await pm.call("project_read", { projectId: "p1" });
+    expect(read.ok, read.text).toBe(true);
+    expect(read.text).toContain("# 一期(p1)");
+  });
+
+  it("空串当没带(与工具自己的读法 `?? 当前项目` 一致),不是「点名了别的项目」", async () => {
+    const pm = await session(ids.project_manager, "p1");
+    const r = await pm.call("board_write", { projectId: "", kind: "note", title: "空串", body: "b" });
+    expect(r.ok, r.text).toBe(true);
+    expect(listArtifacts(db, "p1").map((a) => a.title)).toEqual(["空串"]);
+  });
+
+  it("业务经理不受这道闸约束:同一个工具、同一种调用,它点名 p2 就办在 p2", async () => {
+    const bm = await session(ids.business_manager, "p1");
+    const r = await bm.call("board_write", { projectId: "p2", kind: "note", title: "业务经理的", body: "b" });
+    expect(r.ok, r.text).toBe(true);
+    expect(listArtifacts(db, "p2").map((a) => a.title)).toEqual(["业务经理的"]);
+    expect(listArtifacts(db, "p1")).toHaveLength(0);
   });
 });
 

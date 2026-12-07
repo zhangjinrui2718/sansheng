@@ -14,7 +14,7 @@
  *   · 每个 `web/src` 的 `.ts/.tsx`,剥掉注释与 import 之后数中文字符;
  *   · 注释里的字不算(那是给读代码的人的,`annotation-budget.test.ts` 管屏上那部分);
  *   · **豁免两处**:`lib/glossary.ts`(出处/判据的唯一落点 —— 29 条逐条有
- *     `?` 读者,由 `annotation-budget` 判据 ⑤ 钉)与 `routes/About.tsx`
+ *     `?` 读者,由 `annotation-budget` 判据 ⑤ 钉)与 `features/about/AboutPage.tsx`
  *     (说明书的唯一落点,逐条内容由 `about-page.test.ts` 钉)。
  *     豁免 ≠ 不管:那两个文件的每一行都有**逐条**的测试,比这里的总量更严。
  *
@@ -54,7 +54,7 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 /** 出处/判据与说明书有它们自己的家 —— 这两处的字量由逐条测试管,不在这里管。 */
-const EXEMPT = new Set(["lib/glossary.ts", "routes/About.tsx"]);
+const EXEMPT = new Set(["lib/glossary.ts", "features/about/AboutPage.tsx"]);
 
 const cjkCount = (s: string): number => (s.match(/[\u4e00-\u9fff]/g) ?? []).length;
 
@@ -125,7 +125,9 @@ const BASELINE: Record<string, number> = {
   // 状态/飞书地址/查看正文/验收/裁决历史、三种空态与「飞书此刻连不上」一行。没有悬停。
   // 2026-12-05(领域模型重构批 1):208 → 188(−20)—— 成为项目详情的「交付物」分段:
   // 页标题退场(在详情页头),左边只留「交付物」+ 一个 `?`(词汇表条目换了读者)。
-  "features/deliverables/DeliverableBoard.tsx": 188,
+  // 2026-12-07(评审):188 → 180(−8)—— 「未验收 · 项目已收口」这句话搬进判据层
+  // (`deliverableVerdictOf`,与「工件」页同一份;总量不变,只是换了住处)。
+  "features/deliverables/DeliverableBoard.tsx": 180,
   // ── 2026-12-05(领域模型重构批 1):项目 = 列表 → 点开看详情(`features/projects/`)。──
   // 用户新增的一屏:**列表页**(93:每行 = 名字 + 徽标 + 目标摘要 + 计数,「+ 谈新项目」,
   // 空 / 加载 / 读不到三种状态)+ **详情外壳**(36:回列表、分段页签、「对话」入口)+
@@ -142,7 +144,9 @@ const BASELINE: Record<string, number> = {
   // (原先是折叠在汇总里的,现在它住在「记录」分段,要自己立标题)。
   "features/projects/ProjectOverview.tsx": 73,
   "features/projects/ProjectRecords.tsx": 475,
-  "features/projects/Cost.tsx": 124,
+  // 2026-12-07(评审):124 → 134(+10)—— 「成本详单」的标题与空态写明窗口(「最近 N 天」):
+  // 详单只取最近 7 天,而概览的全历史写着 26 回合,空态却只说「没有详单」,两处对不上。
+  "features/projects/Cost.tsx": 134,
   "features/chat/StreamFacts.tsx": 24,
   "features/chat/ThinkingBlock.tsx": 25,
   "features/chat/ToolCallCard.tsx": 0,
@@ -159,7 +163,7 @@ const BASELINE: Record<string, number> = {
     // 甲方在手机上点开的就是它,验收该先看的是它而不是沙箱里的正文)。
   "components/deliverable/AcceptancePanel.tsx": 13,
   "components/deliverable/CodeService.tsx": 468,
-  // 2026-11-20(v5 Wave B):从 routes/Works.tsx 搬出(流内展开共用一份),
+  // 2026-11-20(v5 Wave B):从 features/works/WorksSection.tsx 搬出(流内展开共用一份),
   // 裸 <pre> 换 markdown;三态判据逐字继承。
   "components/deliverable/ArtifactTextBody.tsx": 53,
   // 2026-11-20(v5 Wave B):流内展开的正文挂载点(按 bodyMode 分发;只有正文,
@@ -179,7 +183,7 @@ const BASELINE: Record<string, number> = {
   // 与入口链接 —— 是搬家,不是删文案。
   "components/members/RoleHarness.tsx": 332,
   "components/members/ToolTable.tsx": 84,
-  // ── 2026-11-14:「Harness 管理」(routes/HarnessManage.tsx)把可复用件抽成
+  // ── 2026-11-14:「Harness 管理」(features/harness/HarnessManagePage.tsx)把可复用件抽成
   //    components/harness/ 四份 —— 逐文件登记:
   //    judgments 144(纯判据,大部分是从 RoleHarness 搬来的措辞)+ PromptUnitEditor
   //    395(编辑器,逐字搬来)+ Blocks 265(告警 / 工具面 / 常量,逐字搬来;
@@ -197,7 +201,7 @@ const BASELINE: Record<string, number> = {
   "components/harness/useOwnKit.ts": 0,
   //    HarnessManage 139:新页面的屏上字数(段落标题 / 全局状态 / 左列与三段骨架;
   //    状态词全部来自共享判据,这里没有第二套)。四项合计 +245 = 总量基线的增量。
-  "routes/HarnessManage.tsx": 139,
+  "features/harness/HarnessManagePage.tsx": 139,
   "components/relations/RelationsRail.tsx": 9,
   // 2026-11-13:供应商切换历史折叠段(343 → 397,+54,逐项斟酌过:摘要 9 +
   // 空态 17 + kind 标签 8 + `what` 4 + 「审计聚合,非结构化遥测」一句 16)。
@@ -206,7 +210,10 @@ const BASELINE: Record<string, number> = {
   // 2026-12-04(按角色配模型):374 → 395(+21,「各角色用哪个模型」那一段:标题 +
   // 一句「没选的角色跟随「当前」」+ 「跟随默认」)。这一段是设置页里**唯一**能配
   // 「研究员用强模型 / 工程师用小模型」的地方,不能省;回归 tests/platform/role-models.test.ts。
-  "components/settings/SettingsPanel.tsx": 395,
+  // 2026-12-07(评审):395 → 426(+31)—— 改工作目录**要重启才生效**,而回执原来写
+  // 「下次发消息生效」(假话):回执改口(+11)+ 字段底下常显「重启前实际在用的是 …」(+20)。
+  // 回归 tests/web/settings-cwd-restart.test.ts、tests/platform/settings-cwd.test.ts。
+  "components/settings/SettingsPanel.tsx": 426,
   // 2026-11-27(职责,039):设置页「职责」那一段 —— 建职责是它在前端唯一的写面,这一段的字
   // 就是用户看到的全部:表单七个标签、每张卡的「目标 / 下次开工 / 最近一轮 / 必须先问你」
   // 四行、三个按钮。没有悬停、没有解释段(说明在词汇表 settings.duties)。
@@ -287,7 +294,10 @@ const BASELINE: Record<string, number> = {
   "entities/questionScope.ts": 0,
   // 2026-11-29(交付物放到飞书,041):交付物五步的名字与两句说明(「还没放到飞书」两种)——
   // 交付物页与工件序列行共用的那一份判据。
-  "entities/deliverables.ts": 38,
+  // 2026-12-07(评审):38 → 46(+8)—— 「未验收 · 项目已收口」从交付物页搬到这里:
+  // 裁决态那一行说什么 / 什么颜色 / 能不能表态收成一份(`deliverableVerdictOf`)。
+  // 此前「工件」页不读 `projectClosed`,在已收口的项目里照旧写「待你验收」并给「验收」按钮。
+  "entities/deliverables.ts": 46,
   "lib/relations.ts": 107,
   "app/router.ts": 0,
   "shared/lib/scroll.ts": 0,
@@ -314,7 +324,7 @@ const BASELINE: Record<string, number> = {
   // components/members/activity.ts(板与面板共用;下面三条新账)。
   // 2026-12-05(领域模型重构批 1):611 → 599(−12)—— 成为项目详情的「成员」分段:
   // 页标题、项目名与返回链接退场(在详情页头)。
-  "routes/Members.tsx": 599,
+  "features/members/MembersSection.tsx": 599,
   // 活动判据(欠什么/为什么在跑/年龄)—— MemberCard 与 MemberPane 共用。
   // 2026-11-27(职责,039):190 → 204(+14,新待办名「职责到点:开工列功课 / 收工写自省」
   // —— 成员页是内部视图,待办名必须逐条有中文读法,否则显示英文)。
@@ -326,7 +336,7 @@ const BASELINE: Record<string, number> = {
   "components/members/MemberCard.tsx": 104,
   // 2026-11-17(S-F):358 → 364(+6,分段控件的三个标签「画像/碎片/语料」——
   // 三段收成分段控件后,标签是新 UI 的必需字;总量靠 S-A/S-C 的删减净下降)。
-  "routes/Memory.tsx": 364,
+  "features/memory/MemoryPage.tsx": 364,
   // routes/ProjectDetail.tsx(666)于 2026-12-05(领域模型重构批 1)拆成
   // features/projects/ProjectOverview.tsx + ProjectRecords.tsx(见那一节)。
   // 2026-11-17(S-D):1527 → 1535(+8,视图切换的三个标签「推进/依赖/工件关系」——
@@ -337,7 +347,10 @@ const BASELINE: Record<string, number> = {
   // (markdown 化,流内展开共用)。
   // 2026-12-05(领域模型重构批 1):1235 → 1214(−21)—— 成为项目详情的「工作项」分段:
   // 页标题与范围下拉(「项目」+ 选项文案)退场,项目从地址来。
-  "routes/Works.tsx": 1214,
+  // 2026-12-07(评审):1214 → 1222(+8)—— 工作项面板里那枚裁决标签在已收口的项目上不再说
+  // 「等你验收」,改陈述事实并带一句悬停(+13);「详情」的悬停从接口说明
+  // (「按 id 拉 GET /api/artifacts/:id…」)换成一句人话(−5)。
+  "features/works/WorksSection.tsx": 1222,
   // routes/Deliverables.tsx(0)于 2026-12-05(领域模型重构批 1)删除:交付物成为项目详情的
   // 一个分段,分段入口(DeliverablesSection)在 features/deliverables/DeliverableBoard.tsx。
   // 2026-12-05(业务经理那条流,批 1.2):111 → 134(+23,只有一句 —— 回执超时那句
@@ -362,7 +375,7 @@ const BASELINE: Record<string, number> = {
 const TOTAL_BASELINE = Object.values(BASELINE).reduce((a, b) => a + b, 0);
 
 describe("可见文字预算:屏上的中文只许减不许增", () => {
-  it("① 每个文件 ≤ 基线,总量 ≤ 10838", () => {
+  it("① 每个文件 ≤ 基线,总量 ≤ 10887", () => {
     const over: string[] = [];
     let total = 0;
     for (const abs of walk(WEB_SRC)) {
@@ -432,7 +445,10 @@ describe("可见文字预算:屏上的中文只许减不许增", () => {
     // BASELINE);对话页收成单条对话 −95(「发给」下拉与四种占位退场)、左栏 −23、
     // 跨项目流的兜底 −8。回归 tests/web/bm-page.test.ts、conversation-rail.test.ts。
     // 同日走查:10,833 → 10,838(+5)—— 页头兜底「对话读不到」(见 `entities/conversations.ts`)。
-    expect(total).toBeLessThanOrEqual(10838);
+    // 2026-12-07(评审):10,838 → 10,887(+49)—— 三处**如实说**:设置页工作目录的重启提示(+31)、
+    // 工作项面板在已收口项目上不再说「等你验收」(+8);交付物页 −8 / 判据层 +8 是同一句搬家;
+    // 成本详单的标题与空态写明窗口(+10)。
+    expect(total).toBeLessThanOrEqual(10887);
   });
 
   it("② 基线表覆盖所有文件(不许有文件悄悄逃出仪器)", () => {
@@ -452,9 +468,9 @@ describe("可见文字预算:屏上的中文只许减不许增", () => {
 
   it("④ 自检:豁免是真的豁免(改了豁免清单要过这两条)", () => {
     expect(EXEMPT.has("lib/glossary.ts")).toBe(true);
-    expect(EXEMPT.has("routes/About.tsx")).toBe(true);
+    expect(EXEMPT.has("features/about/AboutPage.tsx")).toBe(true);
     // 豁免的两个文件确实存在 —— 名字写错会让豁免变成「没人管」。
     expect(walk(WEB_SRC).some((a) => a.endsWith("lib/glossary.ts"))).toBe(true);
-    expect(walk(WEB_SRC).some((a) => a.endsWith("routes/About.tsx"))).toBe(true);
+    expect(walk(WEB_SRC).some((a) => a.endsWith("features/about/AboutPage.tsx"))).toBe(true);
   });
 });

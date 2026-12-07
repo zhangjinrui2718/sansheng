@@ -476,10 +476,10 @@ describe("工具面收窄的整体行为", () => {
   });
 });
 
-// ── 接待模式(project === null)────────────────────────────────────
+// ── 没挂项目的上下文(project === null)────────────────────────────────────
 //
 // 设计 1 §9.2 只写了「一个项目的会话拓扑」,**没写「第一个项目之前」**。
-// 那一段就是接待模式:`project_id IS NULL` 的那条会话(见 migrations/012)。
+// 那一段就是没挂项目的上下文:`project_id IS NULL` 的那条会话(见 migrations/012)。
 // 这几条断言守的是「用户在与项目无关的阶段仍然能与业务经理对话」这件事 ——
 // 它此前不存在,前端的临时处置是一张「创建项目」表单(用户明确反对)。
 
@@ -538,19 +538,19 @@ describe("没挂项目的对话 · 工具面(业务经理不收窄;其余角色�
       const a = agent(role);
       const inProject = new Set(solveToolset(a, ACTIVE).tools);
       for (const t of solveToolset(a, null).tools) {
-        expect(inProject, `${role} 在接待模式下拿到了项目内也没有的 ${t}`).toContain(t);
+        expect(inProject, `${role} 在没挂项目的上下文下拿到了项目内也没有的 ${t}`).toContain(t);
       }
     }
   });
 });
 
-describe("调用期 · 接待模式下的参数级门", () => {
+describe("调用期 · 没挂项目的上下文下的参数级门", () => {
   it("指定项目内通信目标时如实拒绝(而不是拿 null 去查成员)", () => {
     const v = authorizeCall("collab.ask", { targetAgentId: "agent-pm" }, { agent: BM, project: null });
     expect(v.ok).toBe(false);
     if (!v.ok) {
       expect(v.denial.code).toBe("scope");
-      expect(v.denial.reason).toContain("接待会话");
+      expect(v.denial.reason).toContain("没有挂在任何项目上");
     }
   });
 });

@@ -240,7 +240,7 @@ Blocker        open → acknowledged → resolved | deferred | rejected
 |---|---|---|---|
 | **① 模型经工具** | 模型显式调一个平台工具 | **受**(ceiling × scope × writeKind) | `work_create` · `board_write` |
 | **② 协议工具原子写** | 工具的语义本身就是一次通信,记录与动作**同事务落库** | 受(工具自身已授权) | `ask_client` 落 `client_question`(§6.2) |
-| **③ 平台代码** | 状态机维护、接待会话落库、HTTP 面 | **不受** —— 它没有「调用者角色」 | `updateWorkStatus` 维护 `review_state` · `POST /api/projects` |
+| **③ 平台代码** | 状态机维护、对话落库、HTTP 面 | **不受** —— 它没有「调用者角色」 | `updateWorkStatus` 维护 `review_state` · `POST /api/projects` |
 | **④ 平台不提供** | 构造函数存在但零生产调用方 → **事实上没有写路径** | — | `removeMember`(`repo/projects.ts`)· `deleteWork`(`repo/works.ts`)。⚠️ ~~`removeDep`~~ 2026-11-13 移出本行:它现在被 `setWorkDeps` 内部调用,不再是「零调用方」 |
 
 > **判据(写给以后加表的人)**:**每张业务表都要能指出唯一写口。** 现在 `works.status` 有(`updateWorkStatus`);`work_deps` 的生产写口已**收敛到一处** —— `work_create` 与 `work_update` 都经 `setWorkDeps`(`repo/works.ts`,2026-11-13 更正:首版写的「`addDep` + `work_create` 为回滚写的裸 SQL 两个写口」已为假,裸 SQL 已被 `setWorkDeps` 取代,`addDep` / `removeDep` 只是它的内部步骤)。
@@ -600,7 +600,7 @@ artifact_links = 0 · asks = 0 · schema_version 最新 = 15
 | `message_start.agentId` | 前端**建轮**的唯一入口(`chat.ts:340-355`) | ✅ **加** |
 | `tool_start.agentId` | `tool_start` **自己也能建轮** —— `get().currentTurn ?? newTurn(e.messageId, "assistant")`(`chat.ts:394`) | ✅ **加** |
 | `delta` / `thinking_delta` / `message_end` / `tool_end` 上的 `agentId` | **没有** —— 它们全部追加到**当前那一轮**(`chat.ts:357-408`),而当前那一轮是被 `message_start` / `tool_start` 建出来的 ⇒ 身份在**建轮**那一刻就定了 | ❌ **不加** |
-| `speakerRole: ProjectRole` | 没有独立读者:可由 `agentId → agents.role` 推出,而前端已经拿得到 `MemberView.role`(`routes/Members.tsx:78`) | ❌ **拒** |
+| `speakerRole: ProjectRole` | 没有独立读者:可由 `agentId → agents.role` 推出,而前端已经拿得到 `MemberView.role`(`features/members/MembersSection.tsx:78`) | ❌ **拒** |
 | `channel: "client" \| "internal"` | 没有独立读者:它是 `clientFacing` 的派生值,而 `clientFacing` 已在 `GET /api/harness`(`Members.tsx:107` 就在读) | ❌ **拒** |
 
 **拒 `speakerRole` / `channel` 的三条具体理由**(不是口味问题):
@@ -620,7 +620,7 @@ tool_start      { projectId, messageId, agentId: string | null, tool: WsToolInfo
 - **类型上必填,不是可选。** 可选 = 「填不填都行」,而漏填的表现是前端把它当**无名助手**(静默);必填之后 4 个构造点各自必须说清是谁,而 TS 会把它们全点出来。这与 `markWorkReviewed` 的取舍同源:宁可多要一次显式声明,不要一个可以省略的身份。
 - **⚠️ 一处已有的第二真相**:`tell_client` 那条播报在 `hub.ts:259` 把作者**写死成 `agentId: "bm"`**,不经 `ctx.agent.id`(工具在 `tools/client.ts:136` 只把 `projectId` / `message` 交给通道)。今天 `"bm"` 恰好就是业务经理的 agent id(`runtime/org.ts:31`),所以值是对的;但组织表换 id 的那一刻,这条消息会**静默归错人**。⇒ 与本次改动同批处理:把 `ctx.agent.id` 透传进 `ClientChannel.tell` 的入参。
 
-**「谁面向甲方」不需要新字段**:前端由 `agentId` → `MemberView.role` → `HarnessView.roles[].clientFacing` **两跳**算出,两个端点都已经在页面上被读过。接待会话没有项目(**没有成员表**),**但 `/api/harness` 是全局的** —— 所以那条路径不缺输入。
+**「谁面向甲方」不需要新字段**:前端由 `agentId` → `MemberView.role` → `HarnessView.roles[].clientFacing` **两跳**算出,两个端点都已经在页面上被读过。没挂项目的对话没有项目(**没有成员表**),**但 `/api/harness` 是全局的** —— 所以那条路径不缺输入。
 
 > ⚠️ **2026-10-06 更正:这条两跳判据已经**降级**成回退判据。** 主判据改成了下面那两维
 > (`source` / `trigger`)—— 理由见 §2.10.4 前面那段「按触发源判」。两跳今天**仍然会跑**,
@@ -729,7 +729,7 @@ dist/harness/system_prompts/*.md           ← **出厂副本**(「恢复出厂�
 | 单元 | 数据目录 | 出厂 | 缺了什么 |
 |---|---|---|---|
 | `business_manager.core.md` | **39 行** | 215 行 | 「正文是工作记录 / 工件触发的回合不进甲方通道 / `[未播报]` 必须写在第一行」全都没有 |
-| `business_manager.align.md` | 63 行 | 125 行 | 接待会话与项目内的分段、提问必须走 `ask_client` |
+| `business_manager.align.md` | 63 行 | 125 行 | 没挂项目的对话与项目内的分段、带 `projectId` 办别的项目的事、提问必须走 `ask_client` |
 | `business_manager.protocol.md` | 55 行 | 91 行 | 两条渠道的对照表 |
 | `quality_reviewer.core.md` | 64 行 | 71 行 | (小改) |
 
@@ -2315,7 +2315,7 @@ SDK `details` → `runTurn` 的 `openedProjectIds`),宿主在**回合结束后**
 1. **事件 nudge**:可能改变流水线状态的工具调用成功后(`project_open` / `work_create` / `work_update` / `ask_role` / `change_review` / `blocker_open` …),平台敲一下门铃。门铃只有一句含义 —— 「现在去查一下」。
 2. **fixed-delay 定时器**:默认 **10 秒**(`--dispatch-interval` 可配),上一轮排空跑完再等 10 秒。它是**兜底**:重启恢复、nudge 漏掉的、以及外部直接改库的场合。
 
-**接待会话里那次立项刻意不 nudge** —— 用户刚被切进新项目、还没看过目标就自动开工,是在他确认之前花他的 token。
+**没挂项目的对话里那次立项刻意不 nudge** —— 用户刚被切进新项目、还没看过目标就自动开工,是在他确认之前花他的 token。
 
 判定与状态全在库里,所以宿主**不持有任何跨排空的状态**;「刚才发生了什么」不参与判定,那正是批次 20 六个补丁的同一个根因。
 
@@ -2398,7 +2398,9 @@ SDK `details` → `runTurn` 的 `openedProjectIds`),宿主在**回合结束后**
 我在哪(项目上下文) → 我手上有什么(待办清单) → 这回合干什么(任务)
 ```
 
-接待会话(`project_id IS NULL`)没有项目可注入,那一段保持原样(不注入、也不拼一段空壳)。
+没挂项目的对话(`project_id IS NULL`;2026-12-06 之前叫「接待会话」)没有「当前项目」可注入 ——
+任务正文里摆的是**已知项目的清单与最近谈过的对话**(`runtime/projectContext.ts` 的 `renderProjectContext(null)`);
+它这一次办哪个项目的事,由调用参数里的 `projectId` 决定(`runtime/callProject.ts`,领域模型重构批 5)。
 
 **会话池的键是 `(上下文, agent)`**,不再只是上下文 —— 一个项目里四个角色各要一条自己的会话(工具面与提示词都不同),否则三个角色会抢同一条会话。
 

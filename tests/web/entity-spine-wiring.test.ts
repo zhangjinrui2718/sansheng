@@ -36,9 +36,9 @@ const source = (rel: string): string =>
  * 阻塞那一段连同身份条搬到了这里)。
  */
 const PAGES = [
-  "routes/Works.tsx",
+  "features/works/WorksSection.tsx",
   "features/projects/ProjectRecords.tsx",
-  "routes/Members.tsx",
+  "features/members/MembersSection.tsx",
 ] as const;
 
 describe("实体脊:身份字段只在一处被格式化", () => {
@@ -81,7 +81,7 @@ describe("实体脊:没有页面自己造事实", () => {
   });
 
   it("⚠️ 手写一份 items 就会在这里变红(变异自检:把构造器换成字面量)", () => {
-    const src = source("routes/Works.tsx");
+    const src = source("features/works/WorksSection.tsx");
     const handMade = `<MetadataStrip items={[{ label: "作者", value: "x" }]} />`;
     expect(handMade).not.toMatch(/items=\{(artifactMeta|workMeta|blockerMeta)\(/);
     // 反向:真的从构造器来,就必须匹配

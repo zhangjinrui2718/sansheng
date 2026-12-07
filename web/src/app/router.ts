@@ -58,7 +58,7 @@ export type Route =
   | "about"
   /* 「Harness 管理」同样**没有页签**(2026-11-14 回场,不是翻 2026-10-06 那笔账:
      那一笔删的是「顶层平级的一站 + 一行角色页签」,用户裁决仍然成立)。它是一个
-     跨角色的管理一屏(`routes/HarnessManage.tsx`),入口在成员面板的 harness 卡上,
+     跨角色的管理一屏(`features/harness/HarnessManagePage.tsx`),入口在成员面板的 harness 卡上,
      深链接 `#/harness?role=…` 可分享。 */
   | "harness";
 

@@ -42,7 +42,9 @@ ALIGN = "harness/system_prompts/business_manager.align.md"
 CORE = "harness/system_prompts/business_manager.core.md"
 PROTO = "harness/system_prompts/business_manager.protocol.md"
 
-X_OTHER = "不是面向甲方的角色 ⇒ 项目 = 对话挂的"           # call-project:其余角色原样透传
+X_BOUND = "不是面向甲方的角色:点名了**别的**项目"          # call-project:点名别的项目 ⇒ 拒
+X_BOUND_NULL = "不是面向甲方的角色、对话没挂项目"           # call-project:没挂项目时不在这里拒
+X_BOUND_SAME = "不是面向甲方的角色:带的恰好是自己这个项目"  # call-project:自己这个项目 / 空串当没带
 X_NODEF = "没带 projectId ⇒ 项目 = 对话挂的,参数原样"      # call-project:缺省项目
 X_STRIP = "带了、工具自己没声明"                            # call-project:剥参数
 X_KEEP = "带了、工具自己声明了"                             # call-project:自己声明的不剥
@@ -67,7 +69,10 @@ E_OPEN_NOARG = "不用项目的**没有** projectId(有也会让它去编一个 
 E_DEF = "不带 ⇒ 落在对话挂的项目"
 E_UNTOUCHED = "工具定义里没有被包进 projectId"
 E_PM_OTHER_HINT = "会话建好之后被移出项目 ⇒ 逐调用重新校验拦住"
-E_PM_WRITE = "项目经理往别的项目写仍被那道旧闸拦住"
+E_PM_WRITE = "项目经理往别的项目写被拦住"
+E_ALL_BOUND = "**全量**:其余四个角色工具面上每一个自带 projectId 的工具"   # bm-cross:逐个工具点名别的项目
+E_SAME_PM = "带的恰好是自己这个项目 ⇒ 不被这道闸拦"
+E_EMPTY_PM = "空串当没带"
 E_ROW = "行级判据:过程行、行首 `[未播报]`"
 E_ROW_OK = "行级判据(纯函数)"
 E_ONLY = "读回来只有来回"
@@ -123,11 +128,39 @@ MUTATIONS = [
      "  if (input.toolDeclaresProjectId && false) {\n",
      [X_KEEP],
      "自己声明了 projectId 的工具也被剥参数 ⇒ 它读不到要查的那个 id"),
+    # 2026-12-07:其余四个角色 = 「一次会话属于一个项目」(点名别的项目一律拒)。W7 原来钉的是
+    # 「其余角色原样透传」—— 那条规则被换掉了,随规则改准(见 AGENTS.md「收尾批」)。
     ("W7", CALL,
-     "  if (!input.clientFacing) {\n    return { ok: true, projectId: input.conversationProjectId, args: input.args };\n  }\n",
-     "",
-     [X_OTHER, E_PM_WRITE],
-     "其余四个角色的调用也读参数里的 projectId(「一字不改」被破)⇒ 项目经理带个 id 就能往别的项目写"),
+     "  if (!input.clientFacing) {\n    const named = input.args[CALL_PROJECT_ARG];\n",
+     "  if (!input.clientFacing) {\n    const named = undefined;\n",
+     [X_BOUND, E_ALL_BOUND],
+     "其余角色读不到参数里的 projectId ⇒ 点名别的项目也不拒(又回到「参数指向哪个项目就读写哪个」)"),
+    ("W13", CALL,
+     "      && named !== input.conversationProjectId\n",
+     "      && false\n",
+     [X_BOUND, E_ALL_BOUND],
+     "点名别的项目不拒 ⇒ 项目经理带个 id 就能往别的项目读写"
+     "(「项目经理往别的项目写」那条单独仍绿:board_write 自己那道旧闸是纵深防御,这里 purposely 不点名它)"),
+    ("W14", CALL,
+     "      && named !== input.conversationProjectId\n",
+     "      && true\n",
+     [X_BOUND_SAME, E_SAME_PM],
+     "带的恰好是自己这个项目也被拒(闸拦过头)"),
+    ("W15", CALL,
+     "      input.conversationProjectId !== null\n      && typeof named === \"string\"\n",
+     "      typeof named === \"string\"\n",
+     [X_BOUND_NULL],
+     "对话没挂项目时也按「点名了别的项目」拒 ⇒ 拒绝里写着「属于项目 null」"),
+    ("W16", CALL,
+     "        code: \"denied\",\n",
+     "        code: \"invalid_args\",\n",
+     [X_BOUND, E_ALL_BOUND],
+     "点名别的项目报成「参数错」⇒ 模型以为改改参数就行,而不是「这件事不在这个会话里办」"),
+    ("W17", CALL,
+     "          \"要办当前项目就别带 projectId(它是可选的,缺省即当前项目);\" +\n          \"别的项目的事由那个项目里的会话去办\",\n",
+     "          \"\",\n",
+     [X_BOUND],
+     "拒绝里不说下一步(8-F)"),
     ("W8", CALL,
      "  if (typeof raw !== \"string\" || raw === \"\") {\n",
      "  if (typeof raw !== \"string\") {\n",
@@ -163,13 +196,18 @@ MUTATIONS = [
     ("S2", SESSION,
      "  const clientFacing = ROLE_SPECS[plan.agent.role].clientFacing;\n",
      "  const clientFacing = true;\n",
-     [E_UNTOUCHED, "其余四个角色一字不改:工具定义里没有被包进"],
+     [E_UNTOUCHED, "工具定义里没有被包进 projectId"],
      "其余四个角色也被当成面向甲方的角色 ⇒ 它们的工具定义被包、调用也读 projectId"),
     ("S3", SESSION,
-     "      return { ok: false as const, code: \"invalid_args\" as const, message: call.message };\n",
+     "      return { ok: false as const, code: call.code, message: call.message };\n",
      "      return { ok: false as const, code: \"denied\" as const, message: call.message };\n",
      [E_SHAPE],
      "参数错报成「被拒」⇒ 模型以为是自己没权限,而不是参数没填对"),
+    ("S9", SESSION,
+     "      return { ok: false as const, code: call.code, message: call.message };\n",
+     "      return { ok: false as const, code: \"invalid_args\" as const, message: call.message };\n",
+     [E_ALL_BOUND, E_PM_WRITE],
+     "点名别的项目被拒却报成「参数错」⇒ 与上一条同一个坑的另一个方向"),
     ("S4", SESSION,
      "    const c = buildToolContext(deps, agentId, call.projectId);\n",
      "    const c = buildToolContext(deps, agentId, projectId);\n",
@@ -237,7 +275,8 @@ MUTATIONS = [
     ("R4", REG,
      "  if (ctx.project === null) {\n    const free = spec.clientFacing",
      "  if (ctx.project === null && false) {\n    const free = spec.clientFacing",
-     ["业务经理:没挂项目又没带 projectId", "其余角色一字没动:项目经理在没有项目的上下文里仍是旧说法"],
+     # 2026-12-07:第二条的测试名在旧词清理(「接待会话」退场)里改过,点名同步 —— 取最稳的那一段。
+     ["业务经理:没挂项目又没带 projectId", "其余角色一字没动:项目经理在没有项目的上下文里"],
      "派发器自己那一道拿掉 ⇒ 绕过会话包装层的调用带着 ctx.project === null 直接进工具"),
 
     # ── C*:tools/conversations.ts ─────────────────────────────────────────────

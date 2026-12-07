@@ -6,6 +6,7 @@
 纪律同 .probe/mutation-stream-cards.py:真改坏语句 + 断言改动生效 + 期望变红 +
 内存原文复原且逐字一致。
 """
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -43,7 +44,13 @@ def run_tests() -> int:
         ["npx", "vitest", "--run", TEST],
         cwd=ROOT, capture_output=True, text=True, timeout=600,
     )
-    return r.returncode
+    out = r.stdout + r.stderr
+    # 红只认 Failed Tests(2026-12-07 起与现行模板一致):编译错 / 套件级红不算「抓住了」——
+    # 那是判据根本没被问到;此前按退出码判,会把它们也算成红。
+    if "Transform failed" in out or "Failed Suites" in out:
+        return 0
+    m = re.search(r"Tests\s+(\d+) failed", out)
+    return 0 if m is None else int(m.group(1))
 
 
 def main() -> int:

@@ -173,6 +173,7 @@ import {
   workStatusLabel,
   workStatusTone,
 } from "@/lib/vocab";
+import { deliverableVerdictOf } from "@/entities/deliverables";
 import { artifactMeta, authorLabelOf, workMeta } from "@/lib/entityMeta";
 import type { RelationContext } from "@/lib/relations";
 import { RelationsRail } from "@/components/relations/RelationsRail";
@@ -1170,6 +1171,10 @@ export function ArtifactRow({
   const csMeta = isCodeService ? a.codeService : null;
   const workTitle =
     a.workId === null ? null : (works?.find((w) => w.id === a.workId)?.title ?? null);
+  const verdict = deliverableVerdictOf(a);
+  /** 已交付、没验收,而项目已经收口 —— 入口是关的,只陈述事实。 */
+  const closedAwaiting = verdict !== null && verdict.state === "awaiting" && !verdict.open;
+  const closedVerdict = verdict?.label ?? "";
   return (
     <article className="sansheng-card p-2.5" title={a.id}>
       <div className="flex items-center gap-2 flex-wrap">
@@ -1200,12 +1205,20 @@ export function ArtifactRow({
         */}
         {a.acceptance !== null && (
           a.acceptance.verdict === null ? (
+            // 已收口的项目上不说「等你验收」(那时点了必回 409)—— 与交付物页 / 工件页同一份判据
+            // (`deliverableVerdictOf`,2026-12-07 评审:这里是同一个状态的第三处说法)。
+            closedAwaiting ? (
+              <Pill tone="mute" title="项目已收口,这一版没被验收过">
+                {closedVerdict}
+              </Pill>
+            ) : (
             <Pill
               tone={a.acceptance.handedOver ? "amber" : "mute"}
               title={a.acceptance.handedOver ? "已交付,等你表态" : "还没交付给你"}
             >
               {a.acceptance.handedOver ? "等你验收" : "未交付"}
             </Pill>
+            )
           ) : (
             <Pill
               tone={DELIVERY_VERDICT_TONE[a.acceptance.verdict]}
@@ -1222,7 +1235,7 @@ export function ArtifactRow({
           type="button"
           className="sansheng-button"
           style={{ padding: "1px 8px", fontSize: 11 }}
-          title="按 id 拉 GET /api/artifacts/:id,看正文全文与关联关系"
+          title="展开正文与关联"
           onClick={onToggle}
         >
           {open ? "收起" : "详情"}

@@ -17,6 +17,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { CodeServiceFilesView } from "../../shared/types/platform";
 import type { AwaitingAcceptanceView } from "../../shared/types/platform";
 import { FileTreeView } from "../../web/src/components/deliverable/CodeService";
+import { AcceptancePanel } from "../../web/src/components/deliverable/AcceptancePanel";
 import { ActionRail } from "../../web/src/features/chat/ActionRail";
 
 const WEB_SRC = join(process.cwd(), "web/src");
@@ -48,7 +49,7 @@ describe("① 正文按 markdown 渲染(裸 <pre> 退场)", () => {
   });
 
   it("Works 的抽屉分发指向共享的 ArtifactTextBody(判据搬家 ≠ 改写)", () => {
-    const works = source("routes/Works.tsx");
+    const works = source("features/works/WorksSection.tsx");
     expect(works).toContain("<ArtifactTextBody artifactId={artifact.id} />");
     expect(works).not.toMatch(/function TextArtifactBody/); // 旧定义退场(不出现两份)
   });
@@ -84,6 +85,14 @@ describe("② 验收卡的「查看正文」(懒加载,bodyMode 唯一分发)", 
     // 行动区与工件序列页两处消费 —— 动作只有一份实现。
     const s = source("components/deliverable/AcceptancePanel.tsx");
     expect(s).toContain("{showBody && <InlineDeliverableBody");
+    // ⚠️ 判据要落在**行为**上:面板一渲染出来(还没点过)就不许带正文。
+    // 2026-12-07 之前这里只有上面那句「源码里有 `{showBody && …`」—— 把默认值 false 改成 true,
+    // 那句话原样还在,测试照绿(变异自检 .probe/mutation-artifact-view.py 的 M1 实测全绿)。
+    const panel = renderToStaticMarkup(
+      createElement(AcceptancePanel, { artifactId: "art_v", title: "最终交付物" }),
+    );
+    expect(panel).toContain("查看正文");
+    expect(panel, "收起态不许挂正文(流背常驻请求)").not.toContain("读取工件详情…");
   });
 
   it("展开的分发只走 bodyMode(不另立第二份类型判据)", () => {

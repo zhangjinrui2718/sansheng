@@ -4,14 +4,14 @@
  * ── 洞里是什么 ──────────────────────────────────────────────────
  *
  * 门铃挂在工具调用上(`dispatch()` → `ctx.nudge()`),而门铃一响 `drainAll` 会扫
- * **全部活跃项目**。接待会话里 `project_open` 刚把项目建出来的那一刻,新项目
+ * **全部活跃项目**。没挂项目的对话里 `project_open` 刚把项目建出来的那一刻,新项目
  * 就已经是 active —— 于是门铃在用户**还没看过项目目标**之前就叫醒了项目经理
  * 去拆解。这正是批次 20 明确定为不该发生的事(在用户确认之前花他的 token)。
  *
  * 真机第一次跑 A 就是这个形态:立项那一步的日志里紧跟着
  * `dispatcher: 第 1/8 回合 → pm`,而用户的「开工」还没说出口。
  *
- * 守它的方式:**接待会话的会话不装门铃**(`host/serve.ts` 的 `getOrCreateSession`)。
+ * 守它的方式:**没挂项目的对话的会话不装门铃**(`host/serve.ts` 的 `getOrCreateSession`)。
  * 这个测试走的是真链路:真 WS 指令 → 真建会话(注入假 SDK)→ 真的 `project_open`
  * 工具调用 → 真门铃 → 真排空。断言的是「**没有人**被叫起来」与「项目内那句话
  * 之后**有人**被叫起来」这一对对照。
@@ -90,7 +90,7 @@ async function until(cond: () => boolean, ms = 5000): Promise<boolean> {
 }
 
 /**
- * 假会话:接待会话那一轮真的调一次 `project_open`(走平台工具 → 门铃)。
+ * 假会话:没挂项目的对话那一轮真的调一次 `project_open`(走平台工具 → 门铃)。
  * 项目内的回合什么都不做(空转),这样「有没有人被叫起来」只能由排空器自己决定。
  */
 function makeCreateSession(db: () => import("better-sqlite3").Database): CreateSessionFn {
@@ -185,7 +185,7 @@ async function startHost(opts: { maxCascadeRounds?: number } = {}): Promise<{
   };
 }
 
-describe("触发边界 · 接待会话的立项**不叫**组织起来", () => {
+describe("触发边界 · 没挂项目的对话的立项**不叫**组织起来", () => {
   it("立项之后没有任何人被唤醒(没有工作项、没有尝试账本、没有常驻会话)", async () => {
     const h = await startHost();
     const db = h.db();
@@ -200,8 +200,8 @@ describe("触发边界 · 接待会话的立项**不叫**组织起来", () => {
     const works = (db.prepare(`SELECT COUNT(*) AS n FROM works`).get() as { n: number }).n;
     const attempts = (db.prepare(`SELECT COUNT(*) AS n FROM dispatch_attempts`).get() as { n: number }).n;
     expect(works, "立项之后不该有人开始拆解工作项").toBe(0);
-    expect(attempts, "立项之后不该有排空尝试(门铃在接待会话里不该响)").toBe(0);
-    expect(host?.sessionCount(), "接待会话已被丢弃,新项目里也不该有人被叫醒").toBe(0);
+    expect(attempts, "立项之后不该有排空尝试(门铃在没挂项目的对话里不该响)").toBe(0);
+    expect(host?.sessionCount(), "没挂项目的对话已被丢弃,新项目里也不该有人被叫醒").toBe(0);
   });
 
   it("对照组:用户在新项目里说一句话之后,门铃把组织叫起来", async () => {
@@ -281,7 +281,7 @@ describe("硬上界不会被门铃的重跑绕过(真机跑出来的洞)", () =>
 // ── A1 · 「建轮那一刻说清是谁」在真链路上的兑现(设计 1 §2.10.2)────────
 //
 // A1 把 `agentId` 加成了**必填**字段。必填只在类型上约束构造点,而构造点按
-// **驱动路径**分岔:接待会话的 bm、项目内用户消息那条 bm、排空器叫起来的
+// **驱动路径**分岔:没挂项目的对话的 bm、项目内用户消息那条 bm、排空器叫起来的
 // pm / qa(`drainProject` 的回调)、worker 执行那条(`runWorkInSession`)。
 // 各自构造事件的单测证明不了「宿主在每条路上都传对了」—— 必须把**线上收到的
 // json** 收下来看,而且要用**不是 `bm` 的 id** 去验:硬编码 `"bm"` 的实现在
@@ -315,12 +315,12 @@ function collectStarts(): StartsSeen {
 }
 
 describe("A1 · 说话者身份在每条驱动路径上都传对(不硬编码 bm)", () => {
-  it("接待会话 → 项目内 bm → 排空器:每个建轮事件的 agentId 都是库里那个 agent", async () => {
+  it("没挂项目的对话 → 项目内 bm → 排空器:每个建轮事件的 agentId 都是库里那个 agent", async () => {
     const h = await startHost();
     const db = h.db();
     const seen = collectStarts();
 
-    // ① 接待会话:用户那句 → 业务经理立项(含它的 tool_start)
+    // ① 没挂项目的对话:用户那句 → 业务经理立项(含它的 tool_start)
     h.send({ type: "send", conversationId: null, content: "我想做一个语音机器人的调研,直接立项吧" });
     expect(
       await until(() => (db.prepare(`SELECT COUNT(*) AS n FROM projects`).get() as { n: number }).n === 1),

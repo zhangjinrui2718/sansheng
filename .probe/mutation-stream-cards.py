@@ -9,6 +9,7 @@
 - 跑针对性测试,期望**变红**;
 - 用内存里的原文写回复原,断言逐字相同(不用 git checkout)。
 """
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -54,10 +55,18 @@ MUTATIONS = [
      "    items.push({ type: \"question\", at: q.createdAt, q });"),
 ]
 
-def run_test() -> bool:
-    """true = 哨兵红(抓到)"""
+def run_failed_tests() -> int:
+    """Failed Tests 的条数。编译 / 套件级红不算数 —— 那是判据根本没被问到。
+
+    ⚠️ 2026-12-07 之前这里是 `"failed" in 输出`:套件级红(Transform failed / Failed Suites)、
+    甚至一条名字里带 failed 的**通过**的测试,都会被数成「抓到了」。与现行模板同一口径。
+    """
     r = subprocess.run(["npx", "vitest", "--run", *TESTS], capture_output=True, text=True, cwd=ROOT)
-    return "failed" in (r.stdout + r.stderr).lower()
+    out = r.stdout + r.stderr
+    if "Transform failed" in out or "Failed Suites" in out:
+        return 0
+    m = re.search(r"Tests\s+(\d+) failed", out)
+    return int(m.group(1)) if m else 0
 
 def main() -> int:
     results = []
@@ -67,13 +76,15 @@ def main() -> int:
         mutated = orig.replace(old, new, 1)
         assert mutated != orig, f"M{i}: 变异未生效(找不到目标段): {rel} :: {old[:60]!r}"
         path.write_text(mutated)
-        caught = run_test()
+        n = run_failed_tests()
+        caught = n > 0
+        # ⚠️ 立刻复原(下一条从干净的树出发),并逐字核对。
         path.write_text(orig)
         assert path.read_text() == orig, f"M{i}: 还原失败"
         results.append(caught)
-        print(f"{'OK ' if caught else 'MISS'} M{i} ({rel})")
+        print(f"{'OK ' if caught else 'MISS'} M{i} ({rel})" + (f"  Failed Tests = {n}" if caught else ""))
 
-    final_green = not run_test()
+    final_green = run_failed_tests() == 0
     if all(results) and final_green:
         print(f"\n全部 {len(results)} 条变异实测变红,还原后全绿。")
         return 0

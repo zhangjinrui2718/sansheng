@@ -213,9 +213,9 @@ describe("A3 · 对话页的通道判据", () => {
     expect(sysOnly.hidden, "系统通知不该被当成内部角色而计入 hidden").toBe(0);
   });
 
-  it("接待会话(没有项目 ⇒ 没有成员表)不误伤业务经理(走 unknown 回退那一支)", () => {
-    // 接待会话里成员表是空的 —— 那时**拿不到两跳判据**,不该假装拿得到。
-    // 这里显式用 UNKNOWN:带 trigger 的轮在接待会话里由第 2/4 支判,与成员表无关。
+  it("没挂项目的对话(没有项目 ⇒ 没有成员表)不误伤业务经理(走 unknown 回退那一支)", () => {
+    // 没挂项目的对话里成员表是空的 —— 那时**拿不到两跳判据**,不该假装拿得到。
+    // 这里显式用 UNKNOWN:带 trigger 的轮在没挂项目的对话里由第 2/4 支判,与成员表无关。
     const r = partitionTurns(
       [turn("m1", "assistant", "bm", "我们来对齐诉求", UNKNOWN)],
       ctx({ members: [], intake: true }),
@@ -240,7 +240,7 @@ describe("A3 · 对话页的通道判据", () => {
     expect(r.hidden).toBe(0);
   });
 
-  it("**unknown 轮**:接待会话没有成员表 ⇒ 按 A3 的原规则放行", () => {
+  it("**unknown 轮**:没挂项目的对话没有成员表 ⇒ 按 A3 的原规则放行", () => {
     const r = partitionTurns(
       [turn("m-intake", "assistant", "bm", "我们来对齐诉求", UNKNOWN)],
       ctx({ members: [], intake: true }),

@@ -57,9 +57,9 @@ export interface TurnEventRow {
   id: string;
   /** 分组键:一回合一组。由 `runTurn` 生成一次,不是任何表的行 id。 */
   turnId: string;
-  /** NULL = 接待会话(与 018 同一条理由:最早的回合也有轨迹)。 */
+  /** NULL = 没挂项目的对话(与 018 同一条理由:最早的回合也有轨迹)。 */
   projectId: string | null;
-  /** NULL = 接待会话或那条会话已被删(刻意无外键)。 */
+  /** NULL = 没挂项目的对话或那条会话已被删(刻意无外键)。 */
   sessionId: string | null;
   agentId: string;
   /** NULL = 聊天 / 汇报 / 评审的回合。 */

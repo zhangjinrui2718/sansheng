@@ -11,6 +11,7 @@
 
 用法:`python3 .probe/mutation-relations.py`
 """
+import re
 import io
 import subprocess
 import sys
@@ -91,7 +92,7 @@ CASES = [
     # 接班的是 .probe/mutation-projects-page.py 的 R4 与 W1。
     (
         "M10 工作项页又有了页面私有的 scope(两个「当前项目」)",
-        "web/src/routes/Works.tsx",
+        "web/src/features/works/WorksSection.tsx",
         "export function WorksSection({ projectId }: { projectId: string }) {\n  const { loc, setParam } = useAppLocation();",
         "export function WorksSection({ projectId: _unused }: { projectId: string }) {\n  const scope = useChatStore((s) => s.projectId);\n  const { loc, setParam } = useAppLocation();",
         ["tests/web/relations-wiring.test.ts"],
@@ -109,7 +110,7 @@ CASES = [
     ),
     (
         "M12 关系栏从成员页消失(同上)",
-        "web/src/routes/Members.tsx",
+        "web/src/features/members/MembersSection.tsx",
         """        <RelationsRail
           subject={{ kind: "member", memberId: member.id }}
           context={relations}
@@ -128,7 +129,13 @@ def run(files):
         capture_output=True,
         text=True,
     )
-    return p.returncode
+    out = p.stdout + p.stderr
+    # 红只认 Failed Tests(2026-12-07 起与现行模板一致):编译错 / 套件级红不算「抓住了」——
+    # 那是判据根本没被问到;此前按退出码判,会把它们也算成红。
+    if "Transform failed" in out or "Failed Suites" in out:
+        return 0
+    m = re.search(r"Tests\s+(\d+) failed", out)
+    return 0 if m is None else int(m.group(1))
 
 
 def main() -> int:
@@ -155,10 +162,10 @@ def main() -> int:
         restored = io.open(path, encoding="utf-8").read()
         assert restored == original, f"{name}: 复原失败"
         if code == 0:
-            print(f"✗ {name}: 变异后仍然全绿 —— 判据没抓住")
+            print(f"✗ {name}: 变异后没有 Failed Tests(全绿,或编译 / 套件级红 —— 判据根本没被问到)")
             failures.append(name)
         else:
-            print(f"✓ {name}: 变红(测试抓到了)")
+            print(f"✓ {name}: 变红(Failed Tests = {code})")
     if failures:
         print(f"\n{len(failures)} 条变异没被抓住:{failures}")
         return 1

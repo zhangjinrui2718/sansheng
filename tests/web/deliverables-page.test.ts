@@ -24,7 +24,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { parseHash } from "@/app/router";
 import type { ArtifactView, DeliverableRowView, ProjectDeliverablesView } from "@shared/types/platform";
 import {
-  acceptanceOpen, defaultDeliverablesFilter, deliverableStateOf, deliverablesFilterLabel,
+  acceptanceOpen, defaultDeliverablesFilter, deliverableStateOf, deliverableVerdictOf, deliverablesFilterLabel,
   deliverablesHeadline, docNoteOf, filterDeliverables, isDeliverablesView, isInternal,
 } from "@/entities/deliverables";
 
@@ -286,5 +286,84 @@ describe("③ 页面:导航、路由、飞书链接", () => {
     for (const name of ["业务经理", "项目经理", "研究员", "工程师", "质检"]) {
       expect(s.includes(name), `交付物页是甲方看的界面,不该出现「${name}」`).toBe(false);
     }
+  });
+});
+
+// ── ④ 裁决态那一行:一份判据,两页同调(2026-12-07 评审补)────────────────
+//
+// 评审实测(已收口的真机库副本):「交付物」页写「未验收 · 项目已收口」、不给按钮;
+// 「工件」页对**同一份东西**写「待你验收」并给「验收」,点开是「接受 / 要改」的表单 ——
+// 而服务端计数是 0、点了必回 409。根因:两页只共用了 `deliverableStateOf`(它不看
+// `projectClosed`),「给不给按钮」各写各的。⇒ 那一行说什么 / 什么颜色 / 能不能表态收成一份。
+
+describe("④ 裁决态那一行:说什么 / 什么颜色 / 能不能表态,只有一份判据", () => {
+  const closedAwaiting = artifact({
+    acceptance: { handedOver: true, verdict: null, note: null, at: null, projectClosed: true },
+  });
+
+  it("已收口 + 没验收 ⇒ 如实说「未验收 · 项目已收口」、中性色、不能表态(不是「待你验收」)", () => {
+    const v = deliverableVerdictOf(closedAwaiting);
+    expect(v).not.toBeNull();
+    expect(v!.label).toBe("未验收 · 项目已收口");
+    expect(v!.color).toBe("var(--text-3)");
+    expect(v!.open, "验收接口在收口项目上一律 409 ⇒ 入口必须是关的").toBe(false);
+  });
+
+  it("没收口 + 没验收 ⇒ 「待你验收」、品牌色、能表态", () => {
+    const v = deliverableVerdictOf(artifact());
+    expect(v).toEqual({
+      state: "awaiting", label: "待你验收", color: "var(--status-wait-acceptance)", open: true,
+    });
+  });
+
+  it("已接受 / 要改 / 未交付 / 已被替代 ⇒ 照旧,且都不能表态", () => {
+    const accepted = deliverableVerdictOf(artifact({
+      acceptance: { handedOver: true, verdict: "accept", note: null, at: 2, projectClosed: false },
+    }));
+    expect(accepted?.label).toBe("已接受");
+    expect(accepted?.open).toBe(false);
+    const rejected = deliverableVerdictOf(artifact({
+      acceptance: { handedOver: true, verdict: "reject", note: "不行", at: 2, projectClosed: false },
+    }));
+    expect(rejected?.label).toBe("要改");
+    expect(rejected?.open).toBe(false);
+    const undelivered = deliverableVerdictOf(artifact({
+      acceptance: { handedOver: false, verdict: null, note: null, at: null, projectClosed: false },
+    }));
+    expect(undelivered?.label).toBe("未交付");
+    expect(undelivered?.open).toBe(false);
+    expect(deliverableVerdictOf(artifact({ status: "superseded" }))?.label).toBe("已被替代");
+  });
+
+  it("非交付物 / 没声明类型的存量 ⇒ null(调用方照旧显示工件的定稿状态)", () => {
+    expect(deliverableVerdictOf(artifact({ kind: "evidence", deliverableType: null }))).toBeNull();
+  });
+
+  it("⚠️ 接线:两页都调这一份;「工件」页的「验收」入口读的是 open,不是标签字面量", () => {
+    const flow = source("features/artifacts/ArtifactFlow.tsx");
+    const board = source("features/deliverables/DeliverableBoard.tsx");
+    expect(flow).toContain("deliverableVerdictOf(a)");
+    expect(board).toContain("deliverableVerdictOf(row.artifact)");
+    // 「验收」入口与展开态都由 open 驱动(此前是 `verdict?.label === "待你验收"` —— 已收口项目照旧给按钮)。
+    expect(flow).toContain("accepting = acceptingId === a.id && verdict !== null && verdict.open;");
+    expect(flow).toContain("verdict !== null && verdict.open && (");
+    expect(flow).not.toContain('label === "待你验收"');
+    // 那句话只许有一处定义(判据层):页面里再写一遍就是第二份说法。
+    expect(flow).not.toContain("未验收 · 项目已收口");
+    expect(board).not.toContain("未验收 · 项目已收口");
+    expect(source("entities/deliverables.ts")).toContain('label: "未验收 · 项目已收口"');
+    // 颜色也读这一份(已收口那一档不是「等你做的事」,不该用等验收的品牌色)。
+    expect(board).toContain('verdict?.color ?? "var(--text-3)"');
+  });
+
+  it("⚠️ 工作项面板里那枚裁决标签(同一个状态的第三处)也读这一份", () => {
+    const works = source("features/works/WorksSection.tsx");
+    expect(works).toContain("deliverableVerdictOf(a)");
+    // 已收口 ⇒ 不说「等你验收」,给的是中性标签(标签文字来自判据层,这里不另写一遍)。
+    expect(works).toContain("closedAwaiting ? (");
+    expect(works).toContain("{closedVerdict}");
+    expect(works).not.toContain("未验收 · 项目已收口");
+    // 「等你验收」那一支必须排在 closedAwaiting 之后(否则已收口的项目照旧说「等你验收」)。
+    expect(works.indexOf("closedAwaiting ? (")).toBeLessThan(works.indexOf('"等你验收" : "未交付"'));
   });
 });

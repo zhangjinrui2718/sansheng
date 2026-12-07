@@ -411,7 +411,7 @@ const escalate: PlatformTool = {
 /** 按 ESCALATION_TARGET 在项目内找上一级的 agent。 */
 function resolveEscalationAgent(ctx: ToolRunContext, fromAgentId: string): string | null {
   const proj = requireProject(ctx, "escalate");
-  if (!proj.ok) return null; // 接待会话里没有项目,也就没有上一级可升级
+  if (!proj.ok) return null; // 没挂项目的对话里没有项目,也就没有上一级可升级
   const fromAgent = getAgent(ctx.db, fromAgentId);
   if (fromAgent === null) return null;
   const targetRole = ESCALATION_TARGET[fromAgent.role];

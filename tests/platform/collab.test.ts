@@ -716,7 +716,7 @@ describe("BC2 没挂项目的对话(project_id NULL)", () => {
     expect(listSessions(db, null)[0]!.projectId).toBeNull();
   });
 
-  it("接待会话的消息按 session_id 归属,与项目会话用同一张表", () => {
+  it("没挂项目的对话的消息按 session_id 归属,与项目会话用同一张表", () => {
     insertSession(db, { id: "s_intake", projectId: null, createdAt: clock });
     appendSessionMessage(db, {
       id: "m1", sessionId: "s_intake", agentId: null, kind: "user", content: "我想做点东西", createdAt: clock,
@@ -754,7 +754,7 @@ describe("BC2 没挂项目的对话(project_id NULL)", () => {
     db.prepare(`DELETE FROM projects WHERE id = ?`).run("pj_1");
     expect(listSessions(db, "pj_1")).toEqual([]);
     expect(listSessionMessages(db, "s_proj")).toEqual([]);
-    // 接待会话不随项目消失
+    // 没挂项目的对话不随项目消失
     expect(listSessions(db, null).map((s) => s.id)).toEqual(["s_intake"]);
   });
 });

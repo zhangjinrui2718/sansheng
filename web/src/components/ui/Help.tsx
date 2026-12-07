@@ -19,7 +19,7 @@
  * 等于借用了那个含义。所以改成 `button` + 受控浮层:语义不混,判据不用改。
  *
  * ⚠️ 内容全部来自 `lib/glossary.ts`(唯一一份)。**不许在调用点再写一遍解释** ——
- * 那样就回到了「同一句话被抄 N 遍」(`routes/Members.tsx` 里同一段 133 字曾被逐字
+ * 那样就回到了「同一句话被抄 N 遍」(`features/members/MembersSection.tsx` 里同一段 133 字曾被逐字
  * 抄两遍的现场)。`tests/web/annotation-budget.test.ts` 会盯住 `helpId` 的使用。
  */
 import { useEffect, useState } from "react";

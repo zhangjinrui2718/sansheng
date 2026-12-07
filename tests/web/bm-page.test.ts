@@ -560,7 +560,7 @@ describe("接线 · 左栏与外壳", () => {
     expect(app.match(/onOpenConversation=\{openConversation\}/g)).toHaveLength(2);
     expect(app).toContain("page(<ChatSurface onOpenConversation={openConversation} />)");
     expect(app).toContain("initAppSocket();");
-    // 「接待」那一步(立项前先建一条接待会话)退场:新对话是草稿,发出第一句才建行
+    // 「接待」那一步(立项前先建一条没挂项目的对话)退场:新对话是草稿,发出第一句才建行
     expect(app).not.toContain("startIntake(");
     expect(app).not.toContain("intakeActive");
   });

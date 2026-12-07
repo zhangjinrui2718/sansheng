@@ -24,8 +24,8 @@ import { projectStatusLabel, projectStatusTone } from "@/lib/vocab";
 import { SECTION_LABELS } from "./sections";
 import { ProjectOverview } from "./ProjectOverview";
 import { ProjectRecords } from "./ProjectRecords";
-import { WorksSection } from "@/routes/Works";
-import { MembersSection } from "@/routes/Members";
+import { WorksSection } from "@/features/works/WorksSection";
+import { MembersSection } from "@/features/members/MembersSection";
 import { ArtifactFlowSection } from "@/features/artifacts/ArtifactFlow";
 import { DeliverablesSection } from "@/features/deliverables/DeliverableBoard";
 

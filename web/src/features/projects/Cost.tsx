@@ -86,8 +86,11 @@ export function CostSummary({ load }: { load: UsageLoad }) {
 
 /** 记录分段里的成本:谁花的 · 哪个模型 · 花在哪件活上(详单,默认折叠)。 */
 export function CostBreakdown({ load }: { load: UsageLoad }) {
+  // 窗口写进标题与空态(2026-12-07 评审实测):详单只取最近 N 天,而「概览」的全历史
+  // 写着 26 回合 / 1.27M token —— 这里却只说「没有详单」,同一个项目两处说法对不上。
+  const days = load.data?.window.days;
   return (
-    <Section title="成本详单">
+    <Section title={days === undefined ? "成本详单" : `成本详单(最近 ${days} 天)`}>
       <DataState
         what="用量"
         variant="card"
@@ -156,7 +159,7 @@ export function CostBreakdown({ load }: { load: UsageLoad }) {
               </div>
             </Disclosure>
           ) : (
-            <EmptyState>没有详单</EmptyState>
+            <EmptyState>最近 {days ?? ""} 天没有花费</EmptyState>
           )
         }
       </DataState>

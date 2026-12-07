@@ -231,7 +231,7 @@ export function listProjects(status?: ProjectStatus): Promise<{ projects: Projec
  * ⚠️ **这里刻意没有 `createProject`。**
  *
  * 后端仍有 `POST /api/projects`(契约里注明:API / 维护用途),但**界面不许调它**:
- * 立项是**业务经理**的动作,不是甲方的动作。甲方做的只有一件事 —— 在接待会话里
+ * 立项是**业务经理**的动作,不是甲方的动作。甲方做的只有一件事 —— 在没挂项目的对话里
  * 与业务经理把诉求谈清楚,谈拢之后由业务经理调 `project_open`,
  * 服务端广播 `project_opened`(见 `@shared/types/platform`)。
  *

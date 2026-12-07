@@ -29,6 +29,7 @@ import type { RuntimeDeps } from "../runtime/assembly.js";
 import type { Agent, Project } from "../harness/authorize.js";
 import { isTerminalProjectStatus } from "../storage/repo/projects.js";
 import { listDisabledOwnTools } from "../storage/repo/agentTools.js";
+import { ROLE_SPECS } from "../identity/role.js";
 import { resolveMcpCatalog, isValidServerName, type McpServerDef } from "./config.js";
 import { readGrantFile, type McpGrantFile } from "./grants.js";
 import {
@@ -58,7 +59,7 @@ export interface SolvedMcpServer {
 /** 一次求解的完整结果。**没有任何字段是「猜」的**:要么有据,要么如实报出。 */
 export interface McpSolution {
   readonly role: string;
-  /** `active` = 该连的;`closed_project` / `intake` = 一条都不连(附原因) */
+  /** `ok` = 按授权解出来了;`closed_project` / `intake` / `no_grants` = 一条都不连(附原因) */
   readonly state: "ok" | "closed_project" | "intake" | "no_grants";
   /** **目录里全部** server,分 `granted` 两档。⚠️ 未授权的也必须列出(坑 4)。 */
   readonly servers: readonly SolvedMcpServer[];
@@ -105,13 +106,17 @@ export function solveMcpFor(deps: RuntimeDeps, agent: Agent, project: Project | 
     : resolveMcpCatalog(dataDir);
   const catalogProblem = catalog.problem;
 
-  // ── 1. 作用域:接待模式 / 收口项目 ⇒ 零 server ──
-  // 接待模式(`project === null`):MCP 是「拿着别人的资料干活」,接待阶段
-  // 连外部系统没有任何合理场景,而它是最容易被诱导的那一步(甲方原话直连外部)。
-  if (project === null) {
+  // ── 1. 作用域:收口项目 ⇒ 零 server;没挂项目的对话只对其余四个角色是零 ──
+  // 收口项目:授权文件按角色存(不按项目),它自己分不清「这个角色在收口项目里」⇒ 这里解成零。
+  // 没挂项目的对话(`project === null`,2026-12-06 之前叫「接待会话」、全局只许一条):
+  //   · 业务经理:**照它的授权解**(2026-12-07)。授权是人按角色给的,与项目无关;而它在这种对话里
+  //     本来就能办任何一个项目的事(调用参数里的 `projectId`,领域模型重构批 5)—— 「接待阶段
+  //     不连外部系统」那条界线是给「只给三项能力的没挂项目的上下文」配的,那个模式已经不存在。
+  //   · 其余四个角色:仍是零(它们今天不会在没有项目的上下文里建会话,留着是纵深防御)。
+  if (project === null && !ROLE_SPECS[agent.role].clientFacing) {
     return emptySolution(role, "intake", catalogProblem);
   }
-  if (isTerminalProjectStatus(project.status)) {
+  if (project !== null && isTerminalProjectStatus(project.status)) {
     return emptySolution(role, "closed_project", catalogProblem);
   }
 

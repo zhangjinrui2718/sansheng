@@ -227,14 +227,14 @@ describe("ratchet:四态的判据只有一处", () => {
 
   it("这些读面文件必须用 `<DataState`(不许自己写四态链)", () => {
     const files = [
-      "routes/Memory.tsx",
-      "routes/Works.tsx",
+      "features/memory/MemoryPage.tsx",
+      "features/works/WorksSection.tsx",
       // 2026-12-05(领域模型重构批 1):`routes/ProjectDetail.tsx` 拆成项目详情的
       // 「概览」「记录」两个分段;列表页也是读面,一并登记。
       "features/projects/ProjectOverview.tsx",
       "features/projects/ProjectRecords.tsx",
       "features/projects/ProjectListPage.tsx",
-      "routes/Members.tsx",
+      "features/members/MembersSection.tsx",
       "components/members/AgentConversations.tsx",
       "components/members/RoleHarness.tsx",
       // 2026-11-20(v5):Inbox.tsx 退役出列 —— 它那份「列表读面」在流内卡里

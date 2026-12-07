@@ -126,7 +126,7 @@ export type AssemblyResult =
   | {
       readonly ok: true;
       readonly ctx: ToolRunContext;
-      /** `null` = 接待会话(第一个项目之前)。见 `projectId` 的说明。 */
+      /** `null` = 没挂项目的对话(第一个项目之前)。见 `projectId` 的说明。 */
       readonly project: Project | null;
     }
   | AssemblyFailure;
@@ -168,17 +168,17 @@ function loadAgent(db: Database.Database, agentId: string): LoadAgentResult {
 /**
  * 组装一次工具调用所需的上下文。
  *
- * ── `projectId === null` = 接待模式(第一个项目之前)────────────────
+ * ── `projectId === null` = 没挂项目的上下文(第一个项目之前)────────────────
  *
- * 那条 `project_id IS NULL` 的接待会话还没有任何项目可校验,所以:
+ * 那条 `project_id IS NULL` 的没挂项目的对话还没有任何项目可校验,所以:
  *   - **只校验 agent 存在**(以及它的角色能认出来);
  *   - 跳过项目校验与成员校验(没有项目,也没有花名册);
  *   - 返回的 ctx 里 `project` 为 `null`。
  *
- * 为什么这样是安全的:接待模式下能拿到的工具面由 `solveToolset(agent, null)` 决定,
+ * 为什么这样是安全的:没挂项目的上下文下能拿到的工具面由 `solveToolset(agent, null)` 决定,
  * 只有 `project.open` / `memory.read` / `memory.write`(见 harness/authorize.ts 的
  * `INTAKE_CAPABILITIES`);「成员校验」防的是「不属于该项目的 agent 拿到该项目的
- * 工具面」,而接待模式根本没有项目可拿。
+ * 工具面」,而没挂项目的上下文根本没有项目可拿。
  *
  * **失败一律显式返回原因,不做兜底**:
  *   - agent 不存在 / 角色未知 → no_such_agent / role_unknown
@@ -253,7 +253,7 @@ function defaultNewId(prefix: string): string {
 
 export interface AgentSessionPlan {
   readonly agent: Agent;
-  /** `null` = 接待会话(第一个项目之前) */
+  /** `null` = 没挂项目的对话(第一个项目之前) */
   readonly project: Project | null;
   /** 该会话可用的工具名(已过三重门控) */
   readonly tools: readonly ToolName[];
@@ -264,7 +264,7 @@ export interface AgentSessionPlan {
   readonly unknownTools: readonly string[];
   /** 该角色装载的提示词单元 id */
   readonly promptUnits: readonly string[];
-  /** 项目花名册(工具解析 {role,spec} 时用)。接待模式下为空 —— 还没有项目 */
+  /** 项目花名册(工具解析 {role,spec} 时用)。没挂项目的上下文下为空 —— 还没有项目 */
   readonly roster: ReadonlyArray<{ id: string; role: string; displayName: string }>;
   /**
    * MCP 求解结果(2026-10-16)。**它在 `tools` 之外** —— MCP 的工具名
@@ -284,7 +284,7 @@ export type PlanResult =
  * **这是「接线」的核心一步** —— `solveToolset` 在这里第一次被真实调用。
  * 它与 `buildToolContext` 分开:规划是会话建立时做一次,ctx 组装是每次调用做。
  *
- * `projectId === null` = 接待会话:工具面由 `solveToolset(agent, null)` 决定,
+ * `projectId === null` = 没挂项目的对话:工具面由 `solveToolset(agent, null)` 决定,
  * 花名册为空。技能上它与项目会话走**同一条**代码路径 —— 差别只在 project 是 null。
  */
 export function planAgentSession(

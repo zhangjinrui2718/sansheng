@@ -857,7 +857,7 @@ describe("board_write · 先写文件、后插行(027 的顺序纪律)", () => {
     if (mine instanceof Promise) throw new Error("board_read 必须是同步工具");
     expect(mine.ok).toBe(true);
     if (mine.ok) expect(mine.text).toContain("只有项目一看得到");
-    // 没有项目的调用者(接待会话):那里本来拿不到这个工具 —— 派发器第一道门就拒(下面第一条);
+    // 没有项目的调用者(没挂项目的对话):那里本来拿不到这个工具 —— 派发器第一道门就拒(下面第一条);
     // 工具里那一道是纵深防御,要**绕过派发器直接调 `run`** 才够得着(第二条)
     const gate = dispatch("board_read", { artifactId: a.id }, ctxFor({ project: null }));
     if (gate instanceof Promise || gate.ok) throw new Error("没有项目的调用者不该读得到任何工件");

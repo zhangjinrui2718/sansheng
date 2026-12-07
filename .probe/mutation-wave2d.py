@@ -7,6 +7,7 @@
   - 复原后断言**与原文逐字相同**(不用 `git checkout --`:未入库的新文件它会直接报错)。
 """
 import io
+import re
 import subprocess
 import sys
 
@@ -20,7 +21,7 @@ GLOSSARY = "web/src/lib/glossary.ts"
 CASES = [
     (
         "M1 删掉一个 `?` ⇒ 那条词汇表条目变成没人用",
-        "web/src/routes/Works.tsx",
+        "web/src/features/works/WorksSection.tsx",
         '            <Help id="work.artifacts" />\n',
         "",
     ),
@@ -49,7 +50,7 @@ CASES = [
     ),
     (
         "M5 真读一次 `artifact.body` ⇒ 「正文走现读」那条必须变红(仪器没被掏空)",
-        "web/src/routes/Works.tsx",
+        "web/src/features/works/WorksSection.tsx",
         "export function WorksSection(",
         "const __mut = (artifact: ArtifactView) => artifact.body;\nexport function WorksSection(",
     ),
@@ -57,12 +58,18 @@ CASES = [
 
 
 def run_tests() -> int:
+    """Failed Tests 的条数(0 = 没有测试红)。⚠️ 2026-12-07 之前返回的是进程退出码 ——
+    编译错 / 套件级红(判据根本没被问到)也会被数成「如期变红」;与现行模板同一口径。"""
     p = subprocess.run(
         ["npx", "vitest", "run", *TEST_FILES],
         capture_output=True,
         text=True,
     )
-    return p.returncode
+    out = p.stdout + p.stderr
+    if "Transform failed" in out or "Failed Suites" in out:
+        return 0
+    m = re.search(r"Tests\s+(\d+) failed", out)
+    return int(m.group(1)) if m else 0
 
 
 def main() -> int:
@@ -92,7 +99,7 @@ def main() -> int:
             print(f"✗ {name}:改坏了却是绿的(该断言没生效)")
             failed += 1
         else:
-            print(f"✓ {name}:如期变红")
+            print(f"✓ {name}:如期变红(Failed Tests = {code})")
 
     tail = run_tests()
     print("复原后:", "绿" if tail == 0 else "红")

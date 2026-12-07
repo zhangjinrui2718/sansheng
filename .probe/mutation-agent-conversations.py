@@ -4,6 +4,7 @@
 ⚠️ AGENTS.md 的纪律:「在语句前面加个注释」不是变异;「str.replace 不匹配」
 静默不执行 ⇒ 每次都必须**断言那行确实变了**(本脚本 `apply` 找不到就退出码 3)。
 """
+import re
 import subprocess
 import sys
 
@@ -90,7 +91,13 @@ def run(test: str) -> int:
         ["npx", "vitest", "run", test],
         capture_output=True, text=True,
     )
-    return r.returncode
+    out = r.stdout + r.stderr
+    # 红只认 Failed Tests(2026-12-07 起与现行模板一致):编译错 / 套件级红不算「抓住了」——
+    # 那是判据根本没被问到;此前按退出码判,会把它们也算成红。
+    if "Transform failed" in out or "Failed Suites" in out:
+        return 0
+    m = re.search(r"Tests\s+(\d+) failed", out)
+    return 0 if m is None else int(m.group(1))
 
 
 def main() -> int:
@@ -102,10 +109,10 @@ def main() -> int:
             continue
         rc = run(test)
         if rc == 0:
-            print(f"✗ 测试仍然全绿 ⇒ 这条变异**没被测到**({test})")
+            print(f"✗ 没有 Failed Tests(全绿,或编译 / 套件级红)⇒ 这条变异**没被测到**({test})")
             failures.append((name, "测试仍然全绿"))
         else:
-            print(f"✓ 测试变红(退出码 {rc})")
+            print(f"✓ 测试变红(Failed Tests = {rc})")
         # 改回来(逆向替换)
         if not apply(path, new, old):
             failures.append((name, "改不回来!"))

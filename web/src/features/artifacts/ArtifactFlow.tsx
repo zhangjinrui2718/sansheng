@@ -28,7 +28,7 @@ import { InlineDeliverableBody } from "@/components/deliverable/InlineDeliverabl
 import { AcceptancePanel } from "@/components/deliverable/AcceptancePanel";
 import { artifactMeta } from "@/lib/entityMeta";
 import { workRunningState } from "@/lib/workGraph";
-import { DELIVERABLE_STATE_COLOR, DELIVERABLE_STATE_LABEL, deliverableStateOf } from "@/entities/deliverables";
+import { deliverableVerdictOf } from "@/entities/deliverables";
 import {
   artifactKindLabel,
   artifactStatusLabel,
@@ -39,13 +39,12 @@ import type { ArtifactView } from "@shared/types/platform";
 
 /**
  * 交付物的裁决态行(甲方视角的那一句话;非交付物没有这一段,显示定稿状态)。
- * 判据在 `entities/deliverables.ts`(`deliverableStateOf`)—— 与「交付物」分段同一份:
+ * 判据在 `entities/deliverables.ts`(`deliverableVerdictOf`)—— 与「交付物」分段同一份:
  * 041(2026-11-29)之前它写在这里,同一个状态在两个地方各有一份说法。
+ * ⚠️ 2026-12-07:这一行与「给不给验收按钮」都读它 —— 此前按钮另看 `label === "待你验收"`,
+ * 于是已收口的项目里这一页照旧给按钮(见 `deliverableVerdictOf` 的注释)。
  */
-function verdictLabelOf(a: ArtifactView): { label: string; color: string } | null {
-  const st = deliverableStateOf(a);
-  return st === null ? null : { label: DELIVERABLE_STATE_LABEL[st], color: DELIVERABLE_STATE_COLOR[st] };
-}
+const verdictOf = (a: ArtifactView): ReturnType<typeof deliverableVerdictOf> => deliverableVerdictOf(a);
 
 export function ArtifactFlowSection({
   projectId,
@@ -123,14 +122,12 @@ export function ArtifactFlowSection({
           return (
             <div className="flex flex-col gap-1">
               {sorted.map((a) => {
-                const verdict = verdictLabelOf(a);
+                const verdict = verdictOf(a);
                 const isDeliverable = a.deliverableType !== null;
                 const superseded = a.status === "superseded";
                 const run = runOf(a);
-                const accepting =
-                  acceptingId === a.id &&
-                  verdict !== null &&
-                  verdict.label === "待你验收";
+                // 能展开验收表单的只有「此刻能表态」的那一档(已交付、没表态、项目没收口)。
+                const accepting = acceptingId === a.id && verdict !== null && verdict.open;
                 return (
                   <div
                     key={a.id}
@@ -182,8 +179,8 @@ export function ArtifactFlowSection({
                         </span>
                       )}
                       {/* 待验收 ⇒ 行内直达验收(一等公民:验收发生在工件上,
-                          不用切回对话页找行动区)。 */}
-                      {verdict?.label === "待你验收" && (
+                          不用切回对话页找行动区)。项目已收口 ⇒ 不给:那时点了必回 409。 */}
+                      {verdict !== null && verdict.open && (
                         <span
                           role="button"
                           tabIndex={0}

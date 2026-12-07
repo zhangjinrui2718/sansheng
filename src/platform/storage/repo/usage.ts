@@ -16,8 +16,8 @@
  *
  * ── 三条纪律(照抄本仓既有仓储)───────────────────────────────────
  *
- *   ① **NULL 用 `IS ?`**:`project_id` 可空(NULL = 接待会话),`= NULL` 恒为
- *      unknown,一条也查不出来 —— 那会让接待会话那笔账**静默消失**,
+ *   ① **NULL 用 `IS ?`**:`project_id` 可空(NULL = 没挂项目的对话),`= NULL` 恒为
+ *      unknown,一条也查不出来 —— 那会让没挂项目的对话那笔账**静默消失**,
  *      而「空结果」与「那段真的没花过钱」在接口上长得一样。
  *   ② **闭合集不认识就抛错**:这里没有 kind 列,但 `agent_id` 的读时解析走
  *      `getAgent`,它在角色越界时抛 —— 不会有一个没见过的角色悄悄流出去。
@@ -37,9 +37,9 @@ import type Database from "better-sqlite3";
 /** `turn_usage` 的一行(回合级)。 */
 export interface TurnUsageRow {
   id: string;
-  /** NULL = **接待会话**(还没有项目)—— 那是最早那笔真花掉的钱,必须记上。 */
+  /** NULL = **没挂项目的对话**(还没有项目)—— 那是最早那笔真花掉的钱,必须记上。 */
   projectId: string | null;
-  /** 来源会话。NULL = 接待会话或那条会话已被删(刻意无外键,见 018 的说明)。 */
+  /** 来源会话。NULL = 没挂项目的对话或那条会话已被删(刻意无外键,见 018 的说明)。 */
   sessionId: string | null;
   agentId: string;
   /** 这一回合在干哪个工作项(NULL = 聊天 / 汇报 / 评审的回合)。 */
@@ -146,7 +146,7 @@ export interface UsageByWorkBucket extends UsageBucket {
   readonly workId: string | null;
 }
 
-/** 一个项目(或接待会话)的用量聚合。**纯数据,不含显示名**。 */
+/** 一个项目(或没挂项目的对话)的用量聚合。**纯数据,不含显示名**。 */
 export interface ProjectUsageAggregate {
   readonly projectId: string | null;
   /**
@@ -287,10 +287,10 @@ export interface UsageQueryWindow {
 }
 
 /**
- * 某项目(**或接待会话,传 `null`**)窗口内的明细行,新的在前。
+ * 某项目(**或没挂项目的对话,传 `null`**)窗口内的明细行,新的在前。
  *
  * `projectId === null` 走 `IS NULL` —— 见文件头的纪律①。这一条有负样本测试:
- * 写成 `= ?` 时接待会话那笔账读出来是**空列表**。
+ * 写成 `= ?` 时没挂项目的对话那笔账读出来是**空列表**。
  */
 export function listTurnUsage(
   db: Database.Database,
@@ -348,7 +348,7 @@ export interface AggregateUsageOptions {
 }
 
 /**
- * 聚合一个项目(**或接待会话**)的用量。
+ * 聚合一个项目(**或没挂项目的对话**)的用量。
  *
  * 窗口:`[startOfLocalDay(now) - (days-1) 天, now]` —— **含今日共 `days` 个
  * 本地日历日**。所以 `days = 1` 就是「今日」,`days = 7` 就是「最近 7 天(含今日)」,

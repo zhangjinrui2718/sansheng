@@ -148,6 +148,10 @@ def main() -> int:
                 results.append((num, False, "写盘后读回仍是原文 —— 写盘失败"))
                 continue
             failed, detail = run_vitest()
+            # ⚠️ **立刻复原**(2026-12-07 收尾批):下一条必须从干净的树出发。只在 finally 里整批复原的话,
+            # 轮到下一个文件时上一个文件的「最后一条变异」还留在盘上一起跑 —— 假红与假不红两头都有。
+            f.write_bytes(originals[rel])
+            assert f.read_bytes() == originals[rel], f"复原失败:{rel}"
             missing = [name for name in expect if not any(name in t for t in failed)]
             if missing:
                 results.append((num, False, f"指定测试没红({', '.join(missing)});{detail} —— {why}"))

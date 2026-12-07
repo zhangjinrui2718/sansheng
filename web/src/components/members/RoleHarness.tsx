@@ -6,7 +6,7 @@
  * 用户的原话(逐字):
  *
  *   「成员中我感觉在做什么事情,这个信息没有实时的同步到成员的这个页面来」
- *     —— 这是同一次改造的另一半,落在 `routes/Members.tsx` 的「正在做什么」。
+ *     —— 这是同一次改造的另一半,落在 `features/members/MembersSection.tsx` 的「正在做什么」。
  *   「成员的 harness 管理可以放在成员的 tab 下面,可以把「成员」「harness」
  *     这两个 tab 也合并了」
  *
@@ -119,7 +119,7 @@
  *
  * ── 2026-11-14:抽出共享层 +「Harness 管理」页回场 ────────────────────
  *
- * 跨角色的「Harness 管理」页(`routes/HarnessManage.tsx`,**路由有、页签没有**
+ * 跨角色的「Harness 管理」页(`features/harness/HarnessManagePage.tsx`,**路由有、页签没有**
  * —— 导航恒 6 项)与成员页这张卡要的是**同一批事实与同一个编辑器**。所以可复用件
  * 抽到 `components/harness/` 下,**本文件改为引用同一份**(不是抄一份):
  *
@@ -555,7 +555,7 @@ export function RoleHarnessDisclosure({
  * 2026-10-06(第三刀):它从 `MemberPane` **里面**搬到了**下面**(用户原话:
  * 「成员中,角色 harness 单独放一个卡片出来,未来角色的 harness 配置就放在这个
  * 地方」)。所以它不再是「某个成员面板的第五块」,而是**这个角色**配置面的落点;
- * 调用点见 `routes/Members.tsx`。
+ * 调用点见 `features/members/MembersSection.tsx`。
  *
  * ⚠️ 2026-11-14:取数 / 草稿 / 备份份数 / 回读值入口这层**有状态的东西**搬去了
  * `harness/useHarnessWorkspace.ts`(管理页共用同一个 hook);这里只剩组合

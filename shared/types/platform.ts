@@ -1316,7 +1316,7 @@ export interface RoleHarnessView {
    * 「那一刻组织没播种」;更糟的是它**看起来完全正常**(本项目反复栽的形态)。
    * 有了这个字段,界面就能把「0」与「不知道」分开说。
    *
-   * ⚠️ 注意 `toolsSolved: true` 而 `tools: []` 是**合法**的:接待阶段(还没有项目)
+   * ⚠️ 注意 `toolsSolved: true` 而 `tools: []` 是**合法**的:在没有项目的上下文里(其余角色只有三项能力)
    * 有些角色在 scope 门下确实一个工具都拿不到。
    */
   toolsSolved: boolean;

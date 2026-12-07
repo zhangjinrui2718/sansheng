@@ -5,7 +5,7 @@
  *
  * ── 为什么要搬 ──────────────────────────────────────────────────
  *
- * 「Harness 管理」页(`routes/HarnessManage.tsx`)与成员页的「角色 harness」卡
+ * 「Harness 管理」页(`features/harness/HarnessManagePage.tsx`)与成员页的「角色 harness」卡
  * 需要的是**同一份有状态的东西**:整份 `GET /api/harness`(必须要整份:
  * `sharedUnitOwners` 要跨角色才知道「共用于几个角色」)+ 按 unit id 存的草稿 +
  * 每个单元的备份份数 + 「保存 / 恢复成功后用**回读值**当新状态」的唯一入口。

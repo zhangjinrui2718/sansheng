@@ -570,7 +570,7 @@ export function messageOriginOf(row: SessionMessageRow): MessageOrigin {
 export function toMessageView(
   row: SessionMessageRow,
   name: (id: string) => string,
-  /** 这条消息属于哪个项目;`null` = 接待会话。**必须显式传入** —— 行里只有 sessionId */
+  /** 这条消息属于哪个项目;`null` = 没挂项目的对话。**必须显式传入** —— 行里只有 sessionId */
   projectId: string | null,
 ): SessionMessageView {
   return {
@@ -593,10 +593,10 @@ export function toMessageView(
 }
 
 /**
- * 一条会话(项目会话**或接待会话**)的最新消息,按时间归并。
+ * 一条会话(项目会话**或没挂项目的对话**)的最新消息,按时间归并。
  *
- * `projectId === null` = 接待会话(第一个项目之前,见
- * `migrations/012_intake_session.sql`)。走同一个函数是有意的:接待会话与项目会话
+ * `projectId === null` = 没挂项目的对话(第一个项目之前,见
+ * `migrations/012_intake_session.sql`)。走同一个函数是有意的:没挂项目的对话与项目会话
  * 是**同一种东西**,只是前者还没有项目 —— 两套读法迟早会漂。
  *
  * ── `limit` 的语义:**每个会话各取最新 `limit` 条**(不是「全体最新 limit 条」)──
@@ -1518,7 +1518,7 @@ export interface LiveCollectOptions {
  *
  * 对话页顶部那盏灯此前**只**由 WS 实时事件推出来,而 WS **没有回放** ⇒
  * 刷新之后(WS 没有回放;2026-10-07 时切走再切回来 `selectProject` 也会清 `inFlight`)一个**还在跑**的
- * 回合在屏幕上变成「就绪」。项目那条有 `GET /live` 可查,对话此前只有接待那一条。
+ * 回合在屏幕上变成「就绪」。项目那条有 `GET /live` 可查,对话此前只有没挂项目的对话那一条读面。
  *
  * **这里不读库**:这条要回答的只有「此刻有没有人在跑」。
  * `runtime === null` ⇒ 如实报 `unavailable`,**不是** `runningTurns: 0` 而不加区分

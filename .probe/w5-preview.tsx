@@ -32,8 +32,8 @@ import type {
   ArtifactView, HarnessView, MemberActivityView, MemberConversationView,
   MemberView, ProjectLiveView, ProjectSummary, WorkView,
 } from "@shared/types/platform";
-import { ArtifactsScreen, WorkDag } from "@/routes/Works";
-import { MemberPane, MemberRoleTabs, MemberTabPanels } from "@/routes/Members";
+import { ArtifactsScreen, WorkDag } from "@/features/works/WorksSection";
+import { MemberPane, MemberRoleTabs, MemberTabPanels } from "@/features/members/MembersSection";
 import { RoleHarnessDisclosure } from "@/components/members/RoleHarness";
 import { layoutWorkDag } from "@/lib/workGraph";
 

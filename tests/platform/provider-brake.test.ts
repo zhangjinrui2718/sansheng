@@ -29,6 +29,7 @@ import {
   clear as clearProviderBrake,
   configureProviderBrake,
   isBraked as providerBrakeIsBraked,
+  brakeStateForTest,
   noteProviderFailure,
 } from "../../src/platform/runtime/providerBrake.js";
 import { ensureOrg, ensureProjectOrg } from "../../src/platform/runtime/org.js";
@@ -190,6 +191,15 @@ interface Harness {
   abortWithError: boolean;
   /** true ⇒ 失败前先来一次工具调用(toolCalls>0 ⇒ 副作用回合不许进刹车)。 */
   useTool: boolean;
+  /**
+   * true ⇒ **先**报一条 provider 错(此刻故障已记下),然后像 SDK 的自动重试一样**挂住**,
+   * 等平台到点掐掉 —— 回合以「超时 + 带着 provider 故障」收尾。
+   * ⚠️ 与 `abortWithError` 是两种现场:那个是**掐掉之后**才到的错(2026-11-28 起不按故障处置),
+   * 这个是掐掉**之前**就到了的错(故障是真的,只是紧接着的重试挂住了)。
+   */
+  hangAfterError: boolean;
+  /** 挂住的那一轮怎么收场(abort() 时由夹具放行)。 */
+  settle: (() => void) | null;
   db: import("better-sqlite3").Database | null;
 }
 
@@ -198,7 +208,10 @@ const ROLE_RE = /你是:.*?\(`([a-z_]+)`\)/;
 const WORK_ID_RE = /^# 工作项 (\S+)/m;
 
 function makeHarness(): Harness {
-  return { turns: [], errorText: RATE_LIMIT_TEXT, okMode: false, abortWithError: false, useTool: false, db: null };
+  return {
+    turns: [], errorText: RATE_LIMIT_TEXT, okMode: false, abortWithError: false, useTool: false,
+    hangAfterError: false, settle: null, db: null,
+  };
 }
 
 function makeCreateSession(h: Harness): CreateSessionFn {
@@ -226,6 +239,20 @@ function makeCreateSession(h: Harness): CreateSessionFn {
             assistantMessageEvent: { type: "text_delta", delta: "这是答复。" },
           } as unknown as AgentSessionEvent);
           emit({ type: "agent_settled" } as AgentSessionEvent);
+          return { messages: [] };
+        }
+        if (h.hangAfterError) {
+          // 真实的形状(SDK):先出一条 `stopReason:"error"` 的回复 ⇒ 平台此刻记下故障 ⇒
+          // SDK 开始自动重试 ⇒ 重试**挂住** ⇒ 看门狗 / 墙钟到点把这一回合掐掉。
+          emit({
+            type: "message_end",
+            message: {
+              role: "assistant", model: "fake-model",
+              stopReason: "error", errorMessage: h.errorText,
+              usage: { input: 3, output: 0, cacheRead: 0 },
+            },
+          } as unknown as AgentSessionEvent);
+          await new Promise<void>((resolve) => { h.settle = resolve; });
           return { messages: [] };
         }
         if (h.abortWithError) {
@@ -266,6 +293,14 @@ function makeCreateSession(h: Harness): CreateSessionFn {
         return { messages: [] };
       },
       async abort() {
+        if (h.settle !== null) {
+          // 挂住的那一轮:平台掐 ⇒ 夹具放行(回合以超时收尾,故障已经在账上)。
+          const release = h.settle;
+          h.settle = null;
+          emit({ type: "agent_settled" } as AgentSessionEvent);
+          release();
+          return;
+        }
         if (!h.abortWithError) emit({ type: "agent_settled" } as AgentSessionEvent);
       },
       dispose() {},
@@ -562,6 +597,10 @@ describe("③ quota 长轴:先停下来,恢复后自动续跑", () => {
     h.errorText = ""; // **额度恢复了**
     await host!.dispatchTimer.runNow(); // 探测成功 ⇒ 清刹车
     expect(providerBrakeIsBraked("prov_a", Date.now()), "成功 ⇒ 刹车解除").toBe(false);
+    // ⚠️ 上面那句「解除」在冷却**碰巧过期**时也成立(探测前已 sleep 850ms > 800ms 档)⇒ 它分不出
+    // 「被成功清掉」与「自己过期」。清没清,读条目里的段数(2026-12-07 变异自检 M7 实测:
+    // 拿掉工作路径的成功清零,这一条照样绿)。
+    expect(brakeStateForTest("prov_a").quotaFailureStreak, "探测成功 ⇒ 长轴段数归零(真的清了,不是过期)").toBe(0);
     await host!.dispatchTimer.runNow(); // 续跑:正常回合照常派发
     expect(h.turns.length, "恢复后活儿自动续上").toBeGreaterThan(turnsAfterProbe);
     expect(getWork(h.db!, "w1")?.status, "恢复 ⇒ 不停在 failed").not.toBe("failed");
@@ -599,6 +638,23 @@ describe("④ 成功回合清零刹车", () => {
       h.turns.length,
       "刹车清了 ⇒ 排空器立刻恢复派发",
     ).toBeGreaterThan(turnsBeforeTick);
+  });
+
+  it("工作路径的成功回合同样清零(探测通了 ⇒ 条目里的退避段数归零,下一段故障从第一档重新退避)", async () => {
+    // 冷却 1s:第一枪限流 ⇒ 刹车 1s(段数 1);等它过期后 tick,探测回合成功。
+    await startHost({ brakeBaseMs: 1000, brakeMaxMs: 8000 });
+    seedProject("w1");
+    await host!.dispatchTimer.runNow();
+    expect(brakeStateForTest("prov_a").failureStreak, "第一枪 ⇒ 短轴段数 1").toBe(1);
+    expect(await until(() => !providerBrakeIsBraked("prov_a", Date.now()))).toBe(true);
+
+    h.okMode = true;
+    await host!.dispatchTimer.runNow(); // 探测回合(工作路径)成功
+    expect(
+      brakeStateForTest("prov_a").failureStreak,
+      "成功的工作回合 ⇒ 清零(不清的话下一段故障从第二档接着退避)",
+    ).toBe(0);
+    expect(providerBrakeIsBraked("prov_a", Date.now() + 60_000), "清零 ⇒ 不留任何退避").toBe(false);
   });
 
   it("负样本:聊天那轮**也失败**(限流还在)⇒ 刹车不清零,排空器仍然被闸住", async () => {
@@ -676,5 +732,59 @@ describe("⑥ 工作路径:provider 失败 ⇒ 不记 failed + 预算重置", ()
       "副作用回合 ⇒ 终态(不许装忙);若错误地进了刹车分支,这里会超时",
     ).toBe(true);
     expect(workFailedEvents(), "终态分支 ⇒ work_failed 事件照写").toBeGreaterThan(0);
+  });
+});
+
+// ══════════════════════════════════════════════════════════════════
+// ⑦ 「超时不算 provider 故障」这道守卫(2026-12-07 补)
+//
+// 两条路径的刹车条件里各有一份 `!timedOut`(聊天路径 serve.ts 的 `!turn.timedOut`、
+// 工作路径的 `!execution.turn.timedOut`)。2026-12-07 的变异自检把这两份各拿掉一次,**全量全绿**:
+//   · 上面 ⑥ 那条老测试用的是 `abortWithError` 现场 —— 错是**掐掉之后**才到的,而 2026-11-28 起
+//     「平台自己掐掉的那次调用不是 provider 故障」(`turn.ts` 的 `platformAborted()` 那一支),
+//     `providerError` 根本是空的 ⇒ 整段故障处置都没进,守卫没被问到;
+//   · 聊天路径那一份额外没有任何测试。
+// 守卫真正管的是「错在掐掉**之前**就到了、紧接着的重试挂住」—— 用 `hangAfterError` 现场钉。
+// ══════════════════════════════════════════════════════════════════
+
+describe("⑦ 超时不算 provider 故障:错在掐掉之前就到了,也不刹车", () => {
+  it("聊天路径:超时的对话回合带着真的限流 ⇒ 不刹车、不播「已暂停」", async () => {
+    // 项目在、但没有工作项 ⇒ 排空器没事可派(定时器在一小时后),场上只有甲方这一句触发的回合。
+    h.hangAfterError = true;
+    await startHost({ turnWallClockMs: 50 });
+    seedProject(null);
+    const agentEnds = (): number => events.filter((e) => e.type === "agent_end").length;
+    const before = agentEnds();
+    ws!.send(JSON.stringify({ type: "send", conversationId: projectConversationId(h.db!, "p1"), content: "在吗" }));
+    expect(await until(() => agentEnds() > before), "挂住的回合被墙钟掐掉并收尾").toBe(true);
+    expect(
+      providerBrakeIsBraked("prov_a", Date.now()),
+      "超时不是等一等能治的 ⇒ 即使带着限流也不刹车(自动重跑卡死行为不是等能治的)",
+    ).toBe(false);
+    expect(brakeNotices().length, "超时不播刹车通知").toBe(0);
+  });
+
+  it("工作路径:超时的执行回合带着真的限流 ⇒ 不进刹车分支,照旧记 failed(不许装忙)", async () => {
+    h.hangAfterError = true;
+    // maxRounds 收到 2:超时回合每个要 200ms 级,链路会反复叫醒,不收的话这一条要跑好几秒。
+    await startHost({ turnWallClockMs: 50, maxRounds: 2 });
+    seedProject("w1");
+    await host!.dispatchTimer.runNow();
+    expect(
+      await until(() => getWork(h.db!, "w1")?.status === "failed"),
+      "超时 ⇒ 终态;若因为带着限流而进了刹车分支,工作项会留在 in_progress,这里会超时",
+    ).toBe(true);
+    expect(providerBrakeIsBraked("prov_a", Date.now()), "超时不触发刹车").toBe(false);
+    expect(brakeNotices().length, "超时不播刹车通知").toBe(0);
+  });
+
+  it("负样本:同一句不是超时、真的被限流 ⇒ 照旧刹车(上面两条不是恒真)", async () => {
+    await startHost();
+    seedProject(null);
+    const agentEnds = (): number => events.filter((e) => e.type === "agent_end").length;
+    const before = agentEnds();
+    ws!.send(JSON.stringify({ type: "send", conversationId: projectConversationId(h.db!, "p1"), content: "在吗" }));
+    await until(() => agentEnds() > before);
+    expect(providerBrakeIsBraked("prov_a", Date.now()), "限流的对话回合 ⇒ 刹车照旧启动").toBe(true);
   });
 });

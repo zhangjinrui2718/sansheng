@@ -23,7 +23,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { AboutPage } from "../../web/src/routes/About";
+import { AboutPage } from "../../web/src/features/about/AboutPage";
 import { GLOSSARY, KNOWN_GAPS } from "../../web/src/lib/glossary";
 import type { GlossaryId } from "../../web/src/lib/glossary";
 
@@ -158,7 +158,7 @@ describe("接线 · 「关于」是 `?`,不是第七个页签", () => {
     // ⚠️ 落点从 App.tsx 换到了 app/router.ts(2026-10-26,路由搬进地址) ——
     //    这不意味着 App 不再声明路由,而是「声明」与「分支」分居两个文件。
     expect(source("app/router.ts")).toMatch(/\| "about"/);
-    expect(app).toContain('import { AboutPage } from "./routes/About"');
+    expect(app).toContain('import { AboutPage } from "./features/about/AboutPage"');
     expect(app).toContain('<AboutPage />');
     // 变异自检:只加 union 不接分支 ⇒ 这一格必须能抓到
     // (V2 布局:分支形态是 page(<AboutPage />) —— replace 必须真的删掉它)

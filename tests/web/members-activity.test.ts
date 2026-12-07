@@ -84,7 +84,7 @@ import {
   elapsedSinceFetch,
   formatAge,
   memberDebt,
-} from "@/routes/Members";
+} from "@/features/members/MembersSection";
 // 2026-11-20(v5 Wave D):MemberRoleTabs(页签)退役,换成全员并发板。
 import { MemberBoard, liveLineOf } from "@/components/members/MemberCard";
 import { RoleHarnessDisclosure, roleIssueCount } from "@/components/members/RoleHarness";

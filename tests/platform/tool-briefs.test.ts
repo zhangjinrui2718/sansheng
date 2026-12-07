@@ -137,7 +137,7 @@ describe("接线:`GET /api/harness` 的 toolBriefs 与 tools 同序同长", () =
     const bm = buildHarnessView(db, dataDir).roles.find((r) => r.role === "business_manager");
     expect(bm).toBeDefined();
     if (bm === undefined) return;
-    expect(bm.tools.length, "接待模式下业务经理拿得到 project_open 一类").toBeGreaterThan(0);
+    expect(bm.tools.length, "没挂项目的上下文下业务经理拿得到 project_open 一类").toBeGreaterThan(0);
     expect(bm.toolBriefs?.map((b) => b.name)).toEqual([...bm.tools]);
     for (const b of bm.toolBriefs ?? []) {
       expect(b.purpose.trim().length, `${b.name} 有名字没说明`).toBeGreaterThan(0);

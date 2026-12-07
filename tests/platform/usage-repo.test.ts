@@ -10,7 +10,7 @@
  *
  * ── 本文件里最要紧的四条 ────────────────────────────────────────
  *
- *   ① **NULL 用 `IS ?`**:接待会话的账 `project_id IS NULL`,写成 `= ?` 会
+ *   ① **NULL 用 `IS ?`**:没挂项目的对话的账 `project_id IS NULL`,写成 `= ?` 会
  *      **一条都查不出来** —— 而「空列表」与「真的没花过钱」在接口上长得一样。
  *      这里连**负样本**一起钉:同一条 `= NULL` 的查询确实返回 0 行。
  *   ② **按天分桶是两套独立实现**:SQL 的 `date(..., 'localtime')` 与 JS 的
@@ -124,7 +124,7 @@ describe("usage · 窗口边界(坏值取默认,不取「无上界」)", () => {
   });
 });
 
-describe("usage · NULL 语义(接待会话那笔账)", () => {
+describe("usage · NULL 语义(没挂项目的对话那笔账)", () => {
   it("★ `project_id = NULL` 的行读得到(`IS ?`),而 `= ?` 一条也查不出来", () => {
     put({ agentId: "pm", projectId: null, createdAt: at(0), inputTokens: 500 });
     put({ agentId: "wk", projectId: "p1", createdAt: at(0), inputTokens: 100 });
@@ -146,7 +146,7 @@ describe("usage · NULL 语义(接待会话那笔账)", () => {
     expect(correct.n).toBe(1);
   });
 
-  it("null 与项目**互不污染**:读接待会话不会带上任何项目,反之亦然", () => {
+  it("null 与项目**互不污染**:读没挂项目的对话不会带上任何项目,反之亦然", () => {
     put({ agentId: "pm", projectId: null, createdAt: at(0), inputTokens: 1 });
     put({ agentId: "wk", projectId: "p1", createdAt: at(0), inputTokens: 2 });
     const intake = aggregateProjectUsage(db, null, { now: NOW, days: 7, dayLimit: 7 });
@@ -354,7 +354,7 @@ describe("usage · 删数据时三条外键的动作(018 各写了一段理由)"
     insertSession(db, { id: "s_del", projectId: "p1", createdAt: 1 });
     const id = put({ agentId: "wk", createdAt: at(0), inputTokens: 42, sessionId: "s_del" });
 
-    // 立项之后接待会话行真的会被 DELETE —— 见 018 与 host/serve.ts 的 adoptIntakeMessages
+    // 立项之后没挂项目的对话行真的会被 DELETE —— 见 018 与 host/serve.ts 的 adoptIntakeMessages
     db.prepare(`DELETE FROM project_sessions WHERE id = ?`).run("s_del");
 
     const kept = db.prepare(`SELECT id, session_id FROM turn_usage WHERE id = ?`).get(id) as
@@ -403,7 +403,7 @@ describe("usage · 删数据时三条外键的动作(018 各写了一段理由)"
       .toThrow(/NOT NULL/i);
   });
 
-  it("★ **负样本**:同一张表把 `project_id` 改成 `NOT NULL` ⇒ 接待会话那笔账**写不进去**", () => {
+  it("★ **负样本**:同一张表把 `project_id` 改成 `NOT NULL` ⇒ 没挂项目的对话那笔账**写不进去**", () => {
     // 018 的注释里说得很清楚:NOT NULL 会逼写入侧二选一 —— 丢掉它(静默少账)
     // 或编一个项目 id(假账)。这里把那句话变成一条**会红**的断言。
     const strict = new (db.constructor as new (p: string) => Database.Database)(":memory:");

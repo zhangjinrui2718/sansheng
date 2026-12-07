@@ -154,9 +154,9 @@ describe("018 turn_usage(纯加法:一条 CREATE TABLE + 一条索引)", () => {
     }>).map((c) => ({ name: c.name, type: c.type, notnull: c.notnull, dflt: c.dflt_value, pk: c.pk }));
     expect(cols, "列清单/可空性/默认值/主键漂了 —— 这一层不对,写入侧的形状假设全部作废").toEqual([
       { name: "id", type: "TEXT", notnull: 0, dflt: null, pk: 1 },
-      // ⚠️ **可空是刻意的**:接待会话(还没有项目)也要落账 —— 见 migration 018 文件头
+      // ⚠️ **可空是刻意的**:没挂项目的对话(还没有项目)也要落账 —— 见 migration 018 文件头
       { name: "project_id", type: "TEXT", notnull: 0, dflt: null, pk: 0 },
-      // 刻意**无外键**:`adoptIntakeMessages` 立项后会真删掉接待会话行
+      // 刻意**无外键**:`adoptIntakeMessages` 立项后会真删掉没挂项目的对话行
       { name: "session_id", type: "TEXT", notnull: 0, dflt: null, pk: 0 },
       { name: "agent_id", type: "TEXT", notnull: 1, dflt: null, pk: 0 },
       { name: "work_id", type: "TEXT", notnull: 0, dflt: null, pk: 0 },
@@ -187,7 +187,7 @@ describe("018 turn_usage(纯加法:一条 CREATE TABLE + 一条索引)", () => {
     ]);
     expect(
       fks.some((fk) => fk.from === "session_id"),
-      "`session_id` 上不该有外键:接待会话在立项后会被 `adoptIntakeMessages` **真的删掉**," +
+      "`session_id` 上不该有外键:没挂项目的对话在立项后会被 `adoptIntakeMessages` **真的删掉**," +
         "带 CASCADE 的外键会让那几笔用量静默消失",
     ).toBe(false);
     db.close();
@@ -219,7 +219,7 @@ describe("018 turn_usage(纯加法:一条 CREATE TABLE + 一条索引)", () => {
     db.exec(`INSERT INTO turn_usage (id,project_id,session_id,agent_id,work_id,model,
                                      input_tokens,output_tokens,cache_read,created_at)
              VALUES ('tu_1','pj_1','s_1','wk','w_1','MiniMax-M3',100,20,5,10)`);
-    // 接待会话那一行:没有项目、没有会话行,只有角色 —— 必须写得进去
+    // 没挂项目的对话那一行:没有项目、没有会话行,只有角色 —— 必须写得进去
     db.exec(`INSERT INTO turn_usage (id,project_id,session_id,agent_id,work_id,model,
                                      input_tokens,output_tokens,cache_read,created_at)
              VALUES ('tu_intake',NULL,NULL,'bm',NULL,NULL,7,3,0,11)`);
@@ -238,7 +238,7 @@ describe("018 turn_usage(纯加法:一条 CREATE TABLE + 一条索引)", () => {
   });
 
   // ── 6. 三条外键的负样本:悬空引用必须**响亮**被拒 ───────────────
-  it("**负样本**:`project_id` 悬空 → 被外键拒(而 `NULL` 是合法值 —— 接待会话)", async () => {
+  it("**负样本**:`project_id` 悬空 → 被外键拒(而 `NULL` 是合法值 —— 没挂项目的对话)", async () => {
     const db = await seeded017();
     db.exec(migration018().sql);
     db.exec(`INSERT INTO turn_usage (id,project_id,agent_id,created_at) VALUES ('tu_ok','pj_1','wk',1)`);
@@ -374,7 +374,7 @@ describe("018 turn_usage(纯加法:一条 CREATE TABLE + 一条索引)", () => {
 
   // ── 10. 变异验证:上面的断言真的有牙吗 ────────────────────────
   it("**变异验证**:把三个关键成分分别拿掉,对应的判据必须立刻不成立", async () => {
-    // ① `project_id NOT NULL`(主会话最初给的形状)→ 接待会话那一行根本写不进去。
+    // ① `project_id NOT NULL`(主会话最初给的形状)→ 没挂项目的对话那一行根本写不进去。
     //    这一条正是「形状改了」的实测依据:不是审美,是那条路径上项目还不存在。
     const strict = await upTo(17);
     strict.exec(`CREATE TABLE turn_usage (
@@ -390,7 +390,7 @@ describe("018 turn_usage(纯加法:一条 CREATE TABLE + 一条索引)", () => {
     ).toThrow(/NOT NULL constraint failed/i);
     strict.close();
 
-    // ② `session_id` 带 CASCADE 外键 → 立项删掉接待会话时,那几笔用量**静默消失**。
+    // ② `session_id` 带 CASCADE 外键 → 立项删掉没挂项目的对话时,那几笔用量**静默消失**。
     const withFk = await upTo(17);
     withFk.exec(`INSERT INTO projects (id,name,client,goal,status,created_at)
                  VALUES ('pj_1','p','c','g','active',1)`);

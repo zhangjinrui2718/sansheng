@@ -42,7 +42,7 @@ import * as api from "@/lib/api";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
-  // 批 4:`getIntakeLive` 已随接待会话读面一起删除;没挂项目的对话读
+  // 批 4:`getIntakeLive` 已随没挂项目的对话读面一起删除;没挂项目的对话读
   // `getConversationLive`,挂了项目的读 `getProjectLive` —— 两个都拦下。
   return { ...actual, getProjectLive: vi.fn(), getConversationLive: vi.fn() };
 });

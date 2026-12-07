@@ -773,7 +773,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
   /**
    * 某个上下文的会话工作目录(设计 §2)。
    *
-   * **无条件按项目**:项目会话的 cwd = `<工作根>/projects/<projectId>`;接待会话
+   * **无条件按项目**:项目会话的 cwd = `<工作根>/projects/<projectId>`;没挂项目的对话
    * (`projectId === null`)仍在工作根本身、且**不建仓** —— 立项之前没有项目,
    * 给一条空会话建仓等于凭空造出一个仓库。
    *
@@ -1160,7 +1160,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
    * 的状态,不需要为它另造一条 WS 事件。
    */
   function housekeepingCommit(projectId: string | null, agentId: string, outcome: string): void {
-    if (projectId === null) return; // 接待会话不建仓(设计 §2)
+    if (projectId === null) return; // 没挂项目的对话不建仓(设计 §2)
     const row = getProjectRow(db, projectId);
     if (row === null) return; // 项目已经不在库里(重置/删除):没有仓可提交
     if (!ensureProjectRepo(projectId)) return; // 失败已在 reportWorkspaceProblem 里可见
@@ -1704,7 +1704,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
   }
 
   /**
-   * 会话池的键。上下文 `null` = 接待会话。
+   * 会话池的键。上下文 `null` = 没挂项目的对话。
    *
    * ⚠️ **2026-10-06 加了中间那一段 `sessionId`**(migration 024)。
    *
@@ -1724,7 +1724,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
    *
    * ⚠️ **2026-12-05(批 3)第一段换成了「上下文」**(`TurnScope`:对话挂的项目;没挂项目
    * 就是这条对话自己),`<intake>` 那个字面量退场 —— 没挂项目的对话可以有很多条,
-   * 「所有接待共用一个前缀」会让一条对话的停止 / 丢弃会话连坐到另一条。
+   * 「所有没挂项目的对话共用一个前缀」会让一条对话的停止 / 丢弃会话连坐到另一条。
    * 前缀匹配那两处(`disposeSessionsFor` / `onInterrupt`)照旧靠它。
    */
   function pooledKey(scope: TurnScope, sessionId: string, agentId: string): string {
@@ -2526,17 +2526,17 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
    * **必须用 hub 的 channel**,不能用 `booted.deps` 里那个日志通道 —— 后者只打
    * 日志,问题到不了用户(真机验证时就是这样:工具跑了、工件建了、投递去了 stdout)。
    *
-   * ── 为什么**接待会话不装门铃**(真机 E2E 抓到的洞)────────────────
+   * ── 为什么**没挂项目的对话不装门铃**(真机 E2E 抓到的洞)────────────────
    *
-   * 门铃挂在工具调用上,而门铃一响排空器就会去查「现在该谁动」。接待会话里
+   * 门铃挂在工具调用上,而门铃一响排空器就会去查「现在该谁动」。没挂项目的对话里
    * `project_open` 刚把项目建出来的那一刻,新项目就已经是 active —— 于是门铃
    * 会在用户**还没看过项目目标**之前就叫醒项目经理去拆解、worker 去开工。
    * 这正是批次 20 明确定为**不该发生**的事(在他确认之前花他的 token)。
    *
    * (门铃现在是**按项目**记的 —— `nudge(projectId)`。这个洞的判断不因此改变:
-   * 接待会话根本不该有门铃,而不是「门铃扫哪个项目」的问题。)
+   * 没挂项目的对话根本不该有门铃,而不是「门铃扫哪个项目」的问题。)
    *
-   * 修法在**装配层**:接待会话的会话不带门铃(`projectId === null`)。项目内的
+   * 修法在**装配层**:没挂项目的对话的会话不带门铃(`projectId === null`)。项目内的
    * 迁移照旧敲门 —— 那里用户已经在项目里了。用户被切进新项目之后的第一句话
    * (`handleUserMessage` 末尾的 nudge)才是那条流水线的起点。
    */
@@ -2580,7 +2580,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       // `onStateChange` = 门铃:任何**可能改变流水线状态**的工具调用成功后,
       // 平台立刻去查一次「现在该谁动」(见 runtime/dispatcher.ts)。
       // 它不携带状态,判定永远重新查库 —— 回调里那个 `projectId` 只是**去哪查**。
-      // **接待会话不装**(理由见本函数上面那一段):否则立项当场就把组织叫起来了。
+      // **没挂项目的对话不装**(理由见本函数上面那一段):否则立项当场就把组织叫起来了。
       {
         ...booted.deps,
         client: hub.clientChannel,
@@ -4461,9 +4461,9 @@ function createSemaphore(permits: number): { acquire(): Promise<() => void> } {
 
 // ── 事件桥 ──────────────────────────────────────────────────────
 
-/** 日志里怎么称呼一个上下文通道。`null` = 接待会话(见 migrations/012)。 */
+/** 日志里怎么称呼一个上下文通道。`null` = 没挂项目的对话(见 migrations/012)。 */
 function channelLabel(projectId: string | null): string {
-  return projectId === null ? "接待会话" : `项目 ${projectId}`;
+  return projectId === null ? "没挂项目的对话" : `项目 ${projectId}`;
 }
 
 /**

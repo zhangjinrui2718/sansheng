@@ -30,12 +30,12 @@
  *      分层。项目上下文进那一层,模型看到的就是
  *      **我在哪(项目) → 我手上有什么(待办) → 这回合干什么(任务)**。
  *
- * ── 接待会话:这里注入「你以前做过什么」(2026-10-06 补)────────────
+ * ── 没挂项目的对话:这里注入「你以前做过什么」(2026-10-06 补)────────────
  *
  * 原来 `projectId === null` 返回**空串**,理由是「没有项目可注入,不给它编废话」。
  * 那条理由在**第一个项目之前**成立,但它在**有项目之后**变成了一个洞:
  *
- * 真机现场:甲方在接待会话里谈一个新项目,业务经理**对已经做过的项目一无所知**
+ * 真机现场:甲方在没挂项目的对话里谈一个新项目,业务经理**对已经做过的项目一无所知**
  * —— 它问「你想做什么」而不是「你要的这个和上次那个美股平台方案是什么关系」。
  * 根因有两层,都不在提示词:
  *   ① 这里返回空串,项目清单**一个字都不进**;
@@ -58,7 +58,9 @@
  * 「这次和上次是不是同一件事」。
  */
 import type Database from "better-sqlite3";
-import { CLIENT_FACING_TODO_KINDS } from "@shared/types/platform.js";
+// ⚠️ **值**导入 ⇒ 相对路径,不是 `@shared/*`(别名只在编译期解析,发到 dist 的 JS 里 Node 认不出)。
+// 哨兵:`tests/platform/runtime-imports.test.ts`。
+import { CLIENT_FACING_TODO_KINDS } from "../../../shared/types/platform.js";
 import { listConversations } from "../storage/repo/conversations.js";
 import { getProjectRow, listProjects, loadProjectRoster } from "../storage/repo/projects.js";
 import { getAgent } from "../storage/repo/agents.js";
@@ -86,12 +88,12 @@ export interface ProjectContext {
 /**
  * 渲染「你所在的项目」这一段。**纯查询,无副作用。**
  *
- * 项目不存在时**不静默返回空**:那会让「项目被删了」和「这是一条接待会话」
+ * 项目不存在时**不静默返回空**:那会让「项目被删了」和「这是一条没挂项目的对话」
  * 在模型那边长得一模一样。这里返回一段明说问题的文本 —— 一个 agent 在
  * 指名道姓要它干活的项目里读不到项目,必须看得见。
  */
 /**
- * 接待会话注入的那一段:「你已经和甲方做过这些」。
+ * 没挂项目的对话注入的那一段:「你已经和甲方做过这些」。
  *
  * ⚠️ **只读结构化的列**:`projects` 表自己的 `id / name / client / status / goal`,
  * 外加每个项目的工件计数。**不读任何工件正文** —— 那要么是 `board_read` 的活,

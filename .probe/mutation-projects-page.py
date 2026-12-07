@@ -17,6 +17,7 @@
 
 用法:`python3 .probe/mutation-projects-page.py`
 """
+import re
 import io
 import subprocess
 import sys
@@ -183,7 +184,7 @@ CASES = [
      '            {s === "deliverables" && awaiting > 0 && (',
      '            {s === "deliverables" && awaiting >= 0 && (', ["tests/web/deliverables-page.test.ts"]),
     # ── W · 深链接 / 实体脊 ────────────────────────────────────
-    ("W1 工作项分段的选中项不读地址(深链一打开就没了)", "web/src/routes/Works.tsx",
+    ("W1 工作项分段的选中项不读地址(深链一打开就没了)", "web/src/features/works/WorksSection.tsx",
      '  const picked: string | null | undefined = paramOf(loc, "work") ?? undefined;',
      '  const picked: string | null | undefined = undefined;', T_WIRE),
     ("W2 记录分段自己造了一份身份条(第二个事实来源)", f"{PROJ}/ProjectRecords.tsx",
@@ -195,7 +196,13 @@ CASES = [
 
 def run(files):
     p = subprocess.run(["npx", "vitest", "run", *files], cwd=ROOT, capture_output=True, text=True)
-    return p.returncode
+    out = p.stdout + p.stderr
+    # 红只认 Failed Tests(2026-12-07 起与现行模板一致):编译错 / 套件级红不算「抓住了」——
+    # 那是判据根本没被问到;此前按退出码判,会把它们也算成红。
+    if "Transform failed" in out or "Failed Suites" in out:
+        return 0
+    m = re.search(r"Tests\s+(\d+) failed", out)
+    return 0 if m is None else int(m.group(1))
 
 
 def main() -> int:
@@ -221,10 +228,10 @@ def main() -> int:
         restored = io.open(path, encoding="utf-8").read()
         assert restored == original, f"{name}: 复原失败"
         if code == 0:
-            print(f"✗ {name}: 变异后仍然全绿 —— 判据没抓住")
+            print(f"✗ {name}: 变异后没有 Failed Tests(全绿,或编译 / 套件级红 —— 判据根本没被问到)")
             failures.append(name)
         else:
-            print(f"✓ {name}: 变红(测试抓到了)")
+            print(f"✓ {name}: 变红(Failed Tests = {code})")
     if failures:
         print(f"\n{len(failures)} 条变异没被抓住:{failures}")
         return 1

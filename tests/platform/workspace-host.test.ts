@@ -4,7 +4,7 @@
  * ── 这个文件钉住三件事(每一件都能被「改回去」弄红)────────────────
  *
  *   ① **立项就建仓**:`project_open` 之后目录、`.git`、`.gitignore`、`README.md`
- *      真的在盘上,首次提交的 author 是平台;而**接待会话不建仓**(立项之前没有项目)。
+ *      真的在盘上,首次提交的 author 是平台;而**没挂项目的对话不建仓**(立项之前没有项目)。
  *   ② **派发工作项建 `work/<workId>/`,绝对路径进任务提示词**;回合边界做
  *      housekeeping 提交(author = 角色中文名),并把 `commit_sha` 回填进索引。
  *   ③ **提交失败必须可见**:项目根建不出来时,落一条 `kind='system'` 的平台通知
@@ -46,7 +46,7 @@ interface Turn {
 
 interface Harness {
   readonly turns: Turn[];
-  /** 非 null 时,接待会话的那一回合真的调一次 `project_open`(走 customTools) */
+  /** 非 null 时,没挂项目的对话的那一回合真的调一次 `project_open`(走 customTools) */
   openProject: { name: string; client: string; goal: string; criteria?: string[] } | null;
 }
 
@@ -71,7 +71,7 @@ function makeCreateSession(h: Harness): CreateSessionFn {
         const projectId = text.match(PROJECT_ID_RE)?.[1] ?? null;
         const workId = text.match(WORK_ID_RE)?.[1] ?? null;
         h.turns.push({ projectId, workId, prompt: text, cwd: opts.cwd ?? "" });
-        // 接待会话里真的调一次 `project_open` —— 必须把工具事件也发出来:
+        // 没挂项目的对话里真的调一次 `project_open` —— 必须把工具事件也发出来:
         // `runTurn` 的 `openedProjectIds` 读的是 `tool_execution_end` 的现场,
         // 不是 `execute()` 的返回值(d1-d4 的夹具注释里记过这个坑)。
         if (h.openProject !== null && projectId === null) {

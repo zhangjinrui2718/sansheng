@@ -40,8 +40,7 @@ import { paramOf, useAppLocation } from "@/app/router";
 import { useArtifacts, useProjectDeliverables, useWorks } from "@/lib/data";
 import { deliverableTypeLabel, fmtTime } from "@/lib/vocab";
 import {
-  DELIVERABLE_STATE_COLOR, DELIVERABLE_STATE_LABEL,
-  acceptanceOpen, defaultDeliverablesFilter, deliverableStateOf, deliverablesFilterLabel,
+  acceptanceOpen, defaultDeliverablesFilter, deliverableStateOf, deliverableVerdictOf, deliverablesFilterLabel,
   docNoteOf, filterDeliverables, isDeliverablesView, isInternal,
   type DeliverableFilter,
 } from "@/entities/deliverables";
@@ -195,16 +194,13 @@ function DeliverableCard(props: {
   onOpen: (id: string) => void;
 }) {
   const { row } = props;
-  const st = deliverableStateOf(row.artifact);
+  // 裁决态那一行说什么、什么颜色、能不能表态 —— 与「工件」页同一份判据
+  // (`deliverableVerdictOf`:已收口的项目上「待你验收」是一句兑现不了的话,如实说
+  // 「这一版没有被验收过」,并且不用「等验收」的品牌色)。
+  const verdict = deliverableVerdictOf(row.artifact);
+  const st = verdict?.state ?? null;
   const acceptance = row.artifact.acceptance;
-  const closed = acceptance?.projectClosed === true;
-  // 已收口的项目上「待你验收」是一句兑现不了的话 —— 如实说「这一版没有被验收过」。
-  const label =
-    st === null
-      ? null
-      : closed && st === "awaiting"
-        ? "未验收 · 项目已收口"
-        : DELIVERABLE_STATE_LABEL[st];
+  const label = verdict?.label ?? null;
   const note = docNoteOf(row, props.feishuDown ? "unavailable" : "ready");
   // ⚠️ 内部记录(042):留档给质检与作者看,**不交给甲方** —— 它不占验收清单、
   // 不进飞书,页面上标出来就是了。
@@ -220,7 +216,7 @@ function DeliverableCard(props: {
     >
       <div className="ss-deliverable-head">
         {label !== null && st !== null && (
-          <span className="ss-deliverable-state" style={{ color: DELIVERABLE_STATE_COLOR[st] }}>
+          <span className="ss-deliverable-state" style={{ color: verdict?.color ?? "var(--text-3)" }}>
             {label}
           </span>
         )}

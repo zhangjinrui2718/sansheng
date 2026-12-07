@@ -17,7 +17,7 @@
  *      一打开就被清空,而症状是「页面就是没选中」,看着像用户自己点错了。
  *
  * ── 2026-12-05(领域模型重构批 1)──────────────────────────────────
- * 工作项 / 成员 / 阻塞是**项目详情里的分段**(`features/projects/` + `routes/Works|Members`);
+ * 工作项 / 成员 / 阻塞是**项目详情里的分段**(`features/projects/` + `features/works` / `features/members`);
  * 页面不再有「当前项目」(项目从地址来)⇒ 「只有一个当前项目」那一组判据改成
  * 「页面不许自己持有项目」;「深链接不被抹掉」的落点从「项目变了清选中项」的效果
  * 换成「选中项首帧就读地址、没有效果去清它」。
@@ -42,8 +42,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string): string =>
   readFileSync(join(here, "..", "..", rel), "utf8");
 
-const works = read("web/src/routes/Works.tsx");
-const members = read("web/src/routes/Members.tsx");
+const works = read("web/src/features/works/WorksSection.tsx");
+const members = read("web/src/features/members/MembersSection.tsx");
 /** 项目详情的「记录」分段 —— 阻塞那一段(连同关系栏)住在 `features/projects/ProjectRecords.tsx`。 */
 const projectRecords = read("web/src/features/projects/ProjectRecords.tsx");
 const projectsPage = read("web/src/features/projects/ProjectsPage.tsx");
@@ -137,7 +137,7 @@ describe("接线:深链接不许被自己抹掉", () => {
   });
 
   it("⚠️ 没有任何效果在清选中项(改地址的只有用户的点击回调)", () => {
-    for (const [rel, src] of [["routes/Works.tsx", works], ["routes/Members.tsx", members]] as const) {
+    for (const [rel, src] of [["features/works/WorksSection.tsx", works], ["features/members/MembersSection.tsx", members]] as const) {
       const body = stripComments(src);
       expect(body, `${rel} 里不该再有清选中项的判据`).not.toContain("shouldClearSelection");
       // effect 里不许出现清参数:逐个 effect 块里找 `setParam("work"|"artifact"|"member", null)`

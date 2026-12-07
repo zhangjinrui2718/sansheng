@@ -186,9 +186,8 @@ export function dispatch(
       return fail(
         "denied",
         `工具「${toolName}」(能力 ${tool.capability})需要项目作用域,` +
-        `而这次调用发生在接待会话 —— 接待阶段能用的只有:${intakeCapabilities().join(" / ")}。` +
-        `先与甲方把诉求谈清楚,再用 project_open 立项`,
-        // 回灌**接待模式下真正可用的工具**,不是「已实现的全部工具」——
+        `而这次调用没有挂在任何项目上 —— 这个角色在没有项目时能用的只有:${intakeCapabilities().join(" / ")}`,
+        // 回灌**没挂项目的上下文下真正可用的工具**,不是「已实现的全部工具」——
         // 8-F 的教训是拒绝必须让模型能据此自纠;列一份它此刻用不了的名字,
         // 等于把它指向另一条死路。
         expandCapabilities(intakeCapabilities()),

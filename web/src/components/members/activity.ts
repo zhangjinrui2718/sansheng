@@ -1,5 +1,5 @@
 /**
- * 成员活动判据(v5 Wave D,2026-11-20 从 `routes/Members.tsx` 搬出)—— 纯逻辑,无 JSX。
+ * 成员活动判据(v5 Wave D,2026-11-20 从 `features/members/MembersSection.tsx` 搬出)—— 纯逻辑,无 JSX。
  *
  * 搬家的理由:全员并发板(`MemberCard`)与成员面板(`MemberPane`)要读**同一份**
  * 判据(欠什么、为什么在跑、年龄怎么算)—— 判据住在路由文件里,组件就得反向

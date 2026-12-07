@@ -57,8 +57,8 @@ describe("C10 · web 侧 AGENTS.md 硬规则:as any = 0", () => {
 });
 
 describe("C10 · 不再轮询恒 null 的 legacy blackboard 端点", () => {
-  it("routes/Members.tsx 不引用 `/api/blackboard/${...}` 单数端点", () => {
-    const src = stripComments(read("routes/Members.tsx"));
+  it("features/members/MembersSection.tsx 不引用 `/api/blackboard/${...}` 单数端点", () => {
+    const src = stripComments(read("features/members/MembersSection.tsx"));
     expect(src).not.toMatch(/\/api\/blackboard\/\$\{/);
   });
 
@@ -88,7 +88,7 @@ describe("C10 · ChatComposer 的「Esc 中断」要么接线要么不承诺", (
 // 正是 §C10 要抓的那一类。web 侧没有 jsdom(见文件头),所以仍然走源码级断言:
 // 断言的是「接线在不在」,不是「渲染出来长什么样」(后者由各自页面的 SSR 测试管)。
 describe("C10 追加 · 两处诚实接线不许被顺手删掉", () => {
-  const members = readFileSync(join(WEB_SRC, "routes/Members.tsx"), "utf8");
+  const members = readFileSync(join(WEB_SRC, "features/members/MembersSection.tsx"), "utf8");
   /**
    * ⚠️ **2026-10-26:①的落点变了,判据没变。**
    *

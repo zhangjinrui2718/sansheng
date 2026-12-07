@@ -163,11 +163,11 @@
 | **项目(列表 + 详情,2026-12-05)** | `#/projects` 列表(每行:名字 / 状态点 / 职责 / 待答·待验收徽标 / 目标摘要 / 计数;三种屏由纯函数 `features/projects/screen.ts` 判:列表 / 找不到 / 详情,「找不到」只听项目那次读的 `not_found`)→ `#/projects?project=X&section=…` 详情(页头 + 六个分段页签)。详情只取一次(`ProjectsPage` 的唯一 `useProjectDetail`),页头与分段同源 |
 | 概览(分段) | 仪表盘:「现在最要紧的一件事」档位(判据不动)+ 目标 + 待你回答 + 成本汇总(`features/projects/ProjectOverview.tsx`) |
 | 记录(分段) | 平台记录过滤片 + 内部协作 + 变更 + 阻塞 + 成本详单 + 文件系统(`features/projects/ProjectRecords.tsx`) |
-| 工作项(分段) | `…&section=works&work=…`;一画布三视图(`routes/Works.tsx` 的 `WorksSection`,项目是外壳给的 prop);**页面拆文件**(每文件<300行) |
-| 成员(分段) | `…&section=members&member=…`;全员并发板 + 回合回放 —— 组织内部视角,给想看过程的时刻(`MembersSection`) |
-| 记忆 | 三段(画像/碎片/语料)分段控件不变 |
+| 工作项(分段) | `…&section=works&work=…&view=…`;一画布三视图(依赖 / 推进 / 工件关系,**缺省依赖**;`features/works/WorksSection.tsx` 的 `WorksSection`,项目是外壳给的 prop);**页面拆文件**(每文件<300行)仍未做 |
+| 成员(分段) | `…&section=members&member=…`;全员并发板 + 回合回放 —— 组织内部视角,给想看过程的时刻(`features/members/MembersSection.tsx` 的 `MembersSection`) |
+| 记忆 | 三段(画像/碎片/语料)分段控件不变(`features/memory/MemoryPage.tsx`) |
 | 抽屉 | 三段(事实/关系/内容)与四条纪律不变,升为全局唯一详情面 |
-| 目录现状(如实记) | V2 批次 3 / 4 里的**目录迁移没有做完**:`routes/Works.tsx` 仍是 2123 行的一个文件(工作项分段);成员 / 记忆 / 关于 / Harness 管理还在 `routes/`,设置在 `components/settings/`;`features/` 今天只有 chat / projects / artifacts / deliverables。见 §6.1 |
+| 目录现状(如实记) | **`routes/` 目录已删**(2026-12-07:五个页面文件搬进 `features/works|members|memory|about|harness/`,内容一个字没变)。没做的仍是两件:**页面拆文件**(`WorksSection.tsx` 2123 行、`MembersSection.tsx` 930 行各是一个文件)与设置页仍在 `components/settings/`。见 §6.1 |
 
 ## 5. 视觉体系(深色科技办公)
 
@@ -219,13 +219,14 @@
 ### 6.1 目录(换骨架)
 
 ```
-web/src/                       —— 现状(2026-12-06 逐目录核对)
+web/src/                       —— 现状(2026-12-07 逐目录核对)
   app/            App.tsx / AppShell.tsx(frame+页卡+左栏) / Sidebar.tsx / router.ts /
                   conversationAddress.ts(deepLink.ts 已退场)
   features/       chat(11 文件)· projects(列表 + 详情外壳 + 概览 / 记录 / 成本,8 文件)·
-                  artifacts · deliverables
-  routes/         Works.tsx(工作项分段,2123 行)· Members.tsx(成员分段,930 行)·
-                  Memory.tsx · About.tsx · HarnessManage.tsx        ← 还没迁进 features
+                  artifacts · deliverables ·
+                  works(WorksSection.tsx,2123 行)· members(MembersSection.tsx,930 行)·
+                  memory(MemoryPage.tsx)· about(AboutPage.tsx)· harness(HarnessManagePage.tsx)
+                  ← 2026-12-07:`routes/` 整个目录搬到这里并删除,**页面区块只在 features/**
   components/     ui(DataState / Help / MetadataStrip / primitives)· shell(TopBar / HistoryRail /
                   EntityInspector)· members · settings · harness · deliverable · dashboard ·
                   relations · brand
@@ -239,9 +240,11 @@ web/src/                       —— 现状(2026-12-06 逐目录核对)
   styles/         tokens.css(层1) / theme.css(层2) / globals.css(语义类)
 ```
 
-**目标没变**(页面域进 `features/`、判据进 `entities/`、原语收进一处),但 V2 批次 3 / 4 的搬迁**没做完**;
-最该拆的两处是 `routes/Works.tsx`(2123 行)与 `lib/data.ts`(1453 行)。搬不搬、何时搬是单独一批的事 ——
-几十份哨兵与变异脚本按路径读这些文件(`routes/Works.tsx` 一个路径就有 12 份测试 + 13 处脚本与文档引用)。
+**目标没变**(页面域进 `features/`、判据进 `entities/`、原语收进一处)。2026-12-07:`routes/` 已删,
+页面文件全在 `features/`。**没做完的**是**拆文件**:最该拆的两处是 `features/works/WorksSection.tsx`
+(2123 行)与 `lib/data.ts`(1453 行);设置页也还在 `components/settings/`。拆文件要单独一批 ——
+几十份哨兵与变异脚本按路径读这些文件(`WorksSection.tsx` 一个路径就有 12 份测试 + 十几处脚本与文档引用),
+拆的时候每条判据要跟着落到新文件,不是改个路径就完。
 
 ### 6.2 依赖单向规则(哨兵钉住)
 
@@ -275,14 +278,14 @@ Help(props 不变,按新 token 换皮)/ WS 行为语义(判据与测试随迁)/ 
 
 ## 7. 批次与验收
 
-| 批 | 内容 | 验收 | 现状(2026-12-06 核对) |
+| 批 | 内容 | 验收 | 现状(2026-12-07 核对) |
 |---|---|---|---|
 | 0 | 本设计书 + DOMAIN-MODEL 更新 + tokens/theme(旧变量名兼容别名,旧组件照常) + 对比度哨兵 + 依赖哨兵 | typecheck 0 err;tests/web 绿;视觉即刻切换(旧壳新皮) | ✅ |
 | 1 | app/ 外壳(frame+页卡+左栏恒在+可折叠)+ stores 三域拆分 | 同上;左栏全路由在 | 外壳 ✅;store 三域 ✅(实际落在 2026-12-06 领域模型重构批 4) |
 | 2 | features/chat(流/行动区/输入/接待);streamCards 改「完结塌缩进流、未完结进行动区」 | 同上 + 真机走检①-④状态点 | ✅(「接待态」随领域模型重构退场:裸 `#/chat` 打开最近的一条) |
-| 3 | features/works 拆 8-10 文件 + 抽屉接线 | 同上;三视图判据随迁 | ❌ 未做(`routes/Works.tsx` 仍是 2123 行的一个文件;全局抽屉 `components/shell/EntityInspector.tsx` 已有) |
-| 4 | projects/members(回放增强)/memory/settings/harness/inspector | 同上 + 真机八步走检 | 部分:projects ✅(领域模型重构批 1,`features/projects`);members / memory / settings / harness 仍在 `routes/` 与 `components/` |
-| 5 | 删旧目录;测试收口;AGENTS.md/HANDOFF 更新 | 全量 `npm test`(除存量 model-catalog 3 红)+ `check:design` 绿 | ❌ 未做 |
+| 3 | features/works 拆 8-10 文件 + 抽屉接线 | 同上;三视图判据随迁 | 部分:目录 ✅(2026-12-07 `routes/` 删除,文件在 `features/works/WorksSection.tsx`);**拆文件 ❌**(仍是 2123 行的一个文件);全局抽屉 `components/shell/EntityInspector.tsx` 已有 |
+| 4 | projects/members(回放增强)/memory/settings/harness/inspector | 同上 + 真机八步走检 | 部分:projects ✅(领域模型重构批 1,`features/projects`);members / memory / harness **目录 ✅**(2026-12-07 搬进 `features/`,内容未动);settings 仍在 `components/settings/`;回放增强与八步走检 ❌ |
+| 5 | 删旧目录;测试收口;AGENTS.md/HANDOFF 更新 | 全量 `npm test`(除存量 model-catalog 3 红)+ `check:design` 绿 | 部分:旧目录 `routes/` ✅ 已删;`components/members` 与 `features/members` 并存等收口 ❌ |
 
 每批独立提交(锚点已立:`6c8448e`);任一批真机走检不顺,该处回落 v5 形态
 (判据层已隔离,回落成本一个文件)。

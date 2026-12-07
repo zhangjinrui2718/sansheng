@@ -401,7 +401,8 @@ export async function createPlatformSession(
   //       如实拒,并附下一步),再按那个项目**重过一遍 scope 门**(`scopeGateAtCall`):
   //       会话的工具面是按「这条对话挂的项目」算的,被点名的那一个项目还在不在进行中,
   //       它没算过 —— 不重过的话,从一条进行中的对话就能往一个已收口的项目里写东西;
-  //     · 其余四个角色:参数原样、项目就是对话挂的那个,一个字不改(`resolveCallProject` 的第一行)。
+  //     · 其余四个角色:项目永远是对话挂的那个;参数里点名了**别的**项目 ⇒ 拒(一次会话属于一个项目,
+  //       2026-12-07;判据同在 `resolveCallProject`,不在这里)。
   const clientFacing = ROLE_SPECS[plan.agent.role].clientFacing;
   const callTools = clientFacing ? withCallProjectArg(split.platformTools) : split.platformTools;
   const customTools = toSdkTools(callTools, (tool, args) => {
@@ -412,7 +413,7 @@ export async function createPlatformSession(
       toolDeclaresProjectId: declaresProjectId(tool),
     });
     if (!call.ok) {
-      return { ok: false as const, code: "invalid_args" as const, message: call.message };
+      return { ok: false as const, code: call.code, message: call.message };
     }
     const c = buildToolContext(deps, agentId, call.projectId);
     if (!c.ok) {

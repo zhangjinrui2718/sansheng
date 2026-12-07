@@ -265,15 +265,15 @@ describe("bug① · 对话页数据源的窗口:取的是最新 N 条,不是最�
     expect(idsOf(capped).includes("m001"), "最早那 100 条被上限挤出去").toBe(false);
   });
 
-  it("接待会话(projectId === null)走同一个函数:最新那条也必须在窗口里", () => {
+  it("没挂项目的对话(projectId === null)走同一个函数:最新那条也必须在窗口里", () => {
     insertSession(db, { id: "s_intake", projectId: null, createdAt: BASE });
     seed("s_intake", 250, "k");
 
     expect(countRows("s_intake")).toBe(250);
     const win = listProjectMessages(db, null, 200);
-    expect(win, "接待会话是同一张表、同一个读函数").toHaveLength(200);
-    expect(idsOf(win).at(-1), "接待会话的最新一条不许因为窗口写法而取不到").toBe("k250");
-    // 正样本:它确实读的是接待会话那一条(不是空列表)
+    expect(win, "没挂项目的对话是同一张表、同一个读函数").toHaveLength(200);
+    expect(idsOf(win).at(-1), "没挂项目的对话的最新一条不许因为窗口写法而取不到").toBe("k250");
+    // 正样本:它确实读的是没挂项目的对话那一条(不是空列表)
     expect(win.every((m) => m.projectId === null)).toBe(true);
   });
 });

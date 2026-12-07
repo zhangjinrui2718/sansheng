@@ -75,6 +75,9 @@ def main() -> int:
                 results.append((num, False, "写盘后读回仍是原文 —— 写盘失败"))
                 continue
             ok, detail = run_vitest(tests)
+            # ⚠️ **立刻复原**(2026-12-07 收尾批):下一条必须从干净的树出发。
+            f.write_bytes(originals[rel])
+            assert f.read_bytes() == originals[rel], f"复原失败:{rel}"
             results.append((num, ok, f"{detail} —— {why}"))
     finally:
         # 复原:按内存原文写回,断言逐字相同。

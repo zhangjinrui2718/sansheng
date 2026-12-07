@@ -20,7 +20,7 @@ import sys
 TEST_FILES = ["tests/web/data-state.test.ts", "tests/web/c10-dead-code.test.ts"]
 PRIMITIVES = "web/src/components/ui/primitives.tsx"
 FEISHU = "web/src/components/settings/FeishuSection.tsx"
-MEMORY = "web/src/routes/Memory.tsx"
+MEMORY = "web/src/features/memory/MemoryPage.tsx"
 CONVERSATIONS = "web/src/components/members/AgentConversations.tsx"
 TEST_FILE = "tests/web/data-state.test.ts"
 

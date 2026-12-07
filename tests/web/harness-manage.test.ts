@@ -40,7 +40,7 @@ import {
   HarnessManagePage,
   RoleDetailPane,
   RoleListNav,
-} from "@/routes/HarnessManage";
+} from "@/features/harness/HarnessManagePage";
 import { RoleHarnessDisclosure } from "@/components/members/RoleHarness";
 import {
   harnessGlobalIssues,
@@ -362,7 +362,7 @@ describe("⑤ 右列三段:单元 / 工具面 / 常量(事实全部来自共享�
 // ── ⑥ 源码哨兵:第二套状态判据不许出现 ────────────────────────────
 
 describe("⑥ 哨兵:这一页的事实只来自 /api/harness(共享 hook)与共享组件", () => {
-  const manage = source("routes/HarnessManage.tsx");
+  const manage = source("features/harness/HarnessManagePage.tsx");
 
   it("编辑器是**复用**的(import 共享件),页面里没有自己的 textarea", () => {
     expect(manage).toContain('from "@/components/harness/PromptUnitEditor"');

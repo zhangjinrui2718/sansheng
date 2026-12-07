@@ -731,18 +731,18 @@ describe("端到端 · 立项 → 拆解 → 干活 → 阻塞 → 变更 → �
   });
 });
 
-// ── 接待会话:调用期的作用域门 ────────────────────────────────────
+// ── 没挂项目的对话:调用期的作用域门 ────────────────────────────────────
 //
-// 求解期已经只把 project_open / memory_* 放进接待模式(见 authorize.test.ts),
+// 求解期已经只把 project_open / memory_* 放进没挂项目的上下文(见 authorize.test.ts),
 // 但**求解期给过的工具面不构成「调用一定合法」的理由** —— 同一条会话可能在
 // 中途刚被 project_open 建出了项目,那时它手上剩下的项目内工具必须当场失效。
-// 这里直接构造「接待模式的 ctx」调一个项目内工具,断言派发器自己拦得住 ——
+// 这里直接构造「没有项目的 ctx」调一个项目内工具,断言派发器自己拦得住 ——
 // 而不是靠 ctx.project.id 抛 TypeError(那会让模型只看到一片栈回溯)。
 
 function intakeCtxFor(agentId: string): ToolRunContext {
   const agent = agents.get(agentId);
   if (!agent) throw new Error(`未知 agent ${agentId}`);
-  // project: null = 接待会话(还没有任何项目)
+  // project: null = 没挂项目的对话(还没有任何项目)
   return { db, agent, project: null, now: () => clock, newId: (prefix) => `${prefix}_new${++seq}` };
 }
 
@@ -767,15 +767,17 @@ describe("派发器 · 这次调用没有挂项目(project === null)", () => {
     }
   });
 
-  it("其余角色一字没动:项目经理在没有项目的上下文里仍是旧说法(接待会话 + 那三项能力)", () => {
+  it("其余角色一字没动:项目经理在没有项目的上下文里拿不到项目内工具(拒绝里列的是他那三项能力)", () => {
     const r = dispatch("project_read", {}, intakeCtxFor(ids.pm!));
     if (r instanceof Promise) throw new Error("project_read 是同步工具");
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.code).toBe("denied");
-      expect(r.message).toContain("接待会话");
+      expect(r.message).toContain("没有挂在任何项目上");
+      // 拒绝里不许给一个他做不到的下一步(他没有 project_open —— 那句「再立项」是业务经理的说法)
+      expect(r.message).not.toContain("project_open");
       // 回灌的是**他的** ceiling 里那几项,不是业务经理的那份(project_list 不在项目经理的
-      // 接待能力面里:它属于 project.read,按能力放行)
+      // 没挂项目时的能力面里:它属于 project.read,按能力放行)
       expect(r.alternatives).toContain("memory_search");
       expect(r.alternatives).not.toContain("project_list");
       expect(r.alternatives).not.toContain("project_read");
@@ -790,7 +792,7 @@ describe("派发器 · 这次调用没有挂项目(project === null)", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.code).toBe("denied");
-      expect(r.message).toContain("接待会话");
+      expect(r.message).toContain("没有挂在任何项目上");
     }
   });
 
@@ -802,11 +804,11 @@ describe("派发器 · 这次调用没有挂项目(project === null)", () => {
     expect(conversations.ok, "conversation_list 同上").toBe(true);
   });
 
-  it("接待模式下可用的工具照常工作:project_open 能立项", () => {
+  it("没挂项目的上下文下可用的工具照常工作:project_open 能立项", () => {
     const r = dispatch(
       "project_open",
       {
-        name: "接待会话里立的项目",
+        name: "没挂项目的对话里立的项目",
         client: "甲方",
         goal: "验证第一个项目之前的立项",
         criteria: ["验证第一个项目之前的立项可复现"],
@@ -816,16 +818,16 @@ describe("派发器 · 这次调用没有挂项目(project === null)", () => {
     if (r instanceof Promise) throw new Error("project_open 是同步工具");
     expect(r.ok).toBe(true);
     if (r.ok) {
-      // 结构化 id:宿主靠它把接待会话切到新项目(不是解析文本)
+      // 结构化 id:宿主靠它把没挂项目的对话切到新项目(不是解析文本)
       expect(r.data).toMatchObject({ projectId: expect.stringMatching(/^pj_/) });
       expect(r.text.startsWith("已立项 ")).toBe(true);
     }
   });
 
-  it("记忆工具在接待模式下可用(记忆是关于用户的,跨项目)", async () => {
+  it("记忆工具在没挂项目的上下文下可用(记忆是关于用户的,跨项目)", async () => {
     const r = await dispatch("memory_search", { query: "偏好" }, intakeCtxFor(ids.bm!));
     // 这个 ctx 没注入 MemoryPort → 工具如实报「装配错误」。**它必须是那个错误**,
-    // 而不是 denied:说明它过了作用域门(记忆能力在接待模式下是给过的)。
+    // 而不是 denied:说明它过了作用域门(记忆能力在没挂项目的上下文下是给过的)。
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.code).toBe("internal");
@@ -839,7 +841,7 @@ describe("派发器 · 这次调用没有挂项目(project === null)", () => {
     for (const tool of ["project_read", "project_update", "project_close", "work_create", "work_list", "board_list", "blocker_list", "change_list", "ask_list", "ask_role", "convene"]) {
       const r = dispatch(tool, {}, intakeCtxFor(ids.bm!));
       if (r instanceof Promise) throw new Error(`${tool} 意外是异步的`);
-      expect(r.ok, `${tool} 在接待模式下应当被拒`).toBe(false);
+      expect(r.ok, `${tool} 在没挂项目的上下文下应当被拒`).toBe(false);
     }
   });
 });

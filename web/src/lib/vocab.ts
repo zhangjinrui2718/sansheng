@@ -182,7 +182,7 @@ export const ARTIFACT_STATUS_TONE: Record<ArtifactStatus, Tone> = {
 /**
  * `session_messages.kind` 的中文读法 —— 它标的是「**这条是什么**」。
  *
- * ⚠️ **2026-10-26 从 `routes/Members.tsx` 搬到这里**:那一处原先写着
+ * ⚠️ **2026-10-26 从 `features/members/MembersSection.tsx` 搬到这里**:那一处原先写着
  * 「只在这一屏用」,而现在「成员页的对话全文」也要用它 —— 两处各写一张表,
  * 它们就会当场漂开(与本文件开头的理由同源)。
  *

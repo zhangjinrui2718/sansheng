@@ -695,7 +695,7 @@ export function useProjectUsage(
         ...(limit !== undefined ? { limit } : {}),
       };
       // ⚠️ 没有项目就没有「这个项目的用量」这一说 ⇒ 交 `null`(「还没查过 / 不适用」),
-      // 不去打接待会话那条端点(它已随 `/api/intake/*` 一起退役)。
+      // 不去打没挂项目的对话那条端点(它已随 `/api/intake/*` 一起退役)。
       return projectId !== null ? api.getProjectUsage(projectId, opts) : Promise.resolve(null);
     },
     [projectId, revision, days, limit],
@@ -717,7 +717,7 @@ let harnessPromise: Promise<HarnessView> | null = null;
  * 不失效的后果与「0 个工具」是同一类谎:组织刚播种(或被重置)之后,页面还拿着
  * 那一刻的旧响应,而它**看起来完全正常**。
  *
- * 调用点:`project_opened`(接待 → 项目的迁移,scope 变了)与「重置数据」之后。
+ * 调用点:`project_opened`(这条对话挂上项目,scope 变了)与「重置数据」之后。
  */
 export function invalidateHarnessCache(): void {
   harnessPromise = null;
@@ -834,7 +834,7 @@ export interface ChannelContext {
   readonly clientFacingRoles: ReadonlySet<ProjectRole>;
   /** 判据是否已就绪(harness 拿到了没)—— 只影响提示的措辞,不影响分类 */
   readonly ready: boolean;
-  /** 当前上下文是**接待会话**(没有项目 ⇒ 没有成员表) */
+  /** 当前上下文是**没挂项目的对话**(没有项目 ⇒ 没有成员表) */
   readonly intake: boolean;
 }
 
@@ -964,7 +964,7 @@ export function turnMayReachClient(turn: Turn): boolean {
     if (turnIsWorkLog(turn)) return false;
     return todoKindReachesClient(origin.trigger.todoKind);
   }
-  // 封套没到:回退判据在接待会话里可能判甲方通道 ⇒ 拿不准就留
+  // 封套没到:回退判据在没挂项目的对话里可能判甲方通道 ⇒ 拿不准就留
   return true;
 }
 
@@ -1008,8 +1008,8 @@ function roleOfTurn(turn: Turn, ctx: ChannelContext): ProjectRole | undefined {
  * `origin === unknown` 时的回退判据 —— **A3 的两跳原样保留**(§2.10.2):
  * `agentId → 成员 role → clientFacing`,映射缺失时 fail-closed。
  *
- * - **接待会话**(没有项目 ⇒ 没有成员表):`client` —— 那条会话的对象就是业务经理
- *   (界面头部也这么写),而成员表是**按项目**的,接待会话没有项目 ⇒ 这里拿不到
+ * - **没挂项目的对话**(没有项目 ⇒ 没有成员表):`client` —— 那条会话的对象就是业务经理
+ *   (界面头部也这么写),而成员表是**按项目**的,没挂项目的对话没有项目 ⇒ 这里拿不到
  *   判据,不该假装拿得到;
  * - **项目里**:`internal`(**fail-closed**)。宁可暂时看不见业务经理的发言,也不把
  *   内部角色的发言放进甲方通道 —— 后者是**通道分离失效**,前者只是晚一拍,而且
@@ -1057,8 +1057,8 @@ export interface ConversationPartition {
  * 把一屏轮按通道分开。纯函数 —— 判据在这里,渲染层只消费结果。
  *
  * `ctxFor`(2026-12-05,那条流跨项目之后):**按轮选上下文**;缺省 = 全部用 `ctx`。
- * 接待的那一段(`projectId === null`)与项目里的那一段,回退判据不一样
- * (`fallbackChannelOf`:接待里查不到角色时判甲方通道,项目里 fail-closed)——
+ * 没挂项目的那一段(`projectId === null`)与项目里的那一段,回退判据不一样
+ * (`fallbackChannelOf`:没挂项目的对话里查不到角色时判甲方通道,项目里 fail-closed)——
  * 一条流里两种上下文都有 ⇒ 每一轮按它自己的 `projectId` 取那一份。
  * ⚠️ 判据仍然只有 `channelOf` 一处,这里只是把「哪一份 ctx」交回去。
  */
@@ -1159,7 +1159,7 @@ export interface ChannelActivity {
 /**
  * 把**当前上下文**里在飞的轮按通道分开(纯函数,逐字复用 `channelOf`)。
  *
- * `contextKey` = 当前上下文,**`null` = 接待会话**(与 `Turn.projectId` /
+ * `contextKey` = 当前上下文,**`null` = 没挂项目的对话**(与 `Turn.projectId` /
  * `message_start.projectId` 逐字同义)。它是**恒等比较,不是通配** ——
  * 与 `agent_end` 只收自己那个上下文的轮是同一条纪律:别的项目里在飞的轮
  * 既不该在这里算作活动,也不该被这里收口。

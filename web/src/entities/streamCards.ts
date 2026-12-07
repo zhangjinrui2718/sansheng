@@ -16,7 +16,7 @@
  * ── 判据(诚实边界,逐条继承 v5)────────────────────────────────
  *
  * 1. **主对话线限定**:表态是项目级状态,只属于 `kind='main'` 的线;
- *    接待会话没有项目,一项都没有。
+ *    没挂项目的对话没有项目,一项都没有。
  * 2. **锚定不编造**:行动项与事实行都锚在真实时刻(createdAt/deliveredAt/
  *    裁决时刻/批次 confirmedAt);清单一行不在手 ⇒ 不出项(锚点还没有,
  *    不编一个);重取期间旧行在手 ⇒ 照常出项,不闪。
@@ -74,7 +74,7 @@ export type StreamItem =
 
 /** 两份判据共用的输入 —— 全部来自 `ChatSurface` 持有的那几份取数实例。 */
 export interface StreamCardsInput {
-  /** `null` = 接待会话 ⇒ 恒为空(接待没有项目,没有表态)。 */
+  /** `null` = 没挂项目的对话 ⇒ 恒为空(没挂项目就没有表态)。 */
   projectId: string | null;
   /** 当前选中的线是不是主对话(kind='main')。 */
   isMainSession: boolean;

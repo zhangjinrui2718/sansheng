@@ -344,7 +344,7 @@ describe("⑤ 工具面「求解不了」不许显示成「0 个」", () => {
     expect(showsSolvedCount(html, 2)).toBe(true);
   });
 
-  it("正样本:toolsSolved=true 且 tools 真的为空 ⇒ **这才是**「0 个」(接待阶段的合法形状)", () => {
+  it("正样本:toolsSolved=true 且 tools 真的为空 ⇒ **这才是**「0 个」(没挂项目的上下文里的合法形状)", () => {
     const solvedEmpty = role("project_manager", "项目经理", {
       toolsSolved: true,
       tools: [],

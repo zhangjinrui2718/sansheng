@@ -14,7 +14,7 @@
  *      `code=busy`。
  *   ⑤ **中断仍按项目**:中断 B 不动 A。
  *   ⑥ **D4**:两个项目拿到**各自的**会话 cwd(`<工作根>/projects/<id>`,无条件 ——
- *      `isolateProjectCwd` 开关已随「老数据不要」一起删),而接待会话仍在工作根本身。
+ *      `isolateProjectCwd` 开关已随「老数据不要」一起删),而没挂项目的对话仍在工作根本身。
  *
  * ── 为什么用假会话 ──────────────────────────────────────────────
  *
@@ -630,14 +630,14 @@ describe("⑥ D4:每项目独立 cwd(无条件)", () => {
     expect(resolve(a.cwd, "src/x.ts")).not.toBe(resolve(b.cwd, "src/x.ts"));
   });
 
-  it("**接待会话**仍然用工作根本身(它不属于任何项目,也不建仓)", async () => {
+  it("**没挂项目的对话**仍然用工作根本身(它不属于任何项目,也不建仓)", async () => {
     const s = await startHost();
     s.send({ type: "send", conversationId: null, content: "我想做个东西" });
     expect(await until(() => h.turns.length === 1)).toBe(true);
     const t = h.turns[0]!;
     expect(t.projectId).toBeNull();
     expect(t.cwd).toBe(resolve(root));
-    // ⚠️ 接待会话**不建仓**:立项之前没有项目,给它建一个仓等于凭空造一个仓库。
+    // ⚠️ 没挂项目的对话**不建仓**:立项之前没有项目,给它建一个仓等于凭空造一个仓库。
     expect(existsSync(join(resolve(root), ".git"))).toBe(false);
   });
 });

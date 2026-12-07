@@ -216,7 +216,7 @@ describe("接线:这一层真的有人在用", () => {
   });
 
   it("成员页选中的成员来自地址里的 `member`", () => {
-    const members = source("routes/Members.tsx");
+    const members = source("features/members/MembersSection.tsx");
     expect(members).toContain('paramOf(loc, "member")');
     expect(members).toContain('setParam("member", id)');
     // 变异自检:换回页面私有 state 这一格必须抓到
@@ -224,7 +224,7 @@ describe("接线:这一层真的有人在用", () => {
   });
 
   it("工作项页的两个交互态也在地址里(`work=` / `artifact=`)", () => {
-    const works = source("routes/Works.tsx");
+    const works = source("features/works/WorksSection.tsx");
     expect(works).toContain('paramOf(loc, "work")');
     expect(works).toContain('paramOf(loc, "artifact")');
     // 变异自检:退回页面私有 state ⇒ 刷新即回默认项、工件详情展不开在链接里

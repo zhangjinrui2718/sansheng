@@ -134,7 +134,7 @@ describe("observeFollow · 用户主动「回到底部」与切换上下文", ()
     expect(shouldShowJumpButton(pinned)).toBe(false);
   });
 
-  it("切项目 / 进接待会话 → 归零并跳到底(不继承上一条对话的位置)", () => {
+  it("切项目 / 进没挂项目的对话 → 归零并跳到底(不继承上一条对话的位置)", () => {
     const reset = observeFollow(scrolledUp, { kind: "reset", metrics: m(0, 400, 600) });
     expect(reset).toEqual({ following: true, lastTop: 0, overflowing: false });
   });

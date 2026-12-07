@@ -2513,7 +2513,7 @@ export function buildHarnessView(
     // ── 有效工具面 = L1 上界 ∩ scope ∩ L2 集合文件 ────────────────
     //
     // 有项目就取第一个项目求解(展示 ceiling 在项目内的效果);
-    // **一个项目都没有时按接待模式求解**(project = null),而不是报一个空工具面 ——
+    // **一个项目都没有时按没挂项目的上下文求解**(project = null),而不是报一个空工具面 ——
     // 那时候业务经理确实拿得到 `project_open` 与记忆工具(见
     // harness/authorize.ts 的 INTAKE_CAPABILITIES),报 0 个工具会让用户以为
     // 它在第一个项目之前什么都做不了。
@@ -2664,7 +2664,7 @@ export function memberConversations(
   }
 
   const msgStmt = db.prepare(
-    // `IS ?` 而不是 `= ?`:接待/系统那条 agent_id 为 NULL,`= NULL` 永远查不出来
+    // `IS ?` 而不是 `= ?`:系统消息那条 agent_id 为 NULL,`= NULL` 永远查不出来
     //
     // ⚠️ 两列封套(`origin_source` / `trigger_kind`,migration 019)**必须显式
     // 列出**:这条 SQL 不是 `SELECT *` —— 漏了它们,成员页拿到的那一页消息就

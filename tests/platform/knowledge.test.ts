@@ -348,7 +348,7 @@ describe("工具:knowledge_search / knowledge_read", () => {
     expect(e.code).toBe("not_found");
   });
 
-  it("接待会话(没有项目)里被挡 —— fail-closed,不进 INTAKE_CAPABILITIES", async () => {
+  it("没挂项目的对话(没有项目)里被挡 —— fail-closed,不进 INTAKE_CAPABILITIES", async () => {
     const e = errOf(await call("knowledge_search", { query: "催收" }, ctx({ project: null })));
     expect(e.code).toBe("denied");
   });
@@ -406,7 +406,7 @@ describe("工具:knowledge_search / knowledge_read", () => {
 // 过滤早已在,缺的是工具口这一传)。这里钉住四格:
 //   · A 的上下文检索 ⇒ 只有 A 的块;
 //   · B 的上下文检索 ⇒ 只有 B 的块(互相看不见,数据**都在**——负样本对照在 repo 层);
-//   · 接待会话(无项目)⇒ 如实回答「没有可检索的语料」,绝不退化为全局搜索;
+//   · 没挂项目的对话(无项目)⇒ 如实回答「没有可检索的语料」,绝不退化为全局搜索;
 //   · knowledge_read 拿别家 chunkId ⇒ not_found 且明说隔离(不暴露存在性)。
 describe("项目隔离:工具口只看得见自己项目的语料", () => {
   function addP2Corpus(): void {
@@ -460,7 +460,7 @@ describe("项目隔离:工具口只看得见自己项目的语料", () => {
     expect(text).not.toContain("p1");
   });
 
-  it("接待会话(无项目)⇒ 授权层先拒(denied + 指引立项),绝不退化为全局搜索", async () => {
+  it("没挂项目的对话(无项目)⇒ 授权层先拒(denied + 指引立项),绝不退化为全局搜索", async () => {
     // 第一道门在授权层:`knowledge.read` 不进 `INTAKE_CAPABILITIES`。工具内的
     // `ctx.project === null` 守卫是纵深防御的第二道(不经 dispatch 直调才到达)。
     addMessage("m1", "甲方原话:做电话催收外呼。");
@@ -468,7 +468,7 @@ describe("项目隔离:工具口只看得见自己项目的语料", () => {
     addP2Corpus();
     const e = errOf(await call("knowledge_search", { query: "合规审查" }, ctx({ project: null })));
     expect(e.code).toBe("denied");
-    expect(e.message).toContain("接待");
+    expect(e.message).toContain("没有挂在任何项目上");
   });
 
   it("knowledge_read 拿别家的 chunkId ⇒ not_found 且明说隔离", async () => {

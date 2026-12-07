@@ -262,8 +262,8 @@ async function seedEverything(): Promise<{ project: string; work: string; agent:
     id: "u_test", projectId: project, sessionId: "s_test", agentId: agent, workId: root,
     model: null, inputTokens: 1, outputTokens: 1, cacheRead: 0, createdAt: NOW,
   });
-  // ⚠️ **必须有这一条(接待会话的形状:`project_id IS NULL`)。**
-  // 真机上 9 行 usage 里 **7 行是 NULL**(接待会话那几个回合 —— 产品里最早花掉的钱)。
+  // ⚠️ **必须有这一条(没挂项目的对话的形状:`project_id IS NULL`)。**
+  // 真机上 9 行 usage 里 **7 行是 NULL**(没挂项目的对话那几个回合 —— 产品里最早花掉的钱)。
   // 差别是决定性的:`projects` 被删时会**级联**带走有 project_id 的那几行,而
   // `project_id IS NULL` 的那批留了下来,它们的 `agent_id` 仍指着 `agents`(NO ACTION)
   // ⇒ 删 `agents` 时 FOREIGN KEY 失败 ⇒ 整个事务回滚。

@@ -172,7 +172,7 @@ describe("actionItemsOf · 行动项从哪来、锚在哪", () => {
     expect([...ats].sort((a, b) => a - b)).toEqual(ats);
   });
 
-  it("接待会话(无项目)⇒ 一项都没有;非主对话线 ⇒ 同样没有", () => {
+  it("没挂项目的对话(无项目)⇒ 一项都没有;非主对话线 ⇒ 同样没有", () => {
     expect(actionItemsOf(input({ projectId: null }))).toEqual([]);
     expect(actionItemsOf(input({ isMainSession: false }))).toEqual([]);
   });
@@ -241,7 +241,7 @@ describe("streamFactsOf · 事实行从哪来、锚在哪", () => {
     expect(atOf("answered")).toEqual([1_700_000_300_000]);
   });
 
-  it("接待/非主线 ⇒ 没有事实行", () => {
+  it("没挂项目/非主线 ⇒ 没有事实行", () => {
     expect(streamFactsOf(input({ projectId: null }))).toEqual([]);
     expect(streamFactsOf(input({ isMainSession: false }))).toEqual([]);
   });
@@ -317,7 +317,7 @@ describe("mergeStream · 归并", () => {
 });
 
 describe("cardsUnavailableOf · 读不到不许静默", () => {
-  it("加载中是 null(还没查到不许说「读不到」);读失败按来源点名;接待恒 null", () => {
+  it("加载中是 null(还没查到不许说「读不到」);读失败按来源点名;没挂项目恒 null", () => {
     expect(cardsUnavailableOf({ projectId: "p1", detailError: null, questionsError: null })).toBeNull();
     expect(
       cardsUnavailableOf({ projectId: "p1", detailError: "boom", questionsError: null }),

@@ -390,7 +390,7 @@ describe("T3 多轮工具调用 · 一个回合只写一行,数值是各次之�
   });
 });
 
-describe("T3 接待会话 · `project_id = NULL` 那行真的写进去了", () => {
+describe("T3 没挂项目的对话 · `project_id = NULL` 那行真的写进去了", () => {
   it("projectId 传 null ⇒ 落一行 `project_id IS NULL`(不丢、不编 id)", async () => {
     const fake = fakeSession((emit) => {
       const u = liveUsage();
@@ -403,7 +403,7 @@ describe("T3 接待会话 · `project_id = NULL` 那行真的写进去了", () =
     });
 
     const all = rows(null);
-    expect(all, "接待会话那笔账必须读得到(`IS NULL`)").toHaveLength(1);
+    expect(all, "没挂项目的对话那笔账必须读得到(`IS NULL`)").toHaveLength(1);
     expect(all[0]!.projectId).toBeNull();
     expect(all[0]!.inputTokens).toBe(500);
     expect(result.usage).toBeDefined();

@@ -6,7 +6,7 @@
 > **方法**:逐文件核对 —— `shared/types/platform.ts`(读模型)、`migrations/001–044`(存储)、
 > `src/platform/transport/http.ts`(73 条路由)、`web/src/lib/api.ts`(前端唯一认识 `/api/...` 的文件)、
 > `stores/`(connection / projects / conversations 三域)、`app/router.ts` + `app/App.tsx` + `app/Sidebar.tsx`
-> (壳与地址)、`features/*` 与 `routes/*`(页面区块)。
+> (壳与地址)、`features/*`(页面区块 —— 2026-12-07 起全部在 `features/`,`routes/` 目录已删)。
 >
 > **2026-12-06 复核范围**:§1–§4、§5 的「全局壳 / 业务经理页 / 项目页」、§6、§7 逐条对着代码重核;
 > §5 的「记忆 / 设置 / 关于 / Harness」四段沿用 2026-11-21 的核对,这次只核了入口与数据源。
@@ -350,10 +350,10 @@ erDiagram
 | 分段 | 地址 | 数据 | 内容 |
 |---|---|---|---|
 | 概览 | `?project=X`(缺省) | `GET /projects/:id` `/asks` `/changes` `/live` `/usage` | 仪表盘「现在最要紧的一件事」+ 目标 + 待你回答 + 成本汇总(`features/projects/ProjectOverview.tsx`) |
-| 工作项 | `…&section=works&work=…&view=…` | `/works` `/artifacts` `/blockers` `/live` | 一个画布、三视图切换(推进图 / 依赖关系图 / 工件关系图,缺省推进;`?view=` 进地址)+ 选中的环节面板 + 不挂在环节上的工件(`routes/Works.tsx` 的 `WorksSection`) |
+| 工作项 | `…&section=works&work=…&view=…` | `/works` `/artifacts` `/blockers` `/live` | 一个画布、三视图切换(依赖关系图 / 推进图 / 工件关系图,缺省**依赖**;`?view=` 进地址,默认值不写进地址)+ 选中的环节面板 + 不挂在环节上的工件(`features/works/WorksSection.tsx` 的 `WorksSection`) |
 | 工件 | `…&section=artifacts&artifact=…` | `/artifacts` `/live` | 交付序列:时间倒序一条流;交付物大行(裁决态上屏);行上「在跑」标记;点行进抽屉(事实 / 关系 / 内容)(`features/artifacts/ArtifactFlow.tsx`) |
 | 交付物 | `…&section=deliverables&view=…&artifact=…` | `GET /projects/:id/deliverables` `/artifacts` `/works` | 页头计数(服务端算)+ 视图切换(待你验收 / 全部)+ 每份一张卡(状态 / 飞书地址 / 验收 / 全部裁决历史);验收 `POST /artifacts/:id/verdict`(`features/deliverables/DeliverableBoard.tsx`) |
-| 成员 | `…&section=members&member=…` | `/members` `/live` `/member-conversations` `/agents/:id/conversations` `/agents/:id/turn-events` `/artifacts` `/works` `/harness` | 全员并发板(每成员一张卡、同屏常渲染)+ 点卡在板下展开面板(正在做什么 / 他说了什么 / 他做了什么 / 产出的工件)+ 角色 harness 卡(`routes/Members.tsx` 的 `MembersSection`) |
+| 成员 | `…&section=members&member=…` | `/members` `/live` `/member-conversations` `/agents/:id/conversations` `/agents/:id/turn-events` `/artifacts` `/works` `/harness` | 全员并发板(每成员一张卡、同屏常渲染)+ 点卡在板下展开面板(正在做什么 / 他说了什么 / 他做了什么 / 产出的工件)+ 角色 harness 卡(`features/members/MembersSection.tsx` 的 `MembersSection`) |
 | 记录 | `…&section=records&blocker=…` | `/asks` `/changes` `/live` `/messages`(kind=system)`/usage` `/workspace` | 平台记录(需要你动作 / 记录)+ 内部协作 + 变更记录 + 阻塞 + 成本详单 + 文件系统;`blocker=` 定位并高亮那条阻塞(`features/projects/ProjectRecords.tsx`) |
 
 ⚠️ **飞书文档只给外链,不内嵌**(全站不许出现带 `src=` 的 iframe)。

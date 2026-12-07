@@ -188,7 +188,7 @@ const fileNameOf = (m: { version: number; name: string }): string =>
  * 把库停在 042(只灌 043 之前的迁移),再写一份**旧形状**的夹具。
  *
  * 夹具盖住 043 文件头列的每一种存量形状(外加两种边界):
- *   s_intake   接待会话(`main` + 没挂项目)
+ *   s_intake   没挂项目的对话(`main` + 没挂项目)
  *   p1_main    项目对话(`main`)
  *   p1_thread  甲方另开的线(`thread`,挂着一个项目)
  *   d_pre024   **024 之前**的交付线:`kind='main'` + `channel='client'` + 交付物 —— 按 kind 先判会判错

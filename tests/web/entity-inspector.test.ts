@@ -93,7 +93,7 @@ function stripComments(src: string): string {
 const inspectorSrc = stripComments(
   readFileSync("web/src/components/shell/EntityInspector.tsx", "utf8"),
 );
-const worksSrc = stripComments(readFileSync("web/src/routes/Works.tsx", "utf8"));
+const worksSrc = stripComments(readFileSync("web/src/features/works/WorksSection.tsx", "utf8"));
 
 describe("EntityInspector:三段各归各位", () => {
   it("事实段来自 entityMeta 的构造器(标签照原样出现)", () => {

@@ -7,7 +7,7 @@
  *   ② **四类不连,且都有原因**:格式不对 / 被停用 / 撞了人的目录 / 没有装配工作区。
  *   ③ **进程工作目录钉在工具目录**(`cwd`),不按项目仓(会话 cwd)解析相对路径。
  *   ④ **人的目录那一半行为不变**:授权、secrets、hidden 那一套一个字没动。
- *   ⑤ **业务经理与项目经理、接待阶段、收口项目**:一条自己的服务都不连。
+ *   ⑤ **业务经理与项目经理、没挂项目的上下文、收口项目**:一条自己的服务都不连。
  *   ⑥ **质检写了 `mcp.json` 不连**(它试跑不了)。
  *
  * 宿主那一层(换会话、停用端点)在 `own-kit-host.test.ts`。
@@ -119,7 +119,7 @@ describe("solveMcpFor · 自己仓库里的 MCP 服务(不经授权文件)", () 
     expect(s.servers.map((x) => [x.name, x.granted, x.origin])).toEqual([["own-coding_worker-rag", false, undefined]]);
   });
 
-  it("⑤ 业务经理与项目经理没有自己的仓库;接待阶段与收口项目一条都不连", () => {
+  it("⑤ 业务经理与项目经理没有自己的仓库;其余角色在没有项目的上下文里、以及收口项目,一条都不连", () => {
     ownTool("coding_worker", "rag", { command: "python" });
     const p = loadProjectForAuthz(db, "p1");
     for (const id of ["bm", "pm"]) {

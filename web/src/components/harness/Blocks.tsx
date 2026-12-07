@@ -4,7 +4,7 @@
  *
  * ── 为什么搬 ─────────────────────────────────────────────────────
  *
- * 「Harness 管理」页(`routes/HarnessManage.tsx`)的右列②③两段与成员页面板
+ * 「Harness 管理」页(`features/harness/HarnessManagePage.tsx`)的右列②③两段与成员页面板
  * 的折叠块④是**同一批事实**:实得工具数 / 集合文件状态与路径 / 越权被拒清单 /
  * ceiling·writeKinds·boundaryDeny。事实只有一个来源(`GET /api/harness`),
  * 读法与措辞也只有一份 —— 搬到这里让两个页面共用,谁也不许另写一套

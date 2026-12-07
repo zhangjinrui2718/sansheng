@@ -130,8 +130,9 @@ housekeeping 里那一次是**同步**的(与它现有的提交/回填同一纪�
 > **⚠️ 2026-11-14 状态更新:工具面已按项目隔离** —— `tools/knowledge.ts` 的
 > `knowledge_search` / `knowledge_read` 都传**调用者所在项目**
 > (`ctx.project`;`project_id` 列 028 起就在,零迁移)。项目 A 的甲方原文
-> 项目 B 的角色**检索不到**了;接待会话在授权层就被拒(`knowledge.read`
-> 不进 `INTAKE_CAPABILITIES`,fail-closed)。**人的读面(记忆页)保持全局**
+> 项目 B 的角色**检索不到**了;没挂项目的对话(当时叫「接待会话」)在授权层就被拒(`knowledge.read`
+> 不进 `INTAKE_CAPABILITIES`,fail-closed;⚠️ 2026-12-06 起业务经理不受这一条限制 —— 它在那种对话里
+> 带上 `projectId` 就能检索,领域模型重构批 5;那份名单现在只管其余四个角色)。**人的读面(记忆页)保持全局**
 > —— 那是单一甲方的观测面,by design。
 >
 > **`scope` 列决定不建**:`project_id` 就是 scope;而「global」这一值没有
@@ -191,7 +192,9 @@ P1 的语料曾是**跨项目全局可读**的(与"所有角色共享一个语�
    (从命中跳到工件正文、按 kind / 时间筛选、分页)。
 4. `work` / `project` 两类来源(现在只有 `artifact` / `message`)。
 5. 向量检索、rerank、第三方搜索服务。
-6. 接待会话(`projectId === null`)里的检索:能力**不进** `INTAKE_CAPABILITIES`(fail-closed,先不开)。
+6. ~~接待会话(`projectId === null`)里的检索:能力**不进** `INTAKE_CAPABILITIES`(fail-closed,先不开)。~~
+   → 2026-12-06 起业务经理在没挂项目的对话里带上 `projectId` 就能检索(领域模型重构批 5);
+   其余角色不在这种上下文里建会话。**不挂项目的语料仍然不存在**(语料全按项目隔离)。
 
 ## §9 验收
 

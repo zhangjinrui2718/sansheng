@@ -783,14 +783,14 @@ describe("renderTask · 每个待办给 agent 的那一段", () => {
 describe("renderProjectContext · A(项目上下文)", () => {
   // ⚠️ **这里原来断言「接待会话返回空串」,2026-10-06 推翻了**(真机现场)。
   //
-  // 甲方在接待会话里谈新诉求,业务经理**对已经做过的项目一无所知** —— 它问
+  // 甲方在没挂项目的对话里谈新诉求,业务经理**对已经做过的项目一无所知** —— 它问
   // 「你想做什么」,而不是「你要的这个和上次那个是什么关系」。根因有两层:
   //   ① 这里返回空串,项目清单一个字都不进;
   //   ② 它**没有任何一条路**能自己去查(`project_read` 要一个已知的 id,
   //      那个 id 从哪来?改前连 `project_list` 工具都没有)。
   //
   // ⇒ 现在这一段**列清单**。判据只读结构化的列,不抄工件正文(§2.11.3)。
-  it("接待会话**列出甲方已经和你做过的项目** —— 它此前对历史完全失明", () => {
+  it("没挂项目的对话**列出甲方已经和你做过的项目** —— 它此前对历史完全失明", () => {
     const c = renderProjectContext(db, "bm", null);
     expect(c.projectId).toBeNull();
     expect(c.summary).toContain("没挂项目的对话");
@@ -831,7 +831,7 @@ describe("renderProjectContext · A(项目上下文)", () => {
     expect(c.text).toContain("这就是你此刻所在的项目");
   });
 
-  it("项目读不出来时不假装是接待会话", () => {
+  it("项目读不出来时不假装是没挂项目的对话", () => {
     const c = renderProjectContext(db, "bm", "pj_missing");
     expect(c.text).toContain("读不出来");
     expect(c.text).not.toBe("");

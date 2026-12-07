@@ -37,13 +37,14 @@ export interface ToolRunContext {
   /**
    * 当前项目。工具的作用域全部挂在它上面。
    *
-   * **可空** = 接待会话(`project_id IS NULL` 的那条,见
-   * `migrations/012_intake_session.sql`):第一个项目还不存在时,甲方先与业务经理
-   * 在接待会话里把诉求谈清楚。接待模式下工具面只剩 `project_open` 与 `memory_*`
-   * (见 `harness/authorize.ts` 的 `INTAKE_CAPABILITIES`),项目内工具根本拿不到。
+   * **可空** = 这次调用没有挂在任何项目上:对话没挂项目,调用参数里也没带 `projectId`
+   * (对话挂的项目可空,见 `migrations/043`)。走到工具这一层只剩两种情形 ——
+   * 业务经理在没挂项目的对话里调项目内工具却没带 `projectId`(派发器第 2.5 步会先拒,
+   * 见 `tools/registry.ts`),或其余四个角色在没有项目的上下文里被直接派发(今天的宿主
+   * 不会这样建会话,那里只有 `INTAKE_CAPABILITIES` 的三项能力)。
    *
    * 需要项目的工具**必须**用 `requireProject(ctx, ...)` 显式处理这一种情况 ——
-   * 不许用 `!` 或断言糊过去:接待模式下真发生调用时,那个断言会把一次本该
+   * 不许用 `!` 或断言糊过去:真发生这种调用时,那个断言会把一次本该
    * 结构化报错的调用变成一次崩溃(模型的下一步因此失去依据)。
    */
   readonly project: Project | null;
@@ -84,7 +85,7 @@ export interface ToolRunContext {
    * (`workspace/root.ts` 的 `projectWorkspaceRoot`)—— 少了 `workspaceRoot`,
    * 工具不知道该相对哪个根,只能失败。
    *
-   * 缺省(其一未注入,或接待会话没有项目)⇒ 写正文的工具**拒绝并如实报装配错误**
+   * 缺省(其一未注入,或没挂项目的对话没有项目)⇒ 写正文的工具**拒绝并如实报装配错误**
    * (`tools/artifactBody.ts` 的 `workspaceAccess`),不静默跳过落盘。
    */
   readonly workspace?: WorkspacePort;
@@ -131,13 +132,13 @@ export interface ToolRunContext {
 }
 
 /**
- * 取「当前项目」。接待会话下没有项目 —— 此时如实返回结构化失败。
+ * 取「当前项目」。这次调用没有挂在任何项目上时没有项目 —— 此时如实返回结构化失败。
  *
- * 为什么不直接 `ctx.project!.id`:接待模式下 `project` 真的是 null,断言会让
+ * 为什么不直接 `ctx.project!.id`:`project` 真的可能是 null,断言会让
  * 一次本该可读的拒绝(「这个工具需要项目」)变成 `TypeError`,而模型只能靠错误
  * 信息决定下一步(7-D/7-M:不要惩罚不携带错误信息的偏差)。
  *
- * 调用点在**项目内工具**里;接待模式下它们进不了工具面,所以这里的失败分支
+ * 调用点在**项目内工具**里;派发器第 2.5 步通常先于这里拒掉没有项目的调用,所以这里的失败分支
  * 是**纵深防御**,不是常规路径 —— 但它必须存在且可读。
  */
 export function requireProject(
@@ -149,9 +150,9 @@ export function requireProject(
       ok: false,
       result: fail(
         "denied",
-        `工具「${toolName}」需要当前项目,而这次调用发生在**接待会话**(还没有任何项目)。` +
-          `接待阶段只做两件事:与甲方把诉求谈清楚,然后用 project_open 立项 —— ` +
-          `立项之后这些工具才会出现在你的工具面上`,
+        `工具「${toolName}」要挂在一个项目上,而这次调用没有项目(这条对话没挂项目,参数里也没带 projectId)。` +
+          `带上要办的那个项目的 projectId 再试(有哪些项目用 project_list 查);` +
+          `要办的是一个新项目,先用 project_open 立项`,
       ),
     };
   }
@@ -175,7 +176,8 @@ export type ToolResult =
        * 结构化结果。**给观察者(宿主)读,不给模型读** —— 模型读 `text`。
        *
        * 为什么需要它:`project_open` 成功后,宿主必须知道「新项目叫什么 id」
-       * 才能把接待会话的消息迁进新项目、并让前端切过去。从 `text` 里正则抠 id
+       * 才能把这条对话挂到新项目上(改 `kind` 与 `project_id` 两列,消息一条不搬)并让前端
+       * 切过去。从 `text` 里正则抠 id
        * 是脆的(改一个字就静默失效);回调注入则要在 `ToolRunContext` 上开一个
        * 事件通道。这里走的是**已经存在的那条结构化通道**:适配壳
        * (`agentRuntime/pi/toolsAdapter.ts`)把它原样放进 SDK 的 `details`,

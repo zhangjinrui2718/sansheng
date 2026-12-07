@@ -81,7 +81,7 @@ export type FollowObservation =
   | { kind: "content"; metrics: ScrollMetrics }
   /** 用户点了「回到底部」。 */
   | { kind: "pin-bottom" }
-  /** 切了项目 / 接待会话:一切归零,并且直接跳到底。 */
+  /** 切了项目 / 没挂项目的对话:一切归零,并且直接跳到底。 */
   | { kind: "reset"; metrics: ScrollMetrics };
 
 export function observeFollow(state: FollowState, o: FollowObservation): FollowState {

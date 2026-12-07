@@ -3,7 +3,7 @@
  *
  * ⚠️ 页面已改名/改位置:「工件」tab 与「工作项」tab 合并成一个 tab(用户要求:
  * 推进图上本来就同时画着工作项与工件,点绿色条 ⇒ 下面显示它挂着的工件),
- * 合并后的唯一页面是 `web/src/routes/Works.tsx`(`ArtifactsPage` 随之改名
+ * 合并后的唯一页面是 `web/src/features/works/WorksSection.tsx`(`ArtifactsPage` 随之改名
  * `WorksPage`,其余导出名一个都没动)。下面只有 import 路径变了 ——
  * 断言一条都没改,也不许改。
  *
@@ -54,7 +54,7 @@ import {
   UnattachedArtifacts,
   DanglingArtifacts,
   type DagLive,
-} from "@/routes/Works";
+} from "@/features/works/WorksSection";
 import { layoutWorkDag, splitArtifactsByWork } from "@/lib/workGraph";
 
 // ── 夹具(不连真库:全部字段自己造)────────────────────────────

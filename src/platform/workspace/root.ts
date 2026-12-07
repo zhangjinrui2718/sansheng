@@ -9,7 +9,7 @@
  * ⚠️ **这条算式现在有写侧的读者了**(2026-10-08,设计 §2/§6 第 9 步落地):
  * `host/serve.ts` 的 `sessionCwd()` **无条件**用它算会话 cwd(`isolateProjectCwd`
  * 开关已随「老数据不要」一起删),立项建仓、回合边界提交与 `work/<workId>/` 也都在
- * 这个根下面。接待会话(`projectId === null`)仍留在工作根、**不建仓**。
+ * 这个根下面。没挂项目的对话(`projectId === null`)仍留在工作根、**不建仓**。
  *
  * `resolve` 而不是 `join`:读面承诺 `root` 是**绝对路径**(`WorkspaceView.root`),
  * 而 `settings.cwd` 在配置里可以是相对的。

@@ -5,7 +5,7 @@
  * ── 为什么要单独一份 ─────────────────────────────────────────────
  *
  * 同一批判据现在有**两个读者**:成员页的「角色 harness」卡(某角色一块)与
- * 新的「Harness 管理」页(`routes/HarnessManage.tsx`,跨角色一屏)。判据若留在
+ * 新的「Harness 管理」页(`features/harness/HarnessManagePage.tsx`,跨角色一屏)。判据若留在
  * 成员页那边,管理页要么各抄一遍(两份会漂开 —— 「同一个状态两种说法」正是
  * 本项目反复清的病),要么根本没得抄。
  *
@@ -149,7 +149,7 @@ export function harnessStatusText(role: RoleHarnessView): string {
  * 不在这里另立一套:
  *
  *   `toolsSolved === false`  = **算不出来**(库里连这个角色的 agent 行都没有);
- *   求解过了且 `tools.length === 0` = **真的是 0 个**(接待阶段的合法形状);
+ *   求解过了且 `tools.length === 0` = **真的是 0 个**(没挂项目的上下文里的合法形状);
  *   其余 = 计数。
  *
  * ⚠️ 前两种在屏幕上**不许长成一个样**:0 是一个事实,「算不出来」是一个缺口。

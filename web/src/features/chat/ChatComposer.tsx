@@ -6,7 +6,7 @@
  *     状态,新契约里**没有 kernel 会话**(对话就是项目),也就没有「未连接 kernel」
  *     可显示。
  *   - 去掉了 `noProject` 这一档(本批次):`ClientCommand.send.projectId` 现在可为
- *     `null`,那是**接待会话** —— 第一个项目之前也能说话。剩下的两档都是真实存在
+ *     `null`,那是**没挂项目的对话** —— 第一个项目之前也能说话。剩下的两档都是真实存在
  *     的:没配 Key / 推演中;「有项目但没选」是第三种情况,由 `noContext` 表示。
  *
  * Esc 中断的接线保持原样(window keydown,因为推演中 textarea 是 disabled,

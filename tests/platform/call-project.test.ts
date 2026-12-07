@@ -56,11 +56,37 @@ describe("resolveCallProject · 这次调用挂哪个项目", () => {
     toolDeclaresProjectId: false,
   };
 
-  it("不是面向甲方的角色 ⇒ 项目 = 对话挂的,参数**原样**(同一个对象)—— 参数里带了 projectId 也原样留给工具自己判", () => {
-    const args = { projectId: "p_other", x: 1 };
+  it("不是面向甲方的角色:没带 projectId ⇒ 项目 = 对话挂的,参数**原样**(同一个对象)", () => {
+    const args = { x: 1 };
     const r = resolveCallProject({ ...base, args, clientFacing: false });
     expect(r).toEqual({ ok: true, projectId: "p_talk", args });
     if (r.ok) expect(r.args, "不许拷一份再改 —— 那会让『原样透传』变成另一份定义").toBe(args);
+  });
+
+  it("不是面向甲方的角色:带的恰好是自己这个项目 / 空串 ⇒ 也当没带,原样(与工具自己的读法 `?? 当前项目` 一致)", () => {
+    for (const same of ["p_talk", ""]) {
+      const args = { projectId: same, x: 1 };
+      const r = resolveCallProject({ ...base, args, clientFacing: false });
+      expect(r, `projectId=${JSON.stringify(same)}`).toEqual({ ok: true, projectId: "p_talk", args });
+      if (r.ok) expect(r.args).toBe(args);
+    }
+  });
+
+  it("不是面向甲方的角色:点名了**别的**项目 ⇒ 拒(一次会话属于一个项目;此前只有 board_* 两个工具自己守着这道闸)", () => {
+    const r = resolveCallProject({ ...base, args: { projectId: "p_other", x: 1 }, clientFacing: false });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.code).toBe("denied");
+      expect(r.message).toContain("本次会话属于项目 p_talk");
+      expect(r.message).toContain("不能办项目 p_other 的事");
+      expect(r.message, "说清下一步:办当前项目就别带").toContain("别带 projectId");
+    }
+  });
+
+  it("不是面向甲方的角色、对话没挂项目 ⇒ 不在这里拒(那种上下文里它们只有不用项目的工具,参数原样留给工具)", () => {
+    const args = { projectId: "p_other", query: "q" };
+    const r = resolveCallProject({ ...base, conversationProjectId: null, args, clientFacing: false });
+    expect(r).toEqual({ ok: true, projectId: null, args });
   });
 
   it("没带 projectId ⇒ 项目 = 对话挂的,参数原样", () => {
@@ -96,6 +122,7 @@ describe("resolveCallProject · 这次调用挂哪个项目", () => {
       const r = resolveCallProject({ ...base, args: { projectId: bad }, clientFacing: true });
       expect(r.ok, `projectId=${JSON.stringify(bad)} 不该被接受`).toBe(false);
       if (!r.ok) {
+        expect(r.code, "形状不对是参数错(改了就能重试),不是「不该办那个项目的事」").toBe("invalid_args");
         expect(r.message).toContain("projectId");
         expect(r.message, "拒绝要说清下一步(8-F)").toContain("project_list");
       }

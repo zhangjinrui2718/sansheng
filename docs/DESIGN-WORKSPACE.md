@@ -65,7 +65,7 @@
   当前这条通道是空的,模型只能自己编目录名。
 - `sessionCwd(projectId)` → 无条件返回 `<workRoot>/projects/<projectId>`;
   `isolateProjectCwd` 这个参数**整个删掉**(它当初不敢开的原因是存量文件会失联,输入 6 让它不再成立)。
-- 接待会话(`projectId === null`)仍留在工作根,**不建仓**:立项之前没有项目。
+- 没挂项目的对话(`projectId === null`;2026-12-06 之前叫「接待会话」)仍留在工作根,**不建仓**:立项之前没有项目。
 
 ---
 

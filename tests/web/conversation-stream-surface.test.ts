@@ -165,7 +165,7 @@ describe("服务端预筛 ⊆ 前端通道判据(单条对话的消息窗口)", 
         agentId: view.agentId,
         origin: messageOriginOf(row),
       };
-      // 接待会话里的行走接待那份上下文(回退判据按「这条会话有没有项目」分)
+      // 没挂项目的对话里的行走没挂项目那份上下文(回退判据按「这条会话有没有项目」分)
       if (channelOf(turn, projectId === null ? intakeCtx : projectCtx) !== "internal") {
         leaks.push(
           `${row.id}(kind=${row.kind} agent=${String(row.agentId)} origin=${String(row.originSource)} ` +

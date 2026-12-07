@@ -324,11 +324,36 @@ MUTATIONS = [
         "    if (false && duty.status !== \"active\") {",
         "开工:已暂停的职责照开",
     ),
+    # K3 / K3b:两个工具各有一道同文的守卫(2026-12-07 收尾批拆开 —— 合成一条时锚点出现两次,
+    # 脚本报「原文定位失败」,这条变异自 11-27 起就没真正施加过)。判据是同一条测试:它先调开工、
+    # 再调收工,各自断言被拦;拿掉任何一道,对应的那半边断言变红。
     (
         "K3", TOOL,
+        "    const proj = requireProject(ctx, \"duty_run_open\");\n"
+        "    if (!proj.ok) return proj.result;\n"
+        "    // ⚠️ 调用期的授权门**不重判**「项目在进行中」(那是建会话时算工具面的事),而旧会话里的\n"
+        "    // 工具在项目被暂停之后仍然调得动 ⇒ 工具自己看一眼,不指望会话一定是新的。\n"
         "    if (proj.project.status !== \"active\") {",
+        "    const proj = requireProject(ctx, \"duty_run_open\");\n"
+        "    if (!proj.ok) return proj.result;\n"
+        "    // ⚠️ 调用期的授权门**不重判**「项目在进行中」(那是建会话时算工具面的事),而旧会话里的\n"
+        "    // 工具在项目被暂停之后仍然调得动 ⇒ 工具自己看一眼,不指望会话一定是新的。\n"
         "    if (false && proj.project.status !== \"active\") {",
-        "工作间项目不在进行中也照开 / 照收(工具自己那一眼被拿掉)",
+        "开工:工作间项目不在进行中也照开(工具自己那一眼被拿掉)",
+    ),
+    (
+        "K3b", TOOL,
+        "    const proj = requireProject(ctx, \"duty_run_close\");\n"
+        "    if (!proj.ok) return proj.result;\n"
+        "    // ⚠️ 调用期的授权门**不重判**「项目在进行中」(那是建会话时算工具面的事),而旧会话里的\n"
+        "    // 工具在项目被暂停之后仍然调得动 ⇒ 工具自己看一眼,不指望会话一定是新的。\n"
+        "    if (proj.project.status !== \"active\") {",
+        "    const proj = requireProject(ctx, \"duty_run_close\");\n"
+        "    if (!proj.ok) return proj.result;\n"
+        "    // ⚠️ 调用期的授权门**不重判**「项目在进行中」(那是建会话时算工具面的事),而旧会话里的\n"
+        "    // 工具在项目被暂停之后仍然调得动 ⇒ 工具自己看一眼,不指望会话一定是新的。\n"
+        "    if (false && proj.project.status !== \"active\") {",
+        "收工:工作间项目不在进行中也照收(工具自己那一眼被拿掉)",
     ),
     (
         "K4", TOOL,

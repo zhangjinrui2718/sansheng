@@ -286,7 +286,10 @@ MUTATIONS = [
      "if (true) {", "没把 key 设进去也报「走了运行期通道」"),
     ("F17", SESS, "...(modelRuntime !== undefined ? { modelRuntime } : {}),", "...{},",
      "自建的 ModelRuntime 不交给 createAgentSession"),
-    ("F18", SERVE, "...(currentProvider !== null ? { apiKey: currentProvider.apiKey } : {}),", "...{},",
+    # F18(2026-12-07 迁锚点):2026-11-28「明文 key 不进 process.env」之后,宿主是按条目把 key
+    # 交给 createPlatformSession 的(`apiKey: slot.entry.apiKey`)—— 旧锚点停在 env 通道那一版,
+    # 这条变异此后一直施加不上。
+    ("F18", SERVE, "        apiKey: slot.entry.apiKey,\n", "",
      "宿主建会话时不把 key 交给 createPlatformSession"),
     # F19–F20 board_read 按项目隔离
     ("F19", BLACK, "if (a === null || ctx.project === null || a.projectId !== ctx.project.id) {",

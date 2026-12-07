@@ -130,12 +130,12 @@ const knowledgeSearch: PlatformTool = {
     const limit = Math.min(Math.max(readNumber(args, "limit") ?? SEARCH_LIMIT_DEFAULT, 1), SEARCH_LIMIT_MAX);
     // ⚠️ **项目隔离(2026-11-14)**:只检索**调用者所在项目**的语料 ——
     // 项目 A 的甲方原文不许被项目 B 的角色检索到(设计 §7 的那道可见性门)。
-    // `ctx.project === null` 只可能是接待会话(那里 `knowledge.read` 本来就不在
+    // `ctx.project === null` 只可能是没挂项目的对话(那里 `knowledge.read` 本来就不在
     // `INTAKE_CAPABILITIES` 里,这是纵深防御的第二道),照实回答,不搜全局。
     if (ctx.project === null) {
       return ok(
-        "接待阶段还没有项目 —— 语料按项目隔离,此刻没有可检索的语料。" +
-          "先立项,项目内再检索。",
+        "这次调用没有挂在任何项目上 —— 语料按项目隔离,此刻没有可检索的语料。" +
+          "要办哪个项目的事,就把这次调用挂到那个项目上(带上 projectId),项目内再检索。",
       );
     }
     const hits = searchKnowledgeChunks(ctx.db, match, {

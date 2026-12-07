@@ -246,7 +246,7 @@ describe("生产接线:bootPlatform 真的把 toolSetFor 交出去了", () => {
  * 长得一模一样。所以契约里多了一维 `toolsSolved`,这组测试钉住它的两个方向:
  *   · 没有 agent 行 ⇒ `toolsSolved === false`(界面显示「求解不了」,不许显示 0);
  *   · 有 agent 行   ⇒ `toolsSolved === true`(此时 `tools: []` 才是真的 0 —— 例如
- *     接待阶段某个角色在 scope 门下确实一个都拿不到)。
+ *     其余角色在没有项目的上下文里确实一个都拿不到)。
  */
 describe("② harness 视图:工具面「求解不了」与「真的是 0」必须能分开", () => {
   it("组织未播种(库里没有这个角色的 agent 行)⇒ toolsSolved = false", () => {
@@ -270,7 +270,7 @@ describe("② harness 视图:工具面「求解不了」与「真的是 0」必�
     });
     const bm = buildHarnessView(db, dataDir).roles.find((r) => r.role === "business_manager")!;
     expect(bm.toolsSolved).toBe(true);
-    expect(bm.tools.length, "接待模式(无项目)下业务经理拿得到 project_open 一类").toBeGreaterThan(0);
+    expect(bm.tools.length, "没挂项目的上下文(无项目)下业务经理拿得到 project_open 一类").toBeGreaterThan(0);
     // 其余四个角色仍然没有 agent 行 ⇒ 仍然「求解不了」
     const wk = buildHarnessView(db, dataDir).roles.find((r) => r.role === "research_worker")!;
     expect(wk.toolsSolved).toBe(false);

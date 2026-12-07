@@ -97,7 +97,7 @@ describe("① 对话的种类(migration 043):对话归甲方与业务经理,挂�
   it("⚠️ **迁移之前的库**(没有 kind 列)读得出来,且兜底成 project / open", () => {
     // 这是上面那条守卫的**真实可达路径**:真机上 2026-10-06 之前的库副本。
     // 它不是「数据错了」,是「这张表更宽了」⇒ 兜底成与迁移给存量行做的同一条判据
-    // (024 之前:挂了项目 = 项目的主对话,没挂 = 接待会话)。
+    // (024 之前:挂了项目 = 项目的主对话,没挂 = 没挂项目的对话)。
     // 直接喂一行缺列的原始行(043 之后 kind 参与表级 CHECK,`DROP COLUMN kind` 已构造不出来)。
     type Raw = Parameters<typeof toSessionRow>[0];
     const legacy = { id: "s_legacy", project_id: "p1", created_at: T0, channel: "internal", deliverable_artifact_id: null, title: null };

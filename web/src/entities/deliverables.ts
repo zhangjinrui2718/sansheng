@@ -61,6 +61,48 @@ export function deliverableStateOf(a: {
   return "rejected";
 }
 
+/** 交付物的裁决态那一行:说什么、什么颜色、现在能不能表态。 */
+export interface DeliverableVerdict {
+  readonly state: DeliverableState;
+  readonly label: string;
+  readonly color: string;
+  /** 此刻能不能验收:已交付、没表态、**项目没收口**(验收接口在收口项目上一律 409)。 */
+  readonly open: boolean;
+}
+
+/**
+ * 裁决态那一行怎么说 —— 「交付物」页与「工件」页**都调它**。
+ *
+ * ⚠️ 2026-12-07 评审实测:工件页此前只看 `deliverableStateOf`,没看 `acceptance.projectClosed`
+ * ⇒ 在一个**已收口**的项目里,它照旧写「待你验收」并给「验收」按钮,点开是「接受 / 要改」的表单;
+ * 而同一份东西在「交付物」页写的是「未验收 · 项目已收口」,服务端的计数是 0,点了必回 409 ——
+ * 一个兑现不了的按钮,并且同一个状态在两页各有一句说法(`ArtifactAcceptanceView.projectClosed`
+ * 的契约注释早就写明「读面必须说这一版没有被验收过,而不是给按钮」)。
+ * 已收口那一档用**中性色**:它不是等你做的事,不该用「等验收」的品牌色把眼睛引过去。
+ */
+export function deliverableVerdictOf(a: {
+  readonly status: string;
+  readonly deliverableType: string | null;
+  readonly acceptance: {
+    readonly handedOver: boolean;
+    readonly verdict: string | null;
+    readonly projectClosed: boolean;
+  } | null;
+}): DeliverableVerdict | null {
+  const state = deliverableStateOf(a);
+  if (state === null) return null;
+  const closed = a.acceptance?.projectClosed === true;
+  if (closed && state === "awaiting") {
+    return { state, label: "未验收 · 项目已收口", color: "var(--text-3)", open: false };
+  }
+  return {
+    state,
+    label: DELIVERABLE_STATE_LABEL[state],
+    color: DELIVERABLE_STATE_COLOR[state],
+    open: state === "awaiting" && !closed,
+  };
+}
+
 /** 两个视图:只看待你验收 / 全部。地址里写 `?view=awaiting|all`,默认值不写进地址。 */
 export type DeliverableFilter = "awaiting" | "all";
 
@@ -79,10 +121,6 @@ export function deliverablesFilterLabel(
 }
 
 /**
- * 「待你验收」那一侧留哪几行。**已收口的项目一行都不留** —— 那时验收接口会 409,
- * 服务端的计数也是 0;清单若还列着,就又出现「徽标 0、清单不空」。
- */
-/**
  * 这份交付物是不是**内部记录**(042):留档给质检与作者看,**不交给甲方**。
  *
  * ⚠️ `audience` 为 `null`(没声明)⇒ **不是**内部记录 —— 没声明按交给甲方处理
@@ -92,7 +130,10 @@ export function isInternal(row: Pick<DeliverableRowView, "artifact">): boolean {
   return row.artifact.audience === "internal";
 }
 
-/** 「待你验收」那一侧留哪几行(内部记录一律不留)。 */
+/**
+ * 「待你验收」那一侧留哪几行(内部记录一律不留)。**已收口的项目一行都不留** ——
+ * 那时验收接口会 409,服务端的计数也是 0;清单若还列着,就又出现「徽标 0、清单不空」。
+ */
 export function filterDeliverables(
   items: readonly DeliverableRowView[],
   filter: DeliverableFilter,

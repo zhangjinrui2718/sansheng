@@ -42,7 +42,7 @@ import type {
   SessionMessageView,
 } from "@shared/types/platform";
 import { AgentConversationBody, liveTurnParts } from "@/components/members/AgentConversations";
-import { MemberPane } from "@/routes/Members";
+import { MemberPane } from "@/features/members/MembersSection";
 import type { Turn } from "@/entities/turn";
 
 /** 只留**可见正文**:去掉标签(属性跟在里面一起走)与 SSR 插的 `<!-- -->`。 */

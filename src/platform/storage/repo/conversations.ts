@@ -151,7 +151,7 @@ export function createConversation(
     id: input.id,
     projectId: null,
     createdAt: input.createdAt,
-    // 通道对没挂项目的对话没有意义;`internal` 与原接待会话、项目对话一致(交付对话才是 `client`)。
+    // 通道对没挂项目的对话没有意义;`internal` 与原没挂项目的对话、项目对话一致(交付对话才是 `client`)。
     channel: "internal",
     kind: "open",
     title: input.title ?? null,

@@ -192,7 +192,7 @@ export interface TurnResult {
    * `sdkAdapter.ts`),**不是正则抠文本** —— 文案改一个字就会让文本解析静默失效,
    * 而这条通道本来就是判工具成败用的(见下面的 `toolCallFailed`)。
    *
-   * 宿主靠它把接待会话切到新项目。空数组 = 这一回合没有立项。
+   * 宿主靠它把这条对话挂到新项目上(批 3:同一行改两列,消息一条不搬)。空数组 = 这一回合没有立项。
    */
   readonly openedProjectIds: readonly string[];
   readonly pending: {
@@ -203,7 +203,7 @@ export interface TurnResult {
    * **我在哪个项目** —— 与 `pending` 同级的现场记录。
    *
    * 没有它,「业务经理说当前没有在跑的项目」这类事故在事后只能靠翻库复原
-   * (而那正是它第一次发生时没人看出来的原因)。接待会话下 `injected` 为 false。
+   * (而那正是它第一次发生时没人看出来的原因)。没挂项目的对话下 `injected` 为 false。
    *
    * **可选**:手工构造 `TurnResult` 字面量的地方(测试、`emptyTurn`)可以不带它,
    * 渲染侧按「未记录」如实呈现 —— 不假装有一份空的项目上下文。
@@ -367,14 +367,14 @@ export interface RunTurnOptions {
   readonly db: Database.Database;
   readonly agentId: string;
   /**
-   * 当前项目。**`null` = 接待会话**(还没有项目,见 migrations/012)。
+   * 当前项目。**`null` = 这一回合没有挂在任何项目上**(没挂项目的对话)。
    *
-   * 接待会话没有项目可查待办,所以此时**不注入**待办段(而不是拼一个空壳)。
+   * 没有项目就没有项目内的待办可查,所以此时**不注入**待办段(而不是拼一个空壳)。
    */
   readonly projectId: string | null;
   /** 本次要它做的事 */
   readonly message: string;
-  /** 是否把待办拼进消息(默认 true;接待会话下强制不注入) */
+  /** 是否把待办拼进消息(默认 true;没挂项目的对话下强制不注入) */
   readonly injectPending?: boolean;
   /**
    * **收尾等待**的上界(毫秒,默认 {@link DEFAULT_TIMEOUT_MS} = 5 分钟)。
@@ -455,8 +455,8 @@ export interface RunTurnOptions {
    * 在事后无法与正确的区分。所以只能由**调用方**传(它手里就是 `ensureMainSession` /
    * `openDeliverableSession` 的返回值)。
    *
-   * 缺省不传 ⇒ 落 `NULL`。⚠️ `NULL` 在 018 里的含义是「接待会话,或那条会话已被
-   * 删」;「调用方没传」是第三种含义,会与它撞在一起 —— 这是个**已知的诚实缺口**,
+   * 缺省不传 ⇒ 落 `NULL`。⚠️ 018 给 `NULL` 的含义是「没有项目(那时只有全局一条「接待会话」),
+   * 或那条会话已被删」;「调用方没传」是第三种含义,会与它撞在一起 —— 这是个**已知的诚实缺口**,
    * 不是设计。宿主两处调用点(`runAgentTurn` / `runWorkInSession`)各补一个实参即可
    * 消掉它(见批次报告)。
    */
@@ -723,7 +723,7 @@ function toolCallFailed(ev: { isError?: unknown; result?: unknown }): boolean {
  *
  * **只在 `project_open` 上读**:`ToolResult.data` 是通用逃逸口,它的含义由工具自己
  * 决定 —— 别的工具完全可能带一个 `projectId`(比如「我刚读的是哪个项目」)。
- * 不按工具名过滤的话,那种数据会被当成立项,而宿主会据此**迁移接待会话**。
+ * 不按工具名过滤的话,那种数据会被当成立项,而宿主会据此**把这条对话挂到那个项目上**。
  * 这里宁可写死一个工具名,也不留下那个误判面。
  *
  * **读结构化 details,不解析文本** —— 理由见 `TurnResult.openedProjectIds`。
@@ -810,8 +810,8 @@ const HISTORY_MAX_MESSAGES = 12;
  *
  * **为什么不走 SDK 自己的 `SessionManager.open`**:SDK 的会话文件按时间戳命名,
  * 平台从来没记过「哪个 `project_sessions.id` 对应哪个文件」,对上也对不上;
- * 而**库才是这个平台自己的真相**(迁移表、接待会话的 `DELETE`、立项时消息迁移
- * 都在改它)。从库里重放,顺带把「立项后消息被搬走」这种变化也一起跟上。
+ * 而**库才是这个平台自己的真相**(迁移表、立项时这条对话改挂项目都在改它)。
+ * 从库里重放,顺带把「立项后这条对话换了项目」这种变化也一起跟上。
  *
  * **只重放「说过的话」**(`user` / `assistant`):`system` 是平台内部通知
  * (见 `announceDrain` / `reportUnannouncedTurn` 那两个生产者),它本来就不进对话页,
@@ -912,7 +912,7 @@ export async function runTurn(opts: RunTurnOptions): Promise<TurnResult> {
   const platformAborted = (): boolean => abortRequested || opts.aborted?.() === true;
 
   // ── 待办注入 ──
-  // 接待会话(projectId === null)**不注入**:还没有项目,没有项目内的待办可列;
+  // 没有项目的回合(projectId === null)**不注入**:没有项目,就没有项目内的待办可列;
   // 拼一个空壳只会白占 context 并让模型以为「系统替我列过了」。
   const pid = opts.projectId;
   const work =
@@ -924,7 +924,7 @@ export async function runTurn(opts: RunTurnOptions): Promise<TurnResult> {
     work !== null
       ? summarizePendingWork(work)
       : pid === null
-        ? "(接待会话:没有项目待办)"
+        ? "(没挂项目:没有项目待办)"
         : "(未注入)";
 
   // ── 项目上下文注入(A)──
@@ -987,7 +987,7 @@ export async function runTurn(opts: RunTurnOptions): Promise<TurnResult> {
     } catch (err: unknown) {
       eventWriteFailed = true;
       log.error(
-        `turn: 轨迹落库失败(${opts.agentId} · 项目 ${pid ?? "(接待会话)"} · ` +
+        `turn: 轨迹落库失败(${opts.agentId} · 项目 ${pid ?? "(没挂项目的对话)"} · ` +
           `${rows.length} 行)—— 这一段现场记不上了,本回合不写收口行:` +
           (err instanceof Error ? err.message : String(err)),
       );
@@ -1021,8 +1021,8 @@ export async function runTurn(opts: RunTurnOptions): Promise<TurnResult> {
       // 工具结果落地 = 又一个「该说话」的时点。从这里起若再没有正文,甲方那边
       // 就是断的(见 `TurnResult.unanswered`)。
       textSinceLastTool = false;
-      // 立项是**流程状态变更**,必须单独留痕:宿主靠它做「接待会话 → 新项目」
-      // 的切换。失败的结果不会带 data(见 sdkAdapter 的失败分支)。
+      // 立项是**流程状态变更**,必须单独留痕:宿主靠它把这条对话挂到新项目上。
+      // 失败的结果不会带 data(见 sdkAdapter 的失败分支)。
       const opened = openedProjectIdOf(ev);
       if (opened !== null) openedProjectIds.push(opened);
       inflight.delete(ev.toolCallId);
@@ -1502,7 +1502,7 @@ export async function runTurn(opts: RunTurnOptions): Promise<TurnResult> {
       insertTurnUsage(opts.db, row);
     } catch (err: unknown) {
       log.error(
-        `turn: 用量落库失败(${opts.agentId} · 项目 ${pid ?? "(接待会话)"} · ` +
+        `turn: 用量落库失败(${opts.agentId} · 项目 ${pid ?? "(没挂项目的对话)"} · ` +
           `input=${total.input} output=${total.output} cacheRead=${total.cacheRead} ` +
           `来自 ${usageCalls.length} 次 LLM 调用)—— 这笔钱记不上了:` +
           (err instanceof Error ? err.message : String(err)),
@@ -1716,7 +1716,7 @@ export function renderTurnReport(r: TurnResult): string {
   const pc = r.projectContext;
   lines.push(
     `项目上下文: ${
-      pc === undefined ? "未记录" : pc.injected ? pc.summary : "无(接待会话)"
+      pc === undefined ? "未记录" : pc.injected ? pc.summary : "无(没挂项目的对话)"
     }`,
   );
   lines.push(`待办注入: ${r.pending.injected ? r.pending.summary : "无"}`);

@@ -3,7 +3,7 @@ import { Help } from "@/components/ui/Help";
 import { Disclosure } from "@/components/ui/primitives";
 import { DataState, remoteListOf } from "@/components/ui/DataState";
 import { useSettingsStore } from "@/stores/settings";
-import { errorMessage, listProviderFailovers, resetData } from "@/lib/api";
+import { errorMessage, getConfig, listProviderFailovers, resetData } from "@/lib/api";
 import { DutySection } from "@/components/settings/DutySection";
 import { FeishuSection } from "@/components/settings/FeishuSection";
 import { invalidateHarnessCache } from "@/lib/data";
@@ -64,6 +64,24 @@ export function SettingsPanel() {
   const [personaName, setPersonaName] = useState("三生");
   const [saved, setSaved] = useState<null | "ok" | "err">(null);
   const [saving, setSaving] = useState(false);
+  /**
+   * 服务**此刻实际在用**的工作目录(`GET /api/config`:宿主启动那一刻定下的那个)。
+   * 读不到 ⇒ `null`(不猜)。
+   *
+   * ⚠️ 设置里的 `cwd` 保存了不等于生效:工作根在宿主启动时取一次(`host/serve.ts` 的
+   * `const cwd = opts.cwd ?? booted.settings.cwd`),保存只会丢掉常驻会话,**要重启服务才换根**。
+   * 2026-12-07 评审实测:改了工作目录、保存,回执写「已保存,下次发消息生效」—— 对这一项是假话;
+   * 而「实际在用哪个」只有健康面在如实报,界面上两处说法对不上。
+   */
+  const [effectiveCwd, setEffectiveCwd] = useState<string | null>(null);
+  useEffect(() => {
+    getConfig()
+      .then((c) => setEffectiveCwd(c.cwd))
+      .catch(() => undefined);
+  }, []);
+  /** 保存过一个新的工作目录,而服务还没重启。 */
+  const cwdPendingRestart =
+    effectiveCwd !== null && settings !== null && settings.cwd.trim() !== "" && settings.cwd !== effectiveCwd;
 
   useEffect(() => {
     loadSettings();
@@ -390,6 +408,12 @@ export function SettingsPanel() {
             默认 <code>~/sansheng-workspace</code>(自动创建)。
             <Help id="settings.workdir" />
           </p>
+          {/* 如实说:换了工作目录之后,重启之前实际在用的还是旧的那个。 */}
+          {cwdPendingRestart && (
+            <p className="sansheng-text-ochre" style={{ fontSize: 11 }} data-role="cwd-pending-restart">
+              重启服务后才生效;重启前实际在用的是 <code>{effectiveCwd}</code>。
+            </p>
+          )}
         </div>
       </section>
 
@@ -397,7 +421,11 @@ export function SettingsPanel() {
         <button className="sansheng-button-primary" onClick={save} disabled={saving} style={{ padding: "8px 16px" }}>
           {saving ? "保存中…" : "保存"}
         </button>
-        {saved === "ok" && <span className="sansheng-text-jade" style={{ fontSize: 12 }}>✓ 已保存,下次发消息生效</span>}
+        {saved === "ok" && (
+          <span className="sansheng-text-jade" style={{ fontSize: 12 }}>
+            {cwdPendingRestart ? "✓ 已保存 —— 工作目录重启服务后生效" : "✓ 已保存,下次发消息生效"}
+          </span>
+        )}
         {saved === "err" && <span className="sansheng-text-cinnabar" style={{ fontSize: 12 }}>✗ 保存失败</span>}
       </div>
 

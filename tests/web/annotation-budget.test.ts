@@ -9,7 +9,7 @@
  *   - **27 处 `hintTitle=`**,其中 19 条是整段正文 —— 它们渲染成 `title=`,也就是
  *     **鼠标悬停才出现的灰字**。触屏不触发、不可复制、屏幕阅读器行为不一致。
  *   - 那 27 处里 **13 条是「数据来源:GET …」** —— 那是**出处**,不是注解。
- *   - `routes/Members.tsx` 里同一段 133 字被**逐字抄了两遍**(`:1010` 与 `:1022`)。
+ *   - `features/members/MembersSection.tsx` 里同一段 133 字被**逐字抄了两遍**(`:1010` 与 `:1022`)。
  *
  * ⇒ 处置:`hintTitle=` 这个 prop **从 `primitives.tsx` 里删掉**(不是「不用了」),
  *   出处 / 判据收进 `lib/glossary.ts`,由 `components/ui/Help.tsx` 的 `?` 呈现。
@@ -258,10 +258,10 @@ describe("注解预算(Wave 2b):悬停只留一行话,屏上不许有 markdown �
     "features/projects/ProjectOverview.tsx": 1,
     "features/projects/ProjectRecords.tsx": 1,
     "features/projects/ProjectListPage.tsx": 1,
-    "routes/Members.tsx": 1,
-    "routes/Works.tsx": 1,
+    "features/members/MembersSection.tsx": 1,
+    "features/works/WorksSection.tsx": 1,
     "components/members/RoleHarness.tsx": 1,
-    "routes/About.tsx": 1,
+    "features/about/AboutPage.tsx": 1,
   };
   const HINT_TOTAL_MAX = 12;
 
@@ -365,7 +365,10 @@ describe("注解预算(Wave 2b):悬停只留一行话,屏上不许有 markdown �
     // 归档按钮的语义(只归档不删 —— 按钮上只有「归档」两个字)。字面量 `title="…"` 那条
     // (⑨)是 106 → 107:「+ 新对话」与「等你 N」的动作说明 +2、左栏项目列表的「谈新项目」−1,
     // 仍在 112 之内。回归 tests/web/conversation-rail.test.ts。
-    expect(total).toBeLessThanOrEqual(119);
+    // 2026-12-07(收尾批):119 → 120(+1:项目「记录」段成本详单的标题带上窗口天数
+    // 「成本详单(最近 7 天)」—— 空态写着「没有详单」而窗口只有 7 天,不写明就像「从没花过钱」。
+    // `Section` 的必填属性,不是悬停。)
+    expect(total).toBeLessThanOrEqual(120);
     // 合成样本自检(判据自己要有「已知答案」)。样本源用 repeat 程序化构造 ——
     // 手数字数会数错(第一版就是这么红的)。
     //  正样本 —— 超长段(45 字 > 40)必须被判出来;

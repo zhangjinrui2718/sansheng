@@ -20,7 +20,7 @@ import sys
 
 TEST_FILES = ["tests/web/entity-inspector.test.ts"]
 INSPECTOR = "web/src/components/shell/EntityInspector.tsx"
-WORKS = "web/src/routes/Works.tsx"
+WORKS = "web/src/features/works/WorksSection.tsx"
 
 CASES = [
     (
