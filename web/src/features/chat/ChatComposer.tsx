@@ -152,7 +152,7 @@ export function ChatComposer({
             color: "var(--bone)",
             fontSize: "var(--text-body)",
             lineHeight: 1.6,
-            minHeight: 22,
+            minHeight: 24,
             maxHeight: 220,
           }}
         />

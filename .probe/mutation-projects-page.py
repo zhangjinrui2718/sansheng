@@ -84,8 +84,9 @@ CASES = [
     ("S3 左栏自己读 store 的指针来高亮(地址与 store 会来回抢)", RAIL,
      # (2026-12-06 批 4 重定锚:「当前项目」的指针已经没有了;左栏不许读 store 的
      #  「当前对话」来高亮 —— 高亮与点行都只认 props(地址来的),哨兵在 bm-page。)
-     '  const error = useProjectsStore((s) => s.error);\n\n  /** D1:状态分组',
-     '  const error = useProjectsStore((s) => s.error);\n  const storeProjectId = useConversationsStore((s) => s.conversationId);\n\n  /** D1:状态分组', T_SHELL),
+     # (2026-12-08 P5 随迁:分组判据早就不在这一份里了 —— 锚点落在「读 store」那两行之间)
+     '  const error = useProjectsStore((s) => s.error);\n  const loadProjects',
+     '  const error = useProjectsStore((s) => s.error);\n  const storeProjectId = useConversationsStore((s) => s.conversationId);\n  const loadProjects', T_SHELL),
     # ── D · 地址对齐 / 不碰 store / 不手拼地址 ────────────────────
     ("D1 旧的 `#/chat?project=X` 不再只在对话页读(项目页的 `?project=` 被当成坐标)", ADDR,
      # (2026-12-06 批 4 重定锚:`deepLink.ts` 已删;「只在对话页读」的那道闸在

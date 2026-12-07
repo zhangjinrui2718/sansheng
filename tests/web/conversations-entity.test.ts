@@ -21,6 +21,7 @@ import {
   groupConversations,
   initialConversationOf,
   projectConversationIdOf,
+  railGroupsOf,
   relativeTimeOf,
   waitingOf,
 } from "@/entities/conversations";
@@ -103,6 +104,63 @@ describe("对话历史 · 分组(conversationGroupOf / groupConversations)", () 
 });
 
 // ── 多久以前 ────────────────────────────────────────────────────
+
+describe("左栏的条目(railGroupsOf,2026-12-08 企业级打磨 P5):同一项目的交付对话折成一组", () => {
+  const now = T(2026, 12, 6, 14, 0);
+  const delivery = (id: string, projectId: string | null, at = T(2026, 12, 6, 9)): ConversationSummaryView =>
+    conv(id, { kind: "delivery", projectId, projectName: projectId === "p_1" ? "项目甲" : "项目乙", title: `交付物 ${id}`, lastMessageAt: at });
+
+  it("两条以上折成一个条目:位置 = 其中最新那条的位置,组里保持服务端给的顺序,时刻取最新那条", () => {
+    const groups = railGroupsOf(
+      [
+        conv("c_free", { lastMessageAt: T(2026, 12, 6, 13) }),
+        delivery("d_1", "p_1", T(2026, 12, 6, 12)),
+        conv("c_p1", { kind: "project", projectId: "p_1", projectName: "项目甲", title: "项目甲", lastMessageAt: T(2026, 12, 6, 11) }),
+        delivery("d_2", "p_1", T(2026, 12, 6, 10)),
+        delivery("d_3", "p_1", T(2026, 12, 6, 9)),
+      ],
+      now,
+    );
+    expect(groups.map((g) => g.key)).toEqual(["today"]);
+    const items = groups[0]!.items;
+    expect(items.map((i) => i.kind)).toEqual(["conversation", "deliveries", "conversation"]);
+    const cluster = items[1];
+    expect(cluster).toMatchObject({ kind: "deliveries", projectId: "p_1", projectName: "项目甲", lastMessageAt: T(2026, 12, 6, 12) });
+    expect((cluster as { conversations: readonly string[] }).conversations.map((c) => c.id)).toEqual(["d_1", "d_2", "d_3"]);
+  });
+
+  it("只有一条的不折(为一条东西多点一下展开不划算);没挂项目的交付对话也不折", () => {
+    const items = railGroupsOf([delivery("d_1", "p_1"), delivery("d_x", null)], now)[0]!.items;
+    expect(items.map((i) => i.kind)).toEqual(["conversation", "conversation"]);
+  });
+
+  it("不同项目的不混进同一组;组只在它所在的时间组里折(跨时间组的各归各)", () => {
+    const groups = railGroupsOf(
+      [
+        delivery("a_1", "p_1", T(2026, 12, 6, 12)),
+        delivery("b_1", "p_2", T(2026, 12, 6, 12)),
+        delivery("b_2", "p_2", T(2026, 12, 6, 11)),
+        delivery("a_2", "p_1", T(2026, 11, 20)),
+        delivery("a_3", "p_1", T(2026, 11, 19)),
+      ],
+      now,
+    );
+    // 「今天」里项目甲只有一条(a_1)⇒ 它单独成行;它的另外两条在「更早」里,在那边折成一组
+    expect(groups.map((g) => [g.key, g.items.map((i) => (i.kind === "deliveries" ? `D:${i.projectId}` : "c"))])).toEqual([
+      ["today", ["c", "D:p_2"]],
+      ["earlier", ["D:p_1"]],
+    ]);
+  });
+
+  it("归档的组不折(那一组本来就看个数,每行都能单独取回)", () => {
+    const groups = railGroupsOf(
+      [delivery("d_1", "p_1"), delivery("d_2", "p_1")].map((c) => ({ ...c, archivedAt: T(2026, 12, 5) })),
+      now,
+    );
+    expect(groups.map((g) => g.key)).toEqual(["archived"]);
+    expect(groups[0]!.items.map((i) => i.kind)).toEqual(["conversation", "conversation"]);
+  });
+});
 
 describe("对话历史 · 相对时间(relativeTimeOf)", () => {
   const now = T(2026, 12, 6, 14, 0);

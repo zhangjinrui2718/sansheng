@@ -287,13 +287,15 @@ MUTATIONS = [
      "当前对话所属项目的行也标项目名(读的人就在它里面,重复)⇒ 那条红"),
     # ── HistoryRail / Sidebar / App ──
     ("R1", R,
-     "                onSelect={() => props.onPick(p.id)}\n",
-     "                onSelect={() => void 0}\n",
+     # (2026-12-08 P5 随迁:行搬进纯 props 的 `ProjectListView`,缩进随之变了)
+     "        onSelect={() => props.onPick(p.id)}\n",
+     "        onSelect={() => void 0}\n",
      [W_RAIL],
      "项目页左栏点项目不改地址(换不了右侧的详情)⇒ 那条红"),
     ("R2", R,
-     "        {loadFailed && error !== null && (\n",
-     "        {error !== null && (\n",
+     # (2026-12-08 P5 随迁:错误块的条件现在是挂给 `RailReadState` 的那一个 prop)
+     "      error={loadFailed && error !== null ? error.message : null}\n",
+     "      error={error !== null ? error.message : null}\n",
      [W_RAIL_ERR],
      "左栏把任何错误都说成「加载失败」(「你那条没发出去」被说成列表坏了)⇒ 那条红"),
     ("R3", R,

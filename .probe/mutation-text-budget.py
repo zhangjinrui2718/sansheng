@@ -80,8 +80,8 @@ MUTATIONS = [
     Mutation(
         "M2 模板悬停超长",
         RAIL,
-        '          data-role="rail-project"\n',
-        '          data-role="rail-project"\n'
+        '        data-role="rail-project"\n',
+        '        data-role="rail-project"\n'
         '          title={"这一段变异自检用的悬停文本有整整五十个中文字符它必须被第十条判据当场抓住否则判据就是假的啦啦啦啦啦啦啦"}\n',
         "tests/web/annotation-budget.test.ts",
         "⑩ 的 per-literal 预算没生效",

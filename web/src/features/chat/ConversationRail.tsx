@@ -17,21 +17,30 @@
  * · **它不持有「当前对话」** —— 高亮哪一行由地址决定(调用方给 `activeId`),点行只转发意图;
  *   改地址的事归 App。
  *
+ * ── 2026-12-08(企业级打磨 P5):交付对话折成一组、行尾动作只在悬停时出现 ──────
+ * 交付对话是平台替每份交付物开的,一个项目七份交付物就是七行 —— 对话历史被它自己的交付淹没。
+ * 现在**同一个项目的交付对话(两条以上)折成一行**「交付 · 项目名 N」(判据 `railGroupsOf`):
+ * 默认收起;打开的对话在里面才自动展开(手动开合过的以手动为准)。
+ * 「归档 / 取回」是低频动作,此前每一行常显一枚文字按钮(看着像状态标签,又是全栏最小的点击目标)
+ * ⇒ 只在悬停 / 聚焦那一行时出现(触屏没有悬停,常显)。
+ *
  * ── 取数与渲染分两个组件 ─────────────────────────────────────────
  * `ConversationRail` 从两个域读事实、管三个效果(进页拉一次 / 「现在」每分钟走一格 /「该重拉了」
  * 合并成一个窗口);渲染全在 `ConversationListView`(**纯 props**)。与项目页「列表页 + 列表」
  * 同一条约定:静态渲染读不到 store 的当前值,渲染那一半要能脱离 store 摆现场
  * (回归 `tests/web/conversation-rail.test.ts`)。
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useConversationsStore } from "@/stores/conversations";
 import { useProjectsStore } from "@/stores/projects";
-import { Pill } from "@/components/ui/primitives";
+import { RailReadState } from "@/components/shell/RailReadState";
+import { Pill, RedNote } from "@/components/ui/primitives";
 import {
   conversationTitleOf,
-  groupConversations,
+  railGroupsOf,
   relativeTimeOf,
   waitingOf,
+  type RailGroup,
 } from "@/entities/conversations";
 import type { ConversationSummaryView, ProjectSummary } from "@shared/types/platform";
 
@@ -130,8 +139,39 @@ export function ConversationListView(props: {
 }) {
   const { conversations, projects, error } = props;
   const [showArchived, setShowArchived] = useState(false);
+  /** 手动展开 / 收起过的那几组交付(没动过的组:打开的对话在里面才展开)。 */
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
 
-  const groups = useMemo(() => groupConversations(conversations, props.now), [conversations, props.now]);
+  const groups = useMemo(() => railGroupsOf(conversations, props.now), [conversations, props.now]);
+  const projectNameOf = (projectId: string): string | null =>
+    projects.find((p) => p.id === projectId)?.name ?? null;
+  const rowOf: RowOf = (c, opts = {}) => (
+    <ConversationRow
+      key={c.id}
+      conversation={c}
+      projectNameOf={projectNameOf}
+      // 「等你 N」是项目的事:折在交付组里的行不各标一遍(组头标过一次)
+      waiting={opts.inCluster ? null : waitingOf(c, projects)}
+      time={relativeTimeOf(c.lastMessageAt, props.now)}
+      isActive={c.id === props.activeId}
+      archived={opts.archived}
+      inCluster={opts.inCluster}
+      onSelect={() => props.onPick(c.id)}
+      onArchive={() => props.onArchive(c.id, !opts.archived)}
+    />
+  );
+  const clusterOf = (item: DeliveryClusterItem): ReactNode => (
+    <DeliveryCluster
+      key={item.projectId}
+      item={item}
+      open={toggled[item.projectId] ?? item.conversations.some((c) => c.id === props.activeId)}
+      projectName={item.projectName ?? projectNameOf(item.projectId)}
+      waiting={waitingOf(item.conversations[0]!, projects)}
+      now={props.now}
+      onToggle={() => setToggled((t) => ({ ...t, [item.projectId]: !(t[item.projectId] ?? false) }))}
+      rowOf={rowOf}
+    />
+  );
 
   return (
     <aside className="sansheng-card overflow-hidden flex flex-col" style={{ minHeight: 0 }}>
@@ -158,160 +198,167 @@ export function ConversationListView(props: {
       </div>
 
       <div className="flex-1 overflow-y-auto p-1.5 flex flex-col gap-1">
-        {/* ⚠️ 「读不到」只对真的是取数失败说;手上那一份(上一次取回的)照常显示在下面。 */}
-        {error !== null && (
-          <div
-            className="rounded-md px-3 py-2"
-            style={{ background: "var(--ink-2)", border: "1px solid var(--cinnabar)", color: "var(--cinnabar)", fontSize: "var(--text-caption)" }}
-            data-role="conversation-list-error"
-          >
-            对话列表读不到:{error}
-            <button
-              type="button"
-              className="sansheng-button"
-              style={{ padding: "0 6px", fontSize: "var(--text-caption)", marginLeft: 6 }}
-              onClick={props.onRetry}
-            >
-              重试
-            </button>
-          </div>
-        )}
-        {props.loading && !props.loaded && <RailNote text="加载中…" />}
-        {props.loaded && !props.loading && conversations.length === 0 && error === null && (
-          <RailNote text="还没有对话 —— 点「+ 新对话」说说你想做什么" />
-        )}
-        {props.archiveFailed !== null && <RailNote text={props.archiveFailed} />}
-        {groups.map((g) =>
-          g.key === "archived" ? (
-            <div key={g.key}>
-              <button
-                type="button"
-                className="w-full text-left px-2 pt-2 pb-0.5"
-                style={{ background: "none", border: "none", cursor: "pointer", fontSize: "var(--text-caption)", color: "var(--bone-mute)" }}
-                onClick={() => setShowArchived((v) => !v)}
-                aria-expanded={showArchived}
-                data-role="rail-archived-toggle"
-              >
-                {showArchived ? "▾" : "▸"} {g.label} {g.items.length}
-              </button>
-              {showArchived && (
-                <div data-rail-group={g.key}>
-                  {g.items.map((c) => (
-                    <ConversationNode
-                      key={c.id}
-                      conversation={c}
-                      projectNameOf={(pid) => projects.find((p) => p.id === pid)?.name ?? null}
-                      waiting={waitingOf(c, projects)}
-                      time={relativeTimeOf(c.lastMessageAt, props.now)}
-                      isActive={c.id === props.activeId}
-                      archived
-                      onSelect={() => props.onPick(c.id)}
-                      onArchive={() => props.onArchive(c.id, false)}
-                    />
-                  ))}
-                </div>
+        {/* 读面(没查过 / 还在读 / 读失败带重试 / 真的没有)由左栏共用的那一份说;读失败时手上那一份照常显示。 */}
+        <RailReadState
+          what="对话列表"
+          rows={conversations}
+          loading={props.loading}
+          asked={props.loaded || props.loading}
+          error={error}
+          errorRole="conversation-list-error"
+          onRetry={props.onRetry}
+          empty={<RailNote text="还没有对话 —— 点「+ 新对话」说说你想做什么" />}
+        >
+          {() => (
+            <>
+              {props.archiveFailed !== null && <RedNote className="ss-note">{props.archiveFailed}</RedNote>}
+              {groups.map((g) =>
+                g.key === "archived" ? (
+                  <div key={g.key}>
+                    <button
+                      type="button"
+                      className="ss-rail-group ss-rail-group-toggle"
+                      onClick={() => setShowArchived((v) => !v)}
+                      aria-expanded={showArchived}
+                      data-role="rail-archived-toggle"
+                    >
+                      {showArchived ? "▾" : "▸"} {g.label} {g.items.length}
+                    </button>
+                    {/* 已归档的组不折,条目一定是一条对话 */}
+                    {showArchived && (
+                      <div data-rail-group={g.key}>
+                        {g.items.map((item) => (item.kind === "conversation" ? rowOf(item.conversation, { archived: true }) : null))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div key={g.key}>
+                    <div className="ss-rail-group" data-rail-group={g.key}>
+                      {g.label}
+                    </div>
+                    {g.items.map((item) => (item.kind === "deliveries" ? clusterOf(item) : rowOf(item.conversation)))}
+                  </div>
+                ),
               )}
-            </div>
-          ) : (
-            <div key={g.key}>
-              <div
-                className="px-2 pt-2 pb-0.5"
-                style={{ fontSize: "var(--text-caption)", color: "var(--bone-mute)" }}
-                data-rail-group={g.key}
-              >
-                {g.label}
-              </div>
-              {g.items.map((c) => (
-                <ConversationNode
-                  key={c.id}
-                  conversation={c}
-                  projectNameOf={(pid) => projects.find((p) => p.id === pid)?.name ?? null}
-                  waiting={waitingOf(c, projects)}
-                  time={relativeTimeOf(c.lastMessageAt, props.now)}
-                  isActive={c.id === props.activeId}
-                  onSelect={() => props.onPick(c.id)}
-                  onArchive={() => props.onArchive(c.id, true)}
-                />
-              ))}
-            </div>
-          ),
-        )}
+            </>
+          )}
+        </RailReadState>
       </div>
     </aside>
   );
 }
 
-/** 列表里的一行:标题 + 未读点;第二行:多久以前 · 属于哪个项目 · 等你 N。 */
-function ConversationNode(props: {
+/** 列表里的一行怎么摆 —— 在列的 / 已归档的 / 折在交付组里的三处共用它(高亮与归档的方向只在这里判一次)。 */
+type RowOf = (
+  c: ConversationSummaryView,
+  opts?: { readonly archived?: boolean; readonly inCluster?: boolean },
+) => ReactNode;
+
+type DeliveryClusterItem = Extract<RailGroup["items"][number], { kind: "deliveries" }>;
+
+/**
+ * 同一个项目的几条交付对话折成的一行:点主体 = 展开 / 收起。
+ * 没手动开合过的组 **打开的对话在里面才展开** —— 不然点开的那一行藏在收起的组里,屏上没有高亮。
+ * 「等你 N」是项目的事,整组只在组头标一次;时刻 = 组里最新那条的。
+ */
+function DeliveryCluster(props: {
+  item: DeliveryClusterItem;
+  open: boolean;
+  projectName: string | null;
+  /** `null` = 项目列表里还没有那个项目(读不到 ≠ 0)⇒ 不出徽标。 */
+  waiting: number | null;
+  now: number;
+  onToggle(): void;
+  rowOf: RowOf;
+}) {
+  const { item } = props;
+  const unread = item.conversations.reduce((n, c) => n + c.unread, 0);
+  return (
+    <div className="ss-rail-cluster" data-role="rail-cluster" data-project-id={item.projectId} data-open={props.open ? "true" : "false"}>
+      <div className="ss-rail-row">
+        <button type="button" className="ss-rail-main" onClick={props.onToggle} aria-expanded={props.open}>
+          <span className="ss-rail-line">
+            <span className="ss-rail-title">
+              <span className="ss-rail-caret" aria-hidden="true">
+                ▸
+              </span>
+              {props.projectName !== null ? `交付 · ${props.projectName}` : "交付"}
+            </span>
+            <Pill tone="mute">{item.conversations.length}</Pill>
+            <UnreadDot unread={unread} />
+          </span>
+          <span className="ss-rail-meta">
+            <span>{relativeTimeOf(item.lastMessageAt, props.now)}</span>
+            <WaitingPill waiting={props.waiting} />
+          </span>
+        </button>
+      </div>
+      {props.open && (
+        <div className="ss-rail-children" data-role="rail-cluster-children">
+          {item.conversations.map((c) => props.rowOf(c, { inCluster: true }))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 列表里的一行:第一行标题(+ 未读点);第二行 多久以前 · 项目 / 交付;行尾「归档 / 取回」只在悬停时出现。
+ * `inCluster`:缩在交付组里的那几行(组名已经说了是哪个项目,第二行只剩时间)。
+ */
+function ConversationRow(props: {
   conversation: ConversationSummaryView;
   projectNameOf(projectId: string): string | null;
-  /** `null` = 项目列表里还没有那个项目(读不到 ≠ 0)⇒ 不出徽标。 */
+  /** `null` = 不出徽标:项目列表里还没有那个项目(读不到 ≠ 0),或者它在交付组里(组头标过一次)。 */
   waiting: number | null;
   time: string;
   isActive: boolean;
   archived?: boolean;
+  inCluster?: boolean;
   onSelect(): void;
   onArchive(): void;
-}) {
+}): ReactNode {
   const { conversation: c } = props;
-  // 交付对话的标题是交付物;它挂在哪个项目另说一句(项目对话的标题本来就是项目名)
-  const project = c.kind === "delivery" && c.projectId !== null ? props.projectNameOf(c.projectId) : null;
+  // 它挂在哪个项目(名字;没挂 / 读不到名字 ⇒ 什么都不说)
+  const attached = noteOf(c.projectName ?? (c.projectId !== null ? props.projectNameOf(c.projectId) : null));
+  // 第二行:项目对话只标「项目」(它的标题本来就是项目名,不再写一遍);
+  // 没折起来的交付对话标「交付」+ 项目(它的标题是交付物,不是项目);折在交付组里的只剩时间(组名说过)。
+  const kindNote =
+    c.kind === "project"
+      ? "项目"
+      : c.kind === "delivery" && !props.inCluster
+        ? `交付${attached}`
+        : null;
   return (
     <div
-      className="rounded-md flex items-start"
-      style={{
-        background: props.isActive ? "var(--ink-2)" : "transparent",
-        border: `1px solid ${props.isActive ? "var(--jade)" : "transparent"}`,
-        borderLeft: props.isActive ? undefined : "1px solid var(--ink-3)",
-      }}
+      className="ss-rail-row"
+      data-active={props.isActive ? "true" : undefined}
+      data-in-cluster={props.inCluster ? "true" : undefined}
     >
       <button
         type="button"
         onClick={props.onSelect}
-        className="text-left flex-1 min-w-0 px-2 py-1.5"
-        style={{ background: "none", border: "none", cursor: "pointer" }}
+        className="ss-rail-main"
         title={c.preview ?? conversationTitleOf(c)}
         data-role="rail-conversation"
         data-conversation-id={c.id}
         data-kind={c.kind}
         aria-current={props.isActive ? "true" : undefined}
       >
-        <div className="flex items-center justify-between gap-2">
-          <span
-            className="font-serif truncate"
-            style={{ fontSize: "var(--text-label)", color: "var(--bone)", letterSpacing: ".04em" }}
-          >
-            {conversationTitleOf(c)}
-          </span>
-          {c.unread > 0 && (
-            <span
-              aria-label={`${c.unread} 条未读`}
-              title={`${c.unread} 条未读`}
-              data-role="unread-dot"
-              style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--cyan)", flex: "none" }}
-            />
-          )}
-        </div>
-        <div className="flex items-center gap-1.5 ss-meta" style={{ fontSize: "var(--text-caption)" }}>
-          <span style={{ color: "var(--bone-mute)" }}>{props.time}</span>
-          {project !== null && (
-            <span className="truncate" style={{ color: "var(--bone-dim)", maxWidth: 120 }} title={project}>
-              · {project}
-            </span>
-          )}
-          {(props.waiting ?? 0) > 0 && (
-            <Pill tone="amber" title="有问题待你回答,或有交付物待你验收">等你 {props.waiting}</Pill>
-          )}
-        </div>
+        <span className="ss-rail-line">
+          <span className="ss-rail-title">{conversationTitleOf(c)}</span>
+          <UnreadDot unread={c.unread} />
+        </span>
+        <span className="ss-rail-meta">
+          <span>{props.time}</span>
+          {kindNote !== null && <span>· {kindNote}</span>}
+          <WaitingPill waiting={props.waiting} />
+        </span>
       </button>
       <button
         type="button"
         onClick={props.onArchive}
-        className="flex-none ss-meta"
-        style={{
-          background: "none", border: "none", cursor: "pointer", padding: "2px 6px",
-          color: "var(--bone-mute)", fontSize: "var(--text-caption)",
-        }}
+        className="ss-rail-action"
         title={props.archived ? "取回这条对话" : "收进「已归档」(对话只归档不删,随时能取回)"}
         data-role={props.archived ? "rail-unarchive" : "rail-archive"}
         aria-label={props.archived ? "取回这条对话" : "归档这条对话"}
@@ -322,13 +369,33 @@ function ConversationNode(props: {
   );
 }
 
+function noteOf(name: string | null): string {
+  return name === null ? "" : ` · ${name}`;
+}
+
+/** 未读点:有未读才出现(数写在标签里);没有就不画,不写一个 0。 */
+function UnreadDot({ unread }: { unread: number }) {
+  if (unread <= 0) return null;
+  return (
+    <span
+      aria-label={`${unread} 条未读`}
+      title={`${unread} 条未读`}
+      data-role="unread-dot"
+      style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--cyan)", flex: "none" }}
+    />
+  );
+}
+
+/** 「等你 N」(读项目列表已有的计数);`null` = 读不到 ⇒ 不出徽标(读不到不是一个数)。 */
+function WaitingPill({ waiting }: { waiting: number | null }) {
+  if ((waiting ?? 0) <= 0) return null;
+  return <Pill tone="amber" title="有问题待你回答,或有交付物待你验收">等你 {waiting}</Pill>;
+}
+
+/** 真的没有(查过了、是空的)才用虚线框;还在读 / 读不到由底座说。 */
 function RailNote({ text }: { text: string }) {
   return (
-    <div
-      className="rounded-md text-center px-3 py-4"
-      style={{ background: "var(--ink-2)", border: "1px dashed var(--ink-3)", color: "var(--bone-mute)", fontSize: "var(--text-caption)" }}
-      data-role="conversation-list-note"
-    >
+    <div className="ss-empty" data-role="conversation-list-note">
       {text}
     </div>
   );

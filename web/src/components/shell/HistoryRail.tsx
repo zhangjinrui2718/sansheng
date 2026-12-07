@@ -19,10 +19,14 @@
  * 为本栏徽标准备的(契约注释原话),按项目分组呈现,不是把全仓问题混成一条流水账。
  * · 分组判据在 `entities/projectGroups.ts`(`groupProjects`,与项目页主区那份列表共用)。
  * · 数据源:`projects`(`GET /api/projects`),随 `projectsRevision` 重拉。
+ *
+ * 2026-12-08(企业级打磨 P5):行与对话历史共用一套样式(`.ss-rail-*`);读面走左栏共用的
+ * `RailReadState`(还在读是一行小字,不再拿虚线框装「加载中」);空态上那个「缘起」的装饰头删了 ——
+ * 它不说明任何事,空态只需要说清是什么。
  */
-import { useMemo } from "react";
 import { useProjectsStore } from "@/stores/projects";
 import { Pill, toneColor } from "@/components/ui/primitives";
+import { RailReadState } from "@/components/shell/RailReadState";
 import { projectStatusLabel, projectStatusTone } from "@/lib/vocab";
 import { groupProjects } from "@/entities/projectGroups";
 import type { ProjectSummary } from "@shared/types/platform";
@@ -35,15 +39,41 @@ export function HistoryRail(props: {
 }) {
   const projects = useProjectsStore((s) => s.projects);
   const loading = useProjectsStore((s) => s.projectsLoading);
+  const fetched = useProjectsStore((s) => s.projectsFetched);
   const error = useProjectsStore((s) => s.error);
+  const loadProjects = useProjectsStore((s) => s.loadProjects);
 
-  /** D1:状态分组(判据见 `entities/projectGroups.ts`)。 */
-  const groups = useMemo(() => groupProjects(projects), [projects]);
-  /** 只有**项目列表自己**读失败才叫「加载失败」(见下面那一块的注释)。 */
+  /** 只有**项目列表自己**读失败才叫「项目列表读不到」(见下面那一块的注释)。 */
   const loadFailed = error !== null && error.code.endsWith("_load_failed");
 
   // 项目列表的加载由 App 统一负责(它在所有路由下都挂着,且按 projectsRevision
-  // 重拉)—— 本组件只读 store,不自己 fetch,避免同一份列表在两处各拉一次。
+  // 重拉)—— 本组件只读 store,不自己 fetch,避免同一份列表在两处各拉一次;
+  // 「重试」是例外:那是用户点了才拉的。
+  return (
+    <ProjectListView
+      projects={projects}
+      loading={loading}
+      fetched={fetched}
+      error={loadFailed && error !== null ? error.message : null}
+      activeProjectId={props.activeProjectId}
+      onPick={props.onPick}
+      onRetry={() => void loadProjects()}
+    />
+  );
+}
+
+/** 渲染的那一半:事实全从 props 来(不碰 store)—— 与对话历史那条左栏同一条约定(静态渲染摆得了现场)。 */
+export function ProjectListView(props: {
+  projects: readonly ProjectSummary[];
+  loading: boolean;
+  /** 查过了:取到过一次(成功或失败都算),或者正在读;没查过 ⇒ 什么都不说。 */
+  fetched: boolean;
+  /** **项目列表自己**读失败的原因(`null` = 没在读失败)。 */
+  error: string | null;
+  activeProjectId: string | null;
+  onPick(projectId: string): void;
+  onRetry(): void;
+}) {
   return (
     <aside className="sansheng-card overflow-hidden flex flex-col" style={{ minHeight: 0 }}>
       <div
@@ -55,48 +85,44 @@ export function HistoryRail(props: {
 
       <div className="flex-1 overflow-y-auto p-1.5 flex flex-col gap-1">
         {/*
-          ⚠️ **「加载失败」只对真的是取数失败的错误说** —— 别的错误(例如「他正忙着,
+          ⚠️ **「读不到」只对真的是取数失败的错误说** —— 别的错误(例如「他正忙着,
           你那条没发出去」「没收到送达回执」)说成「加载失败」是一句**假话**:项目列表
           **没有**加载失败,失败的是「你那条消息没发出去」。那几条现在各有各的落点
-          (对话页的横幅与会话里的那一块),左栏只报项目列表自己的事。
+          (对话页的横幅与会话里的那一块),左栏只报项目列表自己的事(过滤在上面的容器里)。
+          读面(没查过 / 还在读 / 读失败带上一次那一份 / 真的没有)由左栏共用的那一份说。
         */}
-        {loadFailed && error !== null && (
-          <div
-            className="rounded-md px-3 py-2"
-            style={{
-              background: "var(--ink-2)",
-              border: "1px solid var(--cinnabar)",
-              color: "var(--cinnabar)",
-              fontSize: "var(--text-caption)",
-            }}
-          >
-            加载失败: {error.message}
-          </div>
-        )}
-        {loading && projects.length === 0 && !loadFailed && <RailEmpty text="加载中…" />}
-        {!loading && projects.length === 0 && !loadFailed && <RailEmpty text="还没有项目" />}
-
-        {groups.map((group) => (
-          <div key={group.key}>
-            <div
-              className="px-2 pt-2 pb-0.5 flex items-baseline gap-1.5"
-              style={{ fontSize: "var(--text-caption)", color: "var(--bone-mute)" }}
-              data-rail-group={group.key}
-            >
-              {group.label}
-              <span>{group.items.length}</span>
-            </div>
-            {group.items.map((p) => (
-              <ProjectNode
-                key={p.id}
-                project={p}
-                isActive={p.id === props.activeProjectId}
-                pending={p.counts.pendingQuestions}
-                onSelect={() => props.onPick(p.id)}
-              />
-            ))}
-          </div>
-        ))}
+        <RailReadState
+          what="项目列表"
+          rows={props.projects}
+          loading={props.loading}
+          asked={props.fetched || props.loading}
+          error={props.error}
+          errorRole="project-list-error"
+          onRetry={props.onRetry}
+          empty={<div className="ss-empty">还没有项目</div>}
+        >
+          {(rows) => (
+            <>
+              {groupProjects(rows).map((group) => (
+                <div key={group.key}>
+                  <div className="ss-rail-group" data-rail-group={group.key}>
+                    {group.label}
+                    <span style={{ marginLeft: 4 }}>{group.items.length}</span>
+                  </div>
+                  {group.items.map((p) => (
+                    <ProjectNode
+                      key={p.id}
+                      project={p}
+                      isActive={p.id === props.activeProjectId}
+                      pending={p.counts.pendingQuestions}
+                      onSelect={() => props.onPick(p.id)}
+                    />
+                  ))}
+                </div>
+              ))}
+            </>
+          )}
+        </RailReadState>
       </div>
     </aside>
   );
@@ -117,87 +143,45 @@ function ProjectNode(props: {
       : toneColor(projectStatusTone(p.status));
 
   return (
-    <div
-      className="rounded-md"
-      style={{
-        background: isActive ? "var(--ink-2)" : "transparent",
-        border: `1px solid ${isActive ? "var(--jade)" : "transparent"}`,
-        borderLeft: isActive ? undefined : "1px solid var(--ink-3)",
-      }}
-    >
-      <div className="flex items-start gap-1 px-2 py-1.5">
-        <button
-          type="button"
-          onClick={props.onSelect}
-          className="text-left flex-1 min-w-0"
-          style={{ background: "none", border: "none", padding: 0, cursor: "pointer" }}
-          title={`${p.name} · ${projectStatusLabel(p.status)} · ${p.client || "无甲方"} · 工作项 ${p.counts.openWorks}/${p.counts.works} 未完成 · 工件 ${p.counts.artifacts}`}
-          data-role="rail-project"
-          data-project-id={p.id}
-          aria-current={isActive ? "true" : undefined}
-        >
-          <div className="flex items-center justify-between gap-2">
+    <div className="ss-rail-row" data-active={isActive ? "true" : undefined}>
+      <button
+        type="button"
+        onClick={props.onSelect}
+        className="ss-rail-main"
+        title={`${p.name} · ${projectStatusLabel(p.status)} · ${p.client || "无甲方"} · 工作项 ${p.counts.openWorks}/${p.counts.works} 未完成 · 工件 ${p.counts.artifacts}`}
+        data-role="rail-project"
+        data-project-id={p.id}
+        aria-current={isActive ? "true" : undefined}
+      >
+        <span className="ss-rail-line">
+          <span className="ss-rail-title">{p.name}</span>
+          <span className="flex-none flex items-center gap-1.5">
+            {/* 职责的工作间(039):一个身份标记 —— 不然它在左栏里和一个普通项目长得一样。 */}
+            {p.duty !== undefined && <Pill tone="mute">职责</Pill>}
+            {/* S-G:状态 pill → 一个状态点(悬停项目名可读全文)。非零徽标保留。 */}
             <span
-              className="font-serif truncate"
-              style={{ fontSize: "var(--text-label)", color: "var(--bone)", letterSpacing: ".04em" }}
-            >
-              {p.name}
-            </span>
-            <span className="flex-none flex items-center gap-1.5">
-              {/* 职责的工作间(039):一个身份标记 —— 不然它在左栏里和一个普通项目长得一样。 */}
-              {p.duty !== undefined && <Pill tone="mute">职责</Pill>}
-              {/* S-G:状态 pill → 一个状态点(悬停项目名可读全文)。非零徽标保留。 */}
-              <span
-                aria-hidden
-                style={{
-                  width: 7, height: 7, borderRadius: "50%",
-                  background: dotColor,
-                  flex: "none",
-                }}
-              />
-              {pending > 0 && (
-                <Pill tone="amber" title={`${p.name} 有 ${pending} 个问题待你回答`}>
-                  待答 {pending}
-                </Pill>
-              )}
-              {/* 041(2026-11-29):「待验收」此前只影响分组、不出徽标 —— 于是左栏看不出
-                  哪个项目有货等着验收(用户原话「让我验收的东西,我都找不到在哪里」)。 */}
-              {p.counts.pendingAcceptance > 0 && (
-                <span data-role="acceptance-badge" className="flex-none">
-                  <Pill tone="amber">待验收 {p.counts.pendingAcceptance}</Pill>
-                </span>
-              )}
-            </span>
-          </div>
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/**
- * 左栏自己的空态 —— **故意不叫 `EmptyState`**。
- *
- * ⚠️ **同名陷阱**:`ui/primitives.tsx` 里有一个真正的 `EmptyState`(通用空态卡),
- * 而这一个带「缘起」头 + 虚线框,是**左栏专有的那一种**。
- * 两个组件同名而形状不同 ⇒ 迟早有人 import 错,而**屏幕上看起来完全正常**
- * (都是一个空态框)⇒ 没有检查会红。
- * ⇒ 所以这个叫 `RailEmpty`。
- */
-function RailEmpty({ text }: { text: string }) {
-  return (
-    <div
-      className="rounded-md flex flex-col items-center justify-center text-center px-4 py-6"
-      style={{
-        background: "var(--ink-2)",
-        border: "1px dashed var(--ink-3)",
-        color: "var(--bone-mute)",
-      }}
-    >
-      <div className="font-serif text-base" style={{ color: "var(--bone-dim)", letterSpacing: ".06em" }}>
-        缘起
-      </div>
-      <p className="text-xs mt-1 leading-relaxed">{text}</p>
+              aria-hidden
+              style={{
+                width: 7, height: 7, borderRadius: "50%",
+                background: dotColor,
+                flex: "none",
+              }}
+            />
+            {pending > 0 && (
+              <Pill tone="amber" title={`${p.name} 有 ${pending} 个问题待你回答`}>
+                待答 {pending}
+              </Pill>
+            )}
+            {/* 041(2026-11-29):「待验收」此前只影响分组、不出徽标 —— 于是左栏看不出
+                哪个项目有货等着验收(用户原话「让我验收的东西,我都找不到在哪里」)。 */}
+            {p.counts.pendingAcceptance > 0 && (
+              <span data-role="acceptance-badge" className="flex-none">
+                <Pill tone="amber">待验收 {p.counts.pendingAcceptance}</Pill>
+              </span>
+            )}
+          </span>
+        </span>
+      </button>
     </div>
   );
 }

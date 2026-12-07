@@ -30,6 +30,8 @@ TESTS = [
 ]
 ENTITY = "web/src/entities/conversations.ts"
 RAIL = "web/src/features/chat/ConversationRail.tsx"
+# 2026-12-08(P5):左栏两份列表共用的读面(没查过 / 还在读 / 读失败带旧行 / 真的没有)—— R8 / R9 / R9b 的判据搬到了这里
+READ = "web/src/components/shell/RailReadState.tsx"
 ADDRESS = "web/src/app/conversationAddress.ts"
 STORE = "web/src/stores/projects.ts"
 SURFACE = "web/src/features/chat/ChatSurface.tsx"
@@ -102,13 +104,11 @@ MUTATIONS = [
      "读不到的对话落到「正在打开…」(页头永远说在打开,消息区却在说读不到)⇒ 那条红"),
 
     # ── 左栏对话历史的渲染 ──
+    # (2026-12-08 P5 随迁:在列的 / 已归档的 / 折在交付组里的三处行收成同一个 `rowOf`,未读点与「等你」
+    #  各收成一个小部件,读面搬进 components/shell/RailReadState.tsx —— 判据不变,锚点跟着搬到唯一的那一处。)
     ("R1", RAIL,
-     "                  isActive={c.id === props.activeId}\n"
-     "                  onSelect={() => props.onPick(c.id)}\n"
-     "                  onArchive={() => props.onArchive(c.id, true)}\n",
-     "                  isActive={true}\n"
-     "                  onSelect={() => props.onPick(c.id)}\n"
-     "                  onArchive={() => props.onArchive(c.id, true)}\n",
+     "      isActive={c.id === props.activeId}\n",
+     "      isActive={true}\n",
      ["只有 `activeId` 那一行标着「当前」"],
      "每一行都标成当前(高亮不再由地址决定)⇒ 「只有 activeId 那一行」那条红"),
     ("R2", RAIL,
@@ -117,23 +117,23 @@ MUTATIONS = [
      ["「+ 新对话」:草稿态才标成当前"],
      "「+ 新对话」永远标成当前 ⇒ 「草稿态才标成当前」那条红"),
     ("R3", RAIL,
-     "          {c.unread > 0 && (\n",
-     "          {c.unread >= 0 && (\n",
+     "  if (unread <= 0) return null;\n",
+     "  if (unread < 0) return null;\n",
      ["未读点只在 `unread > 0` 时出现"],
      "没有未读也画未读点(「没看过」永远消不掉)⇒ 「未读点只在 unread > 0」那条红"),
     ("R4", RAIL,
-     "          {(props.waiting ?? 0) > 0 && (\n",
-     "          {(props.waiting ?? 1) > 0 && (\n",
+     "  if ((waiting ?? 0) <= 0) return null;\n",
+     "  if ((waiting ?? 1) <= 0) return null;\n",
      ["挂的项目在项目列表里找不到"],
      "项目列表还没回来也出「等你」徽标(读不到被说成一个数)⇒ 「挂的项目在项目列表里找不到」那条红"),
     ("R5", RAIL,
-     "                  onArchive={() => props.onArchive(c.id, true)}\n",
-     "                  onArchive={() => props.onArchive(c.id, false)}\n",
+     "      onArchive={() => props.onArchive(c.id, !opts.archived)}\n",
+     "      onArchive={() => props.onArchive(c.id, false)}\n",
      ["ConversationRail:高亮哪一行由地址决定"],
      "在列的行点「归档」变成取回(两个方向接反)⇒ 源码哨兵红"),
     ("R6", RAIL,
-     "                      onArchive={() => props.onArchive(c.id, false)}\n",
-     "                      onArchive={() => props.onArchive(c.id, true)}\n",
+     "      onArchive={() => props.onArchive(c.id, !opts.archived)}\n",
+     "      onArchive={() => props.onArchive(c.id, true)}\n",
      ["ConversationRail:高亮哪一行由地址决定"],
      "归档的行点「取回」变成再归档一次(收起来的再也取不回)⇒ 源码哨兵红"),
     ("R7", RAIL,
@@ -141,34 +141,37 @@ MUTATIONS = [
      "  const [showArchived, setShowArchived] = useState(true);\n",
      ["归档的收进「已归档」、默认收起"],
      "已归档默认展开(收起来的对话铺在屏幕上)⇒ 「默认收起」那条红"),
-    ("R8", RAIL,
-     "        {props.loaded && !props.loading && conversations.length === 0 && error === null && (\n",
-     "        {props.loaded && !props.loading && conversations.length === 0 && (\n",
+    ("R8", READ,
+     "          state={remoteListOf(props.rows, stale ? false : props.loading, stale ? null : props.error)}\n",
+     "          state={remoteListOf(props.rows, stale ? false : props.loading, null)}\n",
      ["读失败且手上是空的 ⇒ 仍然只说读不到"],
      "读失败且手上是空的也说「还没有对话」(一次读失败被说成「你还没有对话」)⇒ 那条红"),
-    ("R9", RAIL,
-     "        {props.loading && !props.loaded && <RailNote text=\"加载中…\" />}\n",
-     "        {props.loading && <RailNote text=\"加载中…\" />}\n",
-     ["重新拉取中(手上还有上一次那一份)⇒ 不闪「加载中」", "重新拉取中、手上是空的"],
-     "重新拉取时闪「加载中」⇒ 「不闪加载中」那两条红(「读失败」那条用例里 `loading` 是假的,观察不到这条变异 —— 首轮把它点上了,是点名写错)"),
-    ("R9b", RAIL,
-     "        {props.loaded && !props.loading && conversations.length === 0 && error === null && (\n",
-     "        {props.loaded && conversations.length === 0 && error === null && (\n",
-     ["重新拉取中、手上是空的 ⇒ 也先不说「还没有对话」"],
+    ("R9", READ,
+     "          state={remoteListOf(props.rows, stale ? false : props.loading, stale ? null : props.error)}\n",
+     "          state={props.loading ? remoteListOf([], true, null) : remoteListOf(props.rows, false, stale ? null : props.error)}\n",
+     ["重新拉取中(手上还有上一次那一份)"],
+     "重新拉取时把手上那一份藏起来、闪「加载中」⇒ 「不闪加载中」那条红(P5 起另一半(重新拉取中、手上是空的要说加载中)由 `remoteListOf` 自己判,这条变异不碰它 —— 点名只剩一条)"),
+    ("R9b", READ,
+     "          state={remoteListOf(props.rows, stale ? false : props.loading, stale ? null : props.error)}\n",
+     "          state={remoteListOf(props.rows, false, stale ? null : props.error)}\n",
+     # (2026-12-08 P5:读面换了底座,这条用例改名成「… ⇒ 说「加载中…」,不说「还没有对话」」——
+     #  加载中那半句改由 remoteListOf 给;首轮实测红了 6 条,但没有一条叫旧名,是点名写错)
+     ["重新拉取中、手上是空的"],
      "重新拉取中、手上是空的就说「还没有对话」(上一轮的空被说成现在)⇒ 那条红"),
     ("R10", RAIL,
-     "  const project = c.kind === \"delivery\" && c.projectId !== null ? props.projectNameOf(c.projectId) : null;\n",
-     "  const project = c.projectId !== null ? props.projectNameOf(c.projectId) : null;\n",
-     ["交付对话另说一句它挂在哪个项目;项目对话不重复"],
-     "项目对话的行也再写一遍项目名(同一行出现两次)⇒ 「项目对话不重复」那条红"),
+     "      ? \"项目\"\n",
+     "      ? `项目${attached}`\n",
+     # (2026-12-08 P5:原先两条用例并成「单独一条交付对话:…项目对话只标「项目」」这一条)
+     ["单独一条交付对话"],
+     "项目对话的行也再写一遍项目名(同一行出现两次)⇒ 「单独一条交付对话:…项目对话只标「项目」」那条红"),
     ("R11", RAIL,
-     "  const groups = useMemo(() => groupConversations(conversations, props.now), [conversations, props.now]);\n",
-     "  const groups = useMemo(() => groupConversations(conversations, 0), [conversations, props.now]);\n",
+     "  const groups = useMemo(() => railGroupsOf(conversations, props.now), [conversations, props.now]);\n",
+     "  const groups = useMemo(() => railGroupsOf(conversations, 0), [conversations, props.now]);\n",
      ["按最后一条消息的时刻分组"],
      "分组不看「现在」(相对时间基准丢了)⇒ 分组那条红"),
     ("R12", RAIL,
-     "            {conversationTitleOf(c)}\n",
-     "            {c.title ?? c.id}\n",
+     "          <span className=\"ss-rail-title\">{conversationTitleOf(c)}</span>\n",
+     "          <span className=\"ss-rail-title\">{c.title ?? c.id}</span>\n",
      ["标题是服务端算好的那个"],
      "读面没算出标题时拿 id 顶上(编一个名字)⇒ 「每一行:标题是服务端算的那个」里标题为 null 的那一行红(首轮全绿:那条用例里没有标题为 null 的行,已补)"),
 

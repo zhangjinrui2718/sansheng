@@ -337,7 +337,7 @@ MUTATIONS = [
     ),
     (
         "F34", RAIL,
-        J('              {p.counts.pendingAcceptance > 0 && ('),
+        J('            {p.counts.pendingAcceptance > 0 && ('),
         J('              {false && ('),
         "左栏项目行上的「待验收」徽标不再出现",
     ),

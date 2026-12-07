@@ -87,7 +87,13 @@ const BASELINE: Record<string, number> = {
   // 与它的悬停一句、四个分组名、每行的未读点 / 「等你 N」/ 归档与取回(各带一句悬停或
   // aria)、三种状态(加载中 / 还没有对话 / 列表读不到 + 重试)。没有解释段;
   // 回归 tests/web/conversation-rail.test.ts。
+  // 2026-12-08(企业级打磨 P5):121 → 121(±0)—— 同一个项目的交付对话折成一组(「交付」+ 条数),
+  // 第二行用普通话说清是什么、挂在哪(「项目」「交付 · 项目名」);写完把在列的 / 已归档的 / 折在
+  // 交付组里的三处行收成同一个 `rowOf`,未读点与「等你」各收成一个小部件 ⇒ 新说法的字与省掉的
+  // 重复正好抵平。**屏上的字少了**:真机那份副本里一个项目七条交付对话从七行收成一行。
   "features/chat/ConversationRail.tsx": 121,
+  // 同批:左栏两份列表共用的读面(「读不到」「加载中…」两个前缀,不在两处各写一遍)。
+  "components/shell/RailReadState.tsx": 9,
   // 2026-12-07(企业级打磨 P2 · 读面如实 + 空态 / 错误态):对话页的错误条(一句话 + 下一步;原话与错误码折叠)。
   "features/chat/ErrorNotice.tsx": 4,
   // 2026-12-07(企业级打磨 P3):关于页重写成使用指南(怎么开始 / 该你表态的四件事 / 怎么读屏幕 / 词语 / 已知限制 / 本机信息);
@@ -270,7 +276,9 @@ const BASELINE: Record<string, number> = {
   // 2026-12-06(领域模型重构批 4):64 → 41(−23)—— 「+ 谈新项目」与它那句悬停、
   // 「对话」入口退场(业务经理页的左栏现在是ConversationRail 的对话列表;项目页的
   // 列表只留行与分组)。
-  "components/shell/HistoryRail.tsx": 42,
+  // 2026-12-08(企业级打磨 P5):42 → 37(−5)—— 空态上「缘起」那个装饰头删了(它不说明任何事);
+  // 读面的两种说法搬进 RailReadState。
+  "components/shell/HistoryRail.tsx": 37,
   // 左栏与项目列表页共用的分组判据(组名:在等你 / 在跑 / 停着 / 进行中 / 已收口)。
   "entities/projectGroups.ts": 13,
   // 2026-11-17(F1):37 → 56(+19,Σ 的口径悬停 —— 「本次连接以来;权威值在项目页成本段」,
@@ -420,7 +428,7 @@ const BASELINE: Record<string, number> = {
 const TOTAL_BASELINE = Object.values(BASELINE).reduce((a, b) => a + b, 0);
 
 describe("可见文字预算:屏上的中文只许减不许增", () => {
-  it("① 每个文件 ≤ 基线,总量 ≤ 13995", () => {
+  it("① 每个文件 ≤ 基线,总量 ≤ 13999", () => {
     const over: string[] = [];
     let total = 0;
     for (const abs of walk(WEB_SRC)) {
@@ -520,7 +528,10 @@ describe("可见文字预算:屏上的中文只许减不许增", () => {
     // 新写的句子(「重置」标题下那一句、模型行上的「思考:…」等)),`lib/glossary.ts` +124(三条新词:
     // 模型服务 / 思考深度 / 重置),其余文件 ±0。新句子每一句对着一个用户要做出的判断(存不存 / 走不走 /
     // 清不清),没有解释段。
-    expect(total).toBeLessThanOrEqual(13995);
+    // 2026-12-08(企业级打磨 P5 · 业务经理左栏):13,995 → 13,999(+4)—— `ConversationRail.tsx` ±0
+    // (交付对话折成一组、「项目 / 交付」两个说法;三处行收成一个 `rowOf`、两个徽标各收成一个小部件)
+    // + 新文件 `RailReadState.tsx` 9 − `HistoryRail.tsx` 5(「缘起」)。
+    expect(total).toBeLessThanOrEqual(13999);
   });
 
   it("② 基线表覆盖所有文件(不许有文件悄悄逃出仪器)", () => {

@@ -80,6 +80,67 @@ export function groupConversations(
 }
 
 /**
+ * 左栏列表里的一个条目(2026-12-08,企业级打磨 P5):**一条对话**,或者**同一个项目的几条交付对话
+ * 折成的一组**。
+ *
+ * 为什么折:交付对话是平台替每份交付物开的(每份一条),一个项目做了七份交付物,左栏就是七行
+ * 标题相近、第二行一模一样的记录 —— 你与三生的对话历史被它自己的交付淹没。折成一组之后,
+ * 那个项目在左栏只占一行(「交付 · 项目名 N」),点开才看到每一份。
+ */
+export type RailItem =
+  | { readonly kind: "conversation"; readonly conversation: ConversationSummaryView }
+  | {
+      readonly kind: "deliveries";
+      readonly projectId: string;
+      readonly projectName: string | null;
+      readonly conversations: readonly ConversationSummaryView[];
+      /** 组里最新的那一条 —— 整组按它落在哪个时间组、显示多久以前。 */
+      readonly lastMessageAt: number;
+    };
+
+export interface RailGroup {
+  readonly key: ConversationGroupKey;
+  readonly label: string;
+  readonly items: readonly RailItem[];
+}
+
+/**
+ * 左栏的分组:时间组与组内顺序同 `groupConversations`,只多一步 —— **没归档的组里**,同一个项目的
+ * 交付对话(两条以上)折成一个 `deliveries` 条目,位置 = 其中最新那条原来的位置。
+ * 只有一条的不折(为一条东西多点一下展开不划算);**归档的组不折**(那一组本来就看个数)。
+ */
+export function railGroupsOf(list: readonly ConversationSummaryView[], now: number): RailGroup[] {
+  return groupConversations(list, now).map((g) => ({
+    key: g.key,
+    label: g.label,
+    items: g.key === "archived" ? g.items.map((conversation) => ({ kind: "conversation" as const, conversation })) : foldDeliveries(g.items),
+  }));
+}
+
+function foldDeliveries(items: readonly ConversationSummaryView[]): RailItem[] {
+  const perProject = new Map<string, number>();
+  for (const c of items) {
+    if (c.kind === "delivery" && c.projectId !== null) perProject.set(c.projectId, (perProject.get(c.projectId) ?? 0) + 1);
+  }
+  const out: RailItem[] = [];
+  const clusters = new Map<string, Extract<RailItem, { kind: "deliveries" }> & { conversations: ConversationSummaryView[] }>();
+  for (const c of items) {
+    if (c.kind !== "delivery" || c.projectId === null || (perProject.get(c.projectId) ?? 0) < 2) {
+      out.push({ kind: "conversation", conversation: c });
+      continue;
+    }
+    const first = clusters.get(c.projectId);
+    if (first !== undefined) first.conversations.push(c);
+    else {
+      const cluster = { kind: "deliveries" as const, projectId: c.projectId, projectName: c.projectName, conversations: [c], lastMessageAt: c.lastMessageAt };
+      clusters.set(c.projectId, cluster);
+      out.push(cluster);
+    }
+  }
+  return out;
+}
+
+/**
  * 这一行 / 页头显示成什么。服务端已经兜过底(见 `ConversationSummaryView.title` 的注释),
  * 这里只防「读面没算出来」那一种:`null` 不编一个名字,如实叫「对话」。
  */

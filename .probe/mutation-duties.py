@@ -849,7 +849,7 @@ J('    cadence: formCadence(f), formal: f.formal, status: "active" as const,',
     ),
     (
         "Q14", RAIL,
-J('              {p.duty !== undefined && <Pill tone="mute">职责</Pill>}',
+J('            {p.duty !== undefined && <Pill tone="mute">职责</Pill>}',
           ''),
 '',
         '左栏里职责的工作间项目没有「职责」标记(和普通项目长得一样)',

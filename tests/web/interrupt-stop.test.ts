@@ -389,7 +389,8 @@ describe("接线 · 中断入口", () => {
     // ⚠️ 判据要够锋利(2026-12-05 加严):错误块**挂出来的条件**必须就是「项目列表读失败」——
     // 只查错误码出现没出现的话,把开关换成「有任何错误」它照样绿。
     expect(historyRail).toContain('const loadFailed = error !== null && error.code.endsWith("_load_failed");');
-    expect(historyRail).toContain("{loadFailed && error !== null && (");
+    // 2026-12-08(P5):读面走左栏共用的 `RailReadState` —— 挂给它的错误必须就是「项目列表读失败」那一条。
+    expect(historyRail).toContain("error={loadFailed && error !== null ? error.message : null}");
   });
 });
 

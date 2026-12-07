@@ -67,14 +67,32 @@ function tokenPx(tokens: string, name: string): number | null {
 
 // ── 语法树:找出「可点的东西挂着 ss-pill」与数字字号 ──────────────
 
-function scanTsx(rel: string, source: string): { pillControls: string[]; smallFonts: string[] } {
+function scanTsx(rel: string, source: string): { pillControls: string[]; smallFonts: string[]; smallTextareas: string[] } {
   const sf = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const pillControls: string[] = [];
   const smallFonts: string[] = [];
+  const smallTextareas: string[] = [];
   const line = (node: ts.Node): number => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
   const visit = (node: ts.Node): void => {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const tag = node.tagName.getText(sf);
+      // 输入框(textarea)不是按钮,基线规则管不到它:行内写死的最低高度 / 高度也不许低于 24
+      if (tag === "textarea") {
+        const style = node.attributes.properties.find(
+          (p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText(sf) === "style",
+        );
+        const init = style?.initializer;
+        if (init !== undefined && ts.isJsxExpression(init) && init.expression !== undefined && ts.isObjectLiteralExpression(init.expression)) {
+          for (const prop of init.expression.properties) {
+            if (!ts.isPropertyAssignment(prop)) continue;
+            const name = prop.name.getText(sf).replace(/^["']|["']$/g, "");
+            if (name !== "minHeight" && name !== "height") continue;
+            if (ts.isNumericLiteral(prop.initializer) && Number(prop.initializer.text) < 24) {
+              smallTextareas.push(`${rel}:${line(node)}  <textarea ${name}: ${prop.initializer.text}>`);
+            }
+          }
+        }
+      }
       if (tag === "button" || tag === "a") {
         const cls = node.attributes.properties.find(
           (p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText(sf) === "className",
@@ -100,7 +118,7 @@ function scanTsx(rel: string, source: string): { pillControls: string[]; smallFo
   for (const m of code.matchAll(/fontSize=\{(\d+(?:\.\d+)?)\}/g)) note(m.index ?? 0, Number(m[1]), `fontSize={${m[1]}}`);
   for (const m of code.matchAll(/text-\[(\d+(?:\.\d+)?)px\]/g)) note(m.index ?? 0, Number(m[1]), `text-[${m[1]}px]`);
   found.sort((a, b) => a.at - b.at);
-  return { pillControls, smallFonts: found.map((f) => f.text) };
+  return { pillControls, smallFonts: found.map((f) => f.text), smallTextareas };
 }
 
 describe("界面底线 · ① 12px 是屏上最小的字", () => {
@@ -134,6 +152,14 @@ describe("界面底线 · ① 12px 是屏上最小的字", () => {
     const ok = scanTsx("x.tsx", "// 以前这里是 style={{ fontSize: 10 }}\nconst d = <t fontSize={12} />;\nconst e = <p style={{ fontSize: \"var(--text-caption)\" }}>x</p>;");
     expect(ok.smallFonts).toEqual([]);
   });
+
+  it("输入框(textarea)行内写死的最低高度 / 高度不低于 24 —— 2026-12-08 走查:对话输入框是 22,全页最小的一块", () => {
+    const offenders = FILES.filter((f) => /\.tsx?$/.test(f.rel)).flatMap((f) => scanTsx(f.rel, readFileSync(f.abs, "utf8")).smallTextareas);
+    expect(offenders, offenders.join("\n")).toEqual([]);
+    // 仪器自检:行内的数字高度读得出来;24 及以上、不写高度(交给样式表)的都不算
+    expect(scanTsx("x.tsx", 'const a = <textarea style={{ minHeight: 22 }} />;').smallTextareas).toEqual(["x.tsx:1  <textarea minHeight: 22>"]);
+    expect(scanTsx("x.tsx", 'const b = <textarea style={{ minHeight: 24, height: 60 }} />; const c = <textarea className="ss-input" />;').smallTextareas).toEqual([]);
+  });
 });
 
 describe("界面底线 · ② 24px 是最小的点击目标", () => {
@@ -158,6 +184,30 @@ describe("界面底线 · ② 24px 是最小的点击目标", () => {
     expect(decl(globals, ".sansheng-button-primary", "font-size")).toBe("13px");
     // 仪器自检:次要按钮的几何读得出来(说明 decl 不是对什么都返回 null)
     expect(decl(globals, ".sansheng-button", "padding")).toBe("6px 12px");
+  });
+
+  it("文字链接的可点区域至少 24px:上下各垫 4px 再用负外边距抵掉(行高不变);下划线跟着字走(2026-12-08)", () => {
+    expect(decl(globals, "a.ss-link", "padding-top")).toBe("4px");
+    expect(decl(globals, "a.ss-link", "padding-bottom")).toBe("4px");
+    expect(decl(globals, "a.ss-link", "margin-top")).toBe("-4px");
+    expect(decl(globals, "a.ss-link", "margin-bottom")).toBe("-4px");
+    expect(decl(globals, "a.ss-link", "text-underline-offset")).toBe("3px");
+    // 只垫 `<a>`:按钮形态的链接(`button.ss-link`)走按钮的基线规则,自带 24px
+    expect(decl(globals, ".ss-link", "padding-top")).toBeNull();
+  });
+
+  it("左栏行尾的动作(归档 / 取回):够 24px 高,平时不出现,悬停或聚焦那一行才出现;触屏常显(2026-12-08)", () => {
+    expect(decl(globals, ".ss-rail-action", "min-height")).toBe("var(--button-height-xs)");
+    expect(decl(globals, ".ss-rail-action", "opacity")).toBe("0");
+    const flat = stripCssComments(globals).replace(/\s+/g, " ");
+    expect(flat).toMatch(/\.ss-rail-row:hover \.ss-rail-action, \.ss-rail-row:focus-within \.ss-rail-action \{ opacity: 1; \}/);
+    expect(flat).toMatch(/@media \(hover: none\) \{ \.ss-rail-action \{ opacity: 1; \} \}/);
+  });
+
+  it("「默认」的单选:可点的地方 24×24(原生只有 16×16),圈自己画(2026-12-08)", () => {
+    expect(decl(globals, ".ss-entry-radio", "width")).toBe("24px");
+    expect(decl(globals, ".ss-entry-radio", "height")).toBe("24px");
+    expect(decl(globals, ".ss-entry-radio::before", "width")).toBe("16px");
   });
 
   it("分段页签 28px;「?」入口 24×24;「点开看细节」的标题至少 24px", () => {

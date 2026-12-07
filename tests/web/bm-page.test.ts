@@ -509,17 +509,21 @@ describe("接线 · 左栏与外壳", () => {
     expect(rail).toContain('data-role={props.archived ? "rail-unarchive" : "rail-archive"}');
     // 归档是「收起来」不是删除:收起来的能取回(对话只归档不删)—— 两个方向不能接反
     // (接反 = 点「归档」把对话取回、点「取回」把它收起来)
-    expect(rail).toContain("onArchive={() => props.onArchive(c.id, false)}");
-    expect(rail).toContain("onArchive={() => props.onArchive(c.id, true)}");
+    // (2026-12-08 P5:在列的 / 已归档的 / 折在交付组里的三处共用同一个 `rowOf` —— 方向只在这一处判:
+    //  没归档的 ⇒ 归档,已归档的 ⇒ 取回)
+    expect(rail).toContain("onArchive={() => props.onArchive(c.id, !opts.archived)}");
     expect(rail).toContain("onArchive={(id, archived) => void archiveConversation(id, archived)}");
-    // 分组与「等你」都走判据层(不在组件里再判一遍)
-    expect(rail).toContain("groupConversations(conversations, props.now)");
-    expect(rail).toContain("waitingOf(c, projects)");
+    expect(rail.match(/isActive=\{/g)?.length).toBe(1);
+    // 分组与「等你」都走判据层(不在组件里再判一遍);交付组里的行不各标一遍(组头标过一次)
+    expect(rail).toContain("railGroupsOf(conversations, props.now)");
+    expect(rail).toContain("waiting={opts.inCluster ? null : waitingOf(c, projects)}");
     expect(rail).toContain("conversationTitleOf(c)");
-    // 读不到 ≠ 没有:加载中 / 真的没有 / 读失败(带重试),三种各说各的
-    expect(rail).toContain('{props.loading && !props.loaded && <RailNote text="加载中…" />}');
-    expect(rail).toContain('{props.loaded && !props.loading && conversations.length === 0 && error === null && (');
-    expect(rail).toContain('data-role="conversation-list-error"');
+    // 读不到 ≠ 没有:读面走左栏共用的那一份(没查过 / 还在读 / 读失败带重试 / 真的没有,各说各的);
+    // 红壳与「重试」不许在这一份里手写
+    expect(rail).toContain('errorRole="conversation-list-error"');
+    expect(rail).toContain("asked={props.loaded || props.loading}");
+    expect(rail).not.toContain("加载失败:");
+    expect(rail).not.toContain(">重试</button>");
     // 历史重拉按合并窗口走(一次排空里十几个回合接连收口 ⇒ 不是一个回合一次请求)
     expect(rail).toContain("REFRESH_COALESCE_MS");
     expect(rail).toContain("conversationsRevision");
@@ -548,7 +552,13 @@ describe("接线 · 左栏与外壳", () => {
   it("⚠️ HistoryRail:左栏只报项目列表自己的加载失败(别的错误各有各的落点)", () => {
     const rail = source("components/shell/HistoryRail.tsx");
     expect(rail).toContain('const loadFailed = error !== null && error.code.endsWith("_load_failed");');
-    expect(rail).toMatch(/\{loadFailed && error !== null && \(/);
+    expect(rail).toContain("error={loadFailed && error !== null ? error.message : null}");
+    // 「查过了」= 取到过一次 **或正在读**(2026-12-08 写渲染测试时照出来:只认「取到过」⇒ 第一次读的时候
+    // 左栏一个字都不说);渲染面的四种说法在 tests/web/project-rail.test.ts
+    expect(rail).toContain("asked={props.fetched || props.loading}");
+    // 「缘起」那个装饰头与它独一份的空态壳退场(2026-12-08):空态只需要说清是什么
+    expect(rail).not.toContain("缘起");
+    expect(rail).not.toContain("RailEmpty");
   });
 
   it("App:地址与对话 store 怎么对齐全应用只挂一处;「打开一条对话」= 改地址;socket 与项目列表恒在", () => {

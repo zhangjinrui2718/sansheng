@@ -228,7 +228,7 @@ describe("对话历史 · 未读点与「等你 N」", () => {
     expect(html).toContain("项目玖");
   });
 
-  it("交付对话另说一句它挂在哪个项目;项目对话不重复(它的标题本来就是项目名)", () => {
+  it("单独一条交付对话:第二行用普通话说清它是什么、挂在哪个项目;项目对话只标「项目」(它的标题本来就是项目名)", () => {
     const delivery = render({
       conversations: [
         row({
@@ -242,14 +242,83 @@ describe("对话历史 · 未读点与「等你 N」", () => {
       projects: [project()],
     });
     expect(delivery).toContain("最终交付物");
-    expect(delivery).toContain("· 项目甲");
+    expect(delivery).toContain("· 交付 · 项目甲");
     const projectRow = render({
       conversations: [row({ id: "c_p1", kind: "project", projectId: "p_1", title: "项目甲" })],
       projects: [project()],
     });
-    // 名字只作为标题出现一次(悬停提示里那一处不算 —— 它与标题是同一句话)
+    // 名字只作为标题出现一次;第二行标的是「项目」两个字,不把项目名再写一遍
     expect(count(projectRow, ">项目甲</span>")).toBe(1);
     expect(projectRow).not.toContain("· 项目甲");
+    expect(projectRow).toContain("· 项目<");
+  });
+});
+
+// ── 交付对话折成一组(2026-12-08,企业级打磨 P5)──────────────────
+
+describe("对话历史 · 同一个项目的交付对话折成一组", () => {
+  const deliveries = [
+    row({ id: "d_1", kind: "delivery", projectId: "p_1", title: "交付物一", lastMessageAt: NOW - 2 * 60_000 }),
+    row({ id: "d_2", kind: "delivery", projectId: "p_1", title: "交付物二", lastMessageAt: NOW - 3 * 60_000 }),
+  ];
+  it("★ 两条以上折成一行「交付 · 项目名」+ 条数;默认收起 —— 组里的对话不在屏幕上", () => {
+    const html = render({ conversations: deliveries, projects: [project()] });
+    expect(count(html, 'data-role="rail-cluster"')).toBe(1);
+    expect(html).toMatch(/data-role="rail-cluster" data-project-id="p_1" data-open="false"/);
+    expect(html).toContain("交付 · 项目甲");
+    expect(html).toContain('data-tone="mute">2</span>');
+    expect(rowsOf(html)).toEqual([]);
+    expect(html).not.toContain("交付物一");
+  });
+
+  it("★ 打开的对话在组里 ⇒ 这一组自动展开,那一行在屏幕上并标着「当前」", () => {
+    const html = render({ conversations: deliveries, projects: [project()], activeId: "d_2" });
+    expect(html).toMatch(/data-role="rail-cluster" data-project-id="p_1" data-open="true"/);
+    expect(html).toContain('aria-expanded="true"');
+    expect(rowsOf(html)).toEqual(["d_1", "d_2"]);
+    expect(count(html, 'aria-current="true"')).toBe(1);
+    expect(html).toContain("交付物二");
+    // 组里的每一行仍能归档(两个方向与外面的一样)
+    expect(count(html, 'data-role="rail-archive"')).toBe(2);
+    // 项目名只在组名里出现一次;组里的行第二行只剩时间(组名已经说了这是哪个项目的交付)
+    expect(count(html, "交付 · 项目甲")).toBe(1);
+    expect(count(html, "· 交付")).toBe(0);
+    expect(count(html, "2 分钟前<")).toBe(2);
+  });
+
+  it("组上标一次「等你 N」与未读点(不在组里的每一行各标一遍);时刻是组里最新那条的", () => {
+    const html = render({
+      conversations: [deliveries[0]!, { ...deliveries[1]!, unread: 2 }],
+      projects: [project({ counts: { ...project().counts, pendingAcceptance: 3 } })],
+    });
+    expect(count(html, ">等你 3</span>")).toBe(1);
+    expect(count(html, 'data-role="unread-dot"')).toBe(1);
+    expect(html).toContain("2 分钟前");
+  });
+
+  it("⚠️ 组展开着的时候,「等你 N」仍只在组头出现一次(组里每一行不各标一遍);未读点组头一个、没看的那行各标各的", () => {
+    // 复查自己的 P5 代码时照出来的:收起态只有组头在屏上,「只标一次」是天然的;展开之后
+    // 组里每一行原先也各标一遍 —— 同一件事一行说七次。(变异自检钉着这一条。)
+    const html = render({
+      conversations: [deliveries[0]!, { ...deliveries[1]!, unread: 2 }],
+      projects: [project({ counts: { ...project().counts, pendingAcceptance: 3 } })],
+      activeId: "d_2",
+    });
+    expect(count(html, ">等你 3</span>")).toBe(1);
+    const head = html.slice(0, html.indexOf('data-role="rail-cluster-children"'));
+    const children = html.slice(html.indexOf('data-role="rail-cluster-children"'));
+    expect(head).toContain("等你 3");
+    expect(children).not.toContain("等你");
+    // 未读:组头一个(里面有几条没看),组里没看的那一行自己一个(说的是「哪一条没看」)
+    expect(count(head, 'data-role="unread-dot"')).toBe(1);
+    expect(count(children, 'data-role="unread-dot"')).toBe(1);
+  });
+
+  it("已归档的交付对话不折(那一组里每行都能单独取回)", () => {
+    const archived = deliveries.map((c) => ({ ...c, archivedAt: NOW - 60_000 }));
+    const html = render({ conversations: archived, projects: [project()] });
+    expect(html).not.toContain("rail-cluster");
+    expect(html).toContain("▸ 已归档 2");
   });
 });
 
@@ -336,10 +405,19 @@ describe("对话历史 · 读不到 ≠ 没有", () => {
     expect(html).not.toContain("还没有对话");
   });
 
-  it("⚠️ 重新拉取中、手上是空的 ⇒ 也先不说「还没有对话」(这一次还没回来,上一轮的空不代表现在)", () => {
+  it("⚠️ 重新拉取中、手上是空的 ⇒ 说「加载中…」,不说「还没有对话」(这一次还没回来,上一轮的空不代表现在)", () => {
     const html = render({ loading: true, loaded: true, conversations: [] });
     expect(html).not.toContain("还没有对话");
-    expect(html).not.toContain("加载中…");
+    expect(html).toContain("加载中…");
+  });
+
+  it("⚠️ 还在读 / 读不到都不拿虚线框装(虚线 = 真的没有);读失败那一块红壳由底座给", () => {
+    const loading = render({ loading: true, loaded: false });
+    expect(loading).not.toContain("ss-empty");
+    expect(render({ loaded: true, error: "断网了" })).not.toContain("ss-empty");
+    expect(render({ loaded: true, error: "断网了" })).toContain("读不到");
+    // 只有「查过了、确实是空的」才是虚线框
+    expect(render({ loaded: true, conversations: [] })).toContain("ss-empty");
   });
 
   it("归档 / 取回没成 ⇒ 把 store 的那句解释摆出来(不静默:点了没反应是最难查的一种)", () => {

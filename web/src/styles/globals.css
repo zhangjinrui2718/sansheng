@@ -597,11 +597,49 @@
     padding-top: 0;
     padding-bottom: 0;
   }
+  /* 「默认」的单选:可点的地方 24×24,画出来的圈仍是 16px。原生单选框只有 16×16(2026-12-08 补:
+     走查量到它是设置页唯一一个小于 24px 的点击目标)⇒ 输入框撑到 24、圈自己画;整体左移 4px,圈的位置不变。 */
   .ss-entry-radio {
+    appearance: none;
+    flex: none;
+    display: grid;
+    place-content: center;
+    width: 24px;
+    height: 24px;
+    margin: 0 0 0 -4px;
+    border: none;
+    background: none;
+    cursor: pointer;
+  }
+  .ss-entry-radio::before,
+  .ss-entry-radio::after {
+    content: "";
+    grid-area: 1 / 1;
+    place-self: center;
+    border-radius: 50%;
+  }
+  .ss-entry-radio::before {
     width: 16px;
     height: 16px;
-    margin: 0;
-    cursor: pointer;
+    border: 1.5px solid var(--text-3);
+    transition: border-color var(--duration-120) var(--ease-out);
+  }
+  .ss-entry-radio::after {
+    width: 8px;
+    height: 8px;
+    background: var(--brand);
+    transform: scale(0);
+    transition: transform var(--duration-120) var(--ease-out);
+  }
+  .ss-entry-radio:checked::before {
+    border-color: var(--brand);
+  }
+  .ss-entry-radio:checked::after {
+    transform: scale(1);
+  }
+  .ss-entry-radio:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
   }
   /* 行的主体是一个按钮(点它展开 / 收起);单选框在它外面 —— 按钮里不许再嵌可点的东西。 */
   .ss-entry-main {
@@ -721,6 +759,24 @@
   .ss-link:focus-visible {
     outline: 1px solid var(--jade);
     outline-offset: 1px;
+  }
+  /* 文字链接的点击目标(2026-12-08,企业级打磨 P5):一行字只有 16px 高,低于 24px 的下限 ——
+     上下各垫 4px,再用负的外边距抵掉(行高与周围的排版都不动,可点的地方变高)。
+     垫了内边距之后 `border-bottom` 会离字 4px,所以下划线改由 `text-decoration` 画(它跟着字走)。
+     只垫 `<a>`:`button.ss-link`(读面的「重试」、角色配置页的几个)走按钮的基线规则,自带 24px。 */
+  a.ss-link {
+    padding-top: 4px;
+    padding-bottom: 4px;
+    margin-top: -4px;
+    margin-bottom: -4px;
+    border-bottom: none;
+    text-decoration-line: underline;
+    text-decoration-style: dotted;
+    text-decoration-color: var(--cyan-soft);
+    text-underline-offset: 3px;
+  }
+  a.ss-link:hover {
+    text-decoration-style: solid;
   }
 
   /* 空态:一句话 + 可选的下一步动作。不再塞三段「这是真实空态,不是没接上」 */
@@ -1162,6 +1218,136 @@
     display: flex;
     flex-direction: column;
     padding: 0 6px 6px;
+  }
+  /* ── 左栏列表的行(2026-12-08,企业级打磨 P5)──────────────────────────
+     对话历史与项目列表共用一套:主体是一个按钮(整行可点);行尾的动作(归档 / 取回)只在
+     悬停 / 聚焦这一行时出现 —— 它是低频动作,常显时每一行都挂着一枚像状态标签的小按钮。
+     触屏没有悬停 ⇒ 常显。 */
+  .ss-rail-row {
+    display: flex;
+    align-items: flex-end;
+    border-radius: var(--radius-m);
+    border: 1px solid transparent;
+    transition: background var(--duration-120) var(--ease-out);
+  }
+  .ss-rail-row:hover {
+    background: var(--surface-hover);
+  }
+  .ss-rail-row[data-active="true"] {
+    background: var(--surface-selected);
+    border-color: var(--brand);
+  }
+  .ss-rail-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: block;
+    padding: 6px 8px;
+    border: none;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .ss-rail-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ss-rail-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: theme('fontFamily.serif');
+    font-size: var(--text-label);
+    line-height: var(--text-label--line-height);
+    letter-spacing: 0.04em;
+    color: var(--text-1);
+  }
+  .ss-rail-row[data-in-cluster="true"] .ss-rail-title {
+    color: var(--text-2);
+  }
+  .ss-rail-caret {
+    display: inline-block;
+    margin-right: 4px;
+    color: var(--text-3);
+    transition: transform var(--duration-120) var(--ease-out);
+  }
+  .ss-rail-cluster[data-open="true"] .ss-rail-caret {
+    transform: rotate(90deg);
+  }
+  .ss-rail-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .ss-rail-children {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin: 1px 0 2px 14px;
+    padding-left: 6px;
+    border-left: 1px solid var(--border);
+  }
+  .ss-rail-action {
+    flex: none;
+    align-self: flex-end;
+    min-height: var(--button-height-xs);
+    margin: 0 4px 2px 0;
+    padding: 0 6px;
+    border: none;
+    border-radius: var(--radius-s);
+    background: none;
+    color: var(--text-3);
+    font-size: var(--text-caption);
+    cursor: pointer;
+    opacity: 0;
+    transition:
+      opacity var(--duration-120) var(--ease-out),
+      background var(--duration-120) var(--ease-out),
+      color var(--duration-120) var(--ease-out);
+  }
+  .ss-rail-row:hover .ss-rail-action,
+  .ss-rail-row:focus-within .ss-rail-action {
+    opacity: 1;
+  }
+  .ss-rail-action:hover {
+    background: var(--surface-raised);
+    color: var(--text-1);
+  }
+  .ss-rail-action:focus-visible {
+    outline: 1px solid var(--brand);
+    outline-offset: 1px;
+  }
+  @media (hover: none) {
+    .ss-rail-action {
+      opacity: 1;
+    }
+  }
+  .ss-rail-group {
+    min-height: var(--button-height-xs);
+    padding: 6px 8px 2px;
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
+    color: var(--text-3);
+  }
+  .ss-rail-group-toggle {
+    width: 100%;
+    padding: 6px 8px;
+    border: none;
+    background: none;
+    color: var(--text-3);
+    text-align: left;
+    cursor: pointer;
+  }
+  .ss-rail-group-toggle:hover {
+    color: var(--text-1);
   }
   .ss-sidebar-collapse {
     flex: none;

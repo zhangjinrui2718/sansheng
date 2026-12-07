@@ -128,9 +128,10 @@ CASES = [
     (
         "M12 左栏把「他正忙着」说成「加载失败」(一句关于系统状态的假话)",
         "web/src/components/shell/HistoryRail.tsx",
+        # (2026-12-08 P5 随迁:错误块的条件现在是挂给 `RailReadState` 的那一个 prop)
         [(
-            "        {loadFailed && error !== null && (\n",
-            "        {error !== null && (\n",
+            "      error={loadFailed && error !== null ? error.message : null}\n",
+            "      error={error !== null ? error.message : null}\n",
         )],
     ),
     # ── 第二波:「按了没反应」的两半 ─────────────────────────────────
