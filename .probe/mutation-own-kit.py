@@ -187,7 +187,10 @@ MUTATIONS = [
      "不记下「这条会话是用哪一版仓库建的」⇒ 每一轮都把会话当成过期换掉"),
     ("H3", SERVE, 'if (!existsSync(join(root, ".git"))) {', "if (true) {",
      "每轮收尾都重新 initRepo(改动以「三生平台」的身份被提交)"),
-    ("H4", SERVE, "if (inflight.has(key)) {", "if (inflight.has(key) && false) {",
+    # 2026-12-07(P4):`disposeAllSessionsDeferred` 里多了一行同形的 `if (inflight.has(key)) {` ⇒ 锚点带上它前一行才是唯一的。
+    ("H4", SERVE,
+     "      if (!key.endsWith(suffix)) continue;\n      if (inflight.has(key)) {",
+     "      if (!key.endsWith(suffix)) continue;\n      if (inflight.has(key) && false) {",
      "他正在跑的那一轮被硬丢(停用 = 中断)"),
     ("H5", SERVE, J("      author: `${name} <${agentId}@sansheng.local>`,",
                    "      message: `housekeeping: ${name} 的回合结束(${outcome})`,",

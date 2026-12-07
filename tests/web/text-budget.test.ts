@@ -222,7 +222,27 @@ const BASELINE: Record<string, number> = {
   // 2026-12-07(评审):395 → 426(+31)—— 改工作目录**要重启才生效**,而回执原来写
   // 「下次发消息生效」(假话):回执改口(+11)+ 字段底下常显「重启前实际在用的是 …」(+20)。
   // 回归 tests/web/settings-cwd-restart.test.ts、tests/platform/settings-cwd.test.ts。
-  "components/settings/SettingsPanel.tsx": 424,
+  // 2026-12-07(企业级打磨 P4 · 设置页分段 + 没保存的修改):424 → 88 —— 面板拆成分段外壳,其余各归各的文件(见下面七条)。
+  // 外壳剩下的只有:四个分段的名字 + 保存条那几句(「有未保存的修改」/「刚才没有跳转」/ 三个按钮 /
+  // 「没保存上」)+ 回执的两句 + 模型目录读不到的那句。
+  "components/settings/SettingsPanel.tsx": 88,
+  // 同批:表单的判据(思考档的五个中文说法 + 保存之前拦阻的原因 + 列表行上兜底的两个词)。
+  "components/settings/settingsForm.ts": 60,
+  // 同批:「模型」那一段 —— 一条模型服务的六个标签(名字 / 供应商 / 模型 / 思考深度 / 密钥 / 接口地址)、
+  // 占位语、表头两词、空态、按角色指定的五行、「跟随默认」。此前这些位置写的是英文(Provider / Model /
+  // API Key / Base URL / off / minimal)—— 英文不进这个计数,换成中文才计进来:数字涨了,屏上的字少了
+  // (一条服务从一张六格表单收成一行)。另 +10:目录里找不到的供应商 / 模型在下拉里如实列成
+  // 「xxx(目录里没有)」—— 否则下拉显示成「选择供应商」,而值其实还在。
+  "components/settings/ModelSection.tsx": 183,
+  // 同批:「通用」那一段(显示名 / 工作目录 + 「重启前实际在用的是 …」那一行)。
+  "components/settings/GeneralSection.tsx": 52,
+  // 同批:「重置」(从「危险区」改名,搬到「通用」最末尾)—— 一句核心 + 默认收起的完整清单(普通话重写,
+  // 与 `host/reset.ts` 的清单逐项对齐)+ 确认语 + 结果。
+  "components/settings/ResetSection.tsx": 170,
+  // 同批:供应商切换历史(原在 SettingsPanel 里,搬出来原样记账)。
+  "components/settings/ProviderFailoverHistory.tsx": 59,
+  "components/settings/fields.tsx": 0,
+  "app/leaveGuard.ts": 0,
   // 2026-11-27(职责,039):设置页「职责」那一段 —— 建职责是它在前端唯一的写面,这一段的字
   // 就是用户看到的全部:表单七个标签、每张卡的「目标 / 下次开工 / 最近一轮 / 必须先问你」
   // 四行、三个按钮。没有悬停、没有解释段(说明在词汇表 settings.duties)。
@@ -275,7 +295,9 @@ const BASELINE: Record<string, number> = {
   "components/ui/Help.tsx": 5,
   // 2026-12-07(企业级打磨 P3):词语表 —— 34 条「哪个词 / 一句话 / 多说一句」,按地方分(对话 / 项目 / 成员 / 记忆 / 设置);
   // 出处与判据在每条上方的注释里,不上屏。此前豁免不计数。
-  "lib/glossary.ts": 1965,
+  // 2026-12-07(企业级打磨 P4):1,965 → 2,089(+124)—— 三条新词:模型服务 / 思考深度 / 重置
+  // (设置页那三处的 `?`,关于页「词语 · 设置」里随之多三行)。
+  "lib/glossary.ts": 2089,
   "components/ui/MetadataStrip.tsx": 0,
   "components/ui/primitives.tsx": 0,
   "lib/api.ts": 0,
@@ -398,7 +420,7 @@ const BASELINE: Record<string, number> = {
 const TOTAL_BASELINE = Object.values(BASELINE).reduce((a, b) => a + b, 0);
 
 describe("可见文字预算:屏上的中文只许减不许增", () => {
-  it("① 每个文件 ≤ 基线,总量 ≤ 13683", () => {
+  it("① 每个文件 ≤ 基线,总量 ≤ 13995", () => {
     const over: string[] = [];
     let total = 0;
     for (const abs of walk(WEB_SRC)) {
@@ -491,7 +513,14 @@ describe("可见文字预算:屏上的中文只许减不许增", () => {
     // 而它们一直整页上屏;词语表重写成「哪个词 / 一句话 / 多说一句」、关于页重写成使用指南之后取消豁免。
     // 真机走查里关于页的可见字数 6,690 → 约 2,400。另:`Help.tsx` −7(两栏退场)、`localInfo.ts` +16(本机信息)、
     // `DataState.tsx` +2(「重试」入口收进底座)。
-    expect(total).toBeLessThanOrEqual(13683);
+    // 2026-12-07(企业级打磨 P4 · 设置页分段 + 没保存的修改):13,683 → 13,995(+312)—— 逐项是:
+    // 设置页 424 → 612(+188:英文标签换成中文才计入 + 保存条 / 离开守卫 / 重置的新句子;**一屏只面对一段**:
+    // 真机走查里设置页可见字数原先一整页 342,现在模型 113 / 职责 39 / 飞书 121 / 通用 138 ——
+    // 四段合计 411,多出的 69 里 40 是每段各带一遍的页头与分段名(每段量过都是 10 字),其余是这一批
+    // 新写的句子(「重置」标题下那一句、模型行上的「思考:…」等)),`lib/glossary.ts` +124(三条新词:
+    // 模型服务 / 思考深度 / 重置),其余文件 ±0。新句子每一句对着一个用户要做出的判断(存不存 / 走不走 /
+    // 清不清),没有解释段。
+    expect(total).toBeLessThanOrEqual(13995);
   });
 
   it("② 基线表覆盖所有文件(不许有文件悄悄逃出仪器)", () => {

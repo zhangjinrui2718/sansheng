@@ -68,7 +68,11 @@ export type GlossaryId =
   | "harness.own"
   // 2026-11-29(交付物放到飞书,041):「交付物」页的页头;设置页「飞书」那一节。
   | "deliverables.page"
-  | "settings.feishu";
+  | "settings.feishu"
+  // 2026-12-07(企业级打磨 P4):设置页「模型」那一段与思考深度;「通用」末尾的「重置」。
+  | "settings.models"
+  | "settings.thinking"
+  | "settings.reset";
 
 /** 这个词出现在哪一页 —— 关于页的「词语」按它分组。 */
 export type GlossaryArea = "对话" | "项目" | "成员" | "记忆" | "设置";
@@ -356,6 +360,31 @@ export const GLOSSARY: Record<GlossaryId, GlossaryEntry> = {
     term: "交付到飞书",
     line: "文档交付物先放到飞书,再交给你",
     detail: "没放上去的不会交付;飞书连不上时会过一会儿再试,并通知你。",
+    area: "设置",
+  },
+  // 判据 infra/settingsApply.ts 的 applySettingsPatch(一条 = 供应商 + 模型 + 密钥;activeProviderId 指默认那条,
+  // roleModels 按角色覆盖);host/serve.ts 的 reapplySettings(换模型的角色下一轮换会话)。
+  // 来源 settings.json 的 providers / activeProviderId / roleModels · GET /api/providers(可选的供应商与模型)。
+  "settings.models": {
+    term: "模型服务",
+    line: "一条能用的模型:供应商、模型加密钥",
+    detail: "五个角色默认都用同一条;加了两条以上可以按角色指定,也可以留一条备用的。",
+    area: "设置",
+  },
+  // 判据 runtime/agentRuntime/pi/session.ts 的 thinkingLevel(原样交给 SDK;"off" 必须显式传,不传不是关闭)。
+  // 来源 settings.json 里每一条模型服务的 thinkingLevel。
+  "settings.thinking": {
+    term: "思考深度",
+    line: "模型回答之前想多久",
+    detail: "想得越深越周全,也越慢、越贵;日常用「中」就好。",
+    area: "设置",
+  },
+  // 判据 host/reset.ts 的 PLATFORM_DATA_TABLES(只清这些表、不动任何文件);serve.ts 的 reset 先丢常驻会话。
+  // 来源 POST /api/reset 的响应(cleared / totalRows)。
+  "settings.reset": {
+    term: "重置",
+    line: "清空所有项目、对话和记忆",
+    detail: "设置、密钥与角色的配置会保留;清掉的东西找不回来。",
     area: "设置",
   },
 };

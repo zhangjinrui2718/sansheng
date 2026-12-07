@@ -1398,7 +1398,8 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
    * ⚠️ 此前这里是 `disposeAllSessions` —— 改一下工作目录也会把五个角色正在跑的
    * 回合全部打断。按角色比对指纹之后,「只改了一个角色的模型」就只动那一个角色;
    * 而**工作目录 / 显示名**变了仍然要全丢(会话的 cwd 与系统提示是建那一刻定下的),
-   * 由调用方传 `disposeAll`。
+   * 由调用方传 `disposeAll` —— 但**正在跑的那一轮等它收尾再丢**(2026-12-07,
+   * `disposeAllSessionsDeferred`):新设置对之后新建的会话生效,点「保存」不打断任何活。
    */
   function reapplySettings(before: Map<ProjectRole, string>, disposeAll: boolean): void {
     roleFailoverEntryId.clear();
@@ -1406,7 +1407,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     // 退避也作废(他可能就是刚处理好额度/网络)。刹车是限流不是判据,用户显式动作优先于它。
     clearProviderBrake();
     if (disposeAll) {
-      disposeAllSessions("设置变更 —— 工作目录 / 显示名变了");
+      disposeAllSessionsDeferred("设置变更 —— 工作目录 / 显示名变了");
       return;
     }
     for (const role of PROJECT_ROLES) {
@@ -1892,6 +1893,38 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     }
     sessions.clear();
     if (n > 0) log.muted(`platform: 已丢弃全部 ${n} 条常驻会话(${why})`);
+  }
+
+  /**
+   * 丢掉全部常驻会话,但**正在跑的那一轮不打断**(2026-12-07,设置变更专用)。
+   *
+   * 与 `disposeAllSessions` 的差别只有一条:在飞的会话记进 `deferredDisposes`,等它这一轮
+   * 收尾再丢(与 `disposeAgentSessions` 同一套机制)。新设置对**之后新建的**会话生效 ——
+   * 此前「改一下工作目录 / 显示名 ⇒ 点保存」会把五个角色正在跑的回合全部硬丢,
+   * 那是「点了一下保存」绝不该带来的后果。数据重置 / 关闭仍然走 `disposeAllSessions`。
+   */
+  function disposeAllSessionsDeferred(why: string): void {
+    let n = 0;
+    let deferred = 0;
+    for (const key of [...sessions.keys()]) {
+      if (inflight.has(key)) {
+        deferredDisposes.add(key);
+        deferred += 1;
+        continue;
+      }
+      const s = sessions.get(key);
+      if (s !== undefined) {
+        try {
+          s.dispose();
+        } catch {
+          /* dispose 失败不影响「它已经不该再用」这个事实 */
+        }
+      }
+      sessions.delete(key);
+      n += 1;
+    }
+    if (n > 0) log.muted(`platform: 已丢弃全部 ${n} 条常驻会话(${why})`);
+    if (deferred > 0) log.muted(`platform: 其中 ${deferred} 条正在跑,等这一轮收尾再丢(${why})`);
   }
 
   /**

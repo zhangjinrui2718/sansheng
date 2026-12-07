@@ -42,9 +42,11 @@
  * ⚠️ **未知路由 ⇒ `chat`**,不是白屏。地址栏是外来的(用户手打、旧收藏、别人发的),
  * 而白屏在屏幕上与「应用坏了」一模一样;`chat` 至少是可用的,且不会谎称到达了某个页面。
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 // 「新对话」在地址里的那个取值只有一处定义(对话这一层的判据层);这里只拿它拼地址。
 import { NEW_CONVERSATION_PARAM } from "@/entities/conversations";
+// 「这一页有没保存的修改」时拦一下导航(设置页的表单登记;判据在 leaveGuard.ts)。
+import { leaveAllowed } from "./leaveGuard";
 
 export type Route =
   | "chat"
@@ -129,6 +131,33 @@ export interface AppLocation {
   route: Route;
   /** 查询串里的键值(已 decode)。**只有该页面认得的键**会被解读,其余原样保留。 */
   params: Readonly<Record<string, string>>;
+}
+
+/**
+ * 设置页的四个分段(2026-12-07,企业级打磨 P4),顺序即页签顺序。
+ * 缺省 = 模型:第一次用的人被「还没接上模型」引到设置页时,落下的就是该填的那一段。
+ */
+export type SettingsSection = "models" | "duties" | "feishu" | "general";
+
+export const SETTINGS_SECTIONS: readonly SettingsSection[] = ["models", "duties", "feishu", "general"];
+
+export const SETTINGS_SECTION_DEFAULT: SettingsSection = "models";
+
+export const isSettingsSection = (v: string | null | undefined): v is SettingsSection =>
+  (SETTINGS_SECTIONS as readonly string[]).includes(v ?? "");
+
+/** 一条地址落在设置页的哪个分段(认不得的值回落缺省)。 */
+export function settingsSectionOf(loc: AppLocation): SettingsSection {
+  const v = paramOf(loc, "section");
+  return isSettingsSection(v) ? v : SETTINGS_SECTION_DEFAULT;
+}
+
+/** 「设置页的某个分段」的地址。与项目详情同一条规矩:**缺省值不写进地址**。 */
+export function toSettingsSection(section: SettingsSection): AppLocation {
+  return {
+    route: "settings",
+    params: section === SETTINGS_SECTION_DEFAULT ? {} : { section },
+  };
 }
 
 export const HOME: AppLocation = { route: "chat", params: {} };
@@ -300,6 +329,14 @@ export function useAppLocation(): {
   setParam: (key: string, value: string | null) => void;
 } {
   const [loc, setLoc] = useState<AppLocation>(() => parseHash(currentHash()));
+  /**
+   * 此刻已经落定的地址(与 `loc` 同值,但读得到**最新**的那一份)。
+   * 两处用它:离开守卫要把地址改回去;`hashchange` 里认出「这次变更是 `navigate` 自己发起的」
+   * (`navigate` 先过守卫、再改地址,所以到这里时目标与它相同 —— 不必再问一遍,
+   * 否则守卫会把自己刚放行的那一次导航再拦下来)。
+   */
+  const locRef = useRef<AppLocation>(loc);
+  locRef.current = loc;
 
   useEffect(() => {
     const sync = (): void => {
@@ -312,6 +349,17 @@ export function useAppLocation(): {
       if (raw !== canonical && typeof window !== "undefined") {
         window.history.replaceState(null, "", canonical);
       }
+      // 离开守卫:浏览器的前进 / 后退、手改地址不经过 `navigate`,在这里问。
+      // 拦下之后把地址改回当前这一页(`pushState` 不触发 hashchange,不会再来一遍),
+      // `loc` 不动 ⇒ 页面不卸载,草稿还在。
+      // ⚠️ 是 `pushState` 不是 `replaceState`:后退落到的那个条目就是要去的页,`replaceState`
+      // 会把它**改写成当前页的地址** —— 每按一次后退就吃掉一条历史条目(按几下,之前去过的页
+      // 就都回不去了)。压一条新的,原来的条目一个不动。
+      if (canonical !== toHash(locRef.current) && !leaveAllowed(parsed) && typeof window !== "undefined") {
+        window.history.pushState(null, "", toHash(locRef.current));
+        return;
+      }
+      locRef.current = parsed;
       setLoc(parsed);
     };
     // 首帧之后补一次:**别的组件**可能已经改过 hash(此时本实例还没挂监听)。
@@ -321,10 +369,12 @@ export function useAppLocation(): {
   }, []);
 
   const navigate = useCallback((next: AppLocation) => {
-    const hash = toHash(next);
+    // 守卫说不走就不走(它自己会告诉用户为什么,并记下用户本来要去哪)。
+    if (!leaveAllowed(next)) return;
+    locRef.current = next;
     setLoc(next);
-    if (typeof window !== "undefined" && window.location.hash !== hash) {
-      window.location.hash = hash;
+    if (typeof window !== "undefined" && window.location.hash !== toHash(next)) {
+      window.location.hash = toHash(next);
     }
   }, []);
 
@@ -332,6 +382,8 @@ export function useAppLocation(): {
     (key: string, value: string | null) => {
       setLoc((prev) => {
         const next = withParam(prev, key, value);
+        if (!leaveAllowed(next)) return prev;
+        locRef.current = next;
         const hash = toHash(next);
         if (typeof window !== "undefined" && window.location.hash !== hash) {
           window.location.hash = hash;

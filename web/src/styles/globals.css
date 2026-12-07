@@ -107,9 +107,20 @@
     cursor: not-allowed;
   }
   .sansheng-button-primary {
+    /* 2026-12-07(企业级打磨 P4):主按钮**自己带齐几何**(内边距 / 边框 / 字号 / 手型)。
+       此前它只管颜色,六处调用点各自用行内 style 补内边距 —— 漏补的那一处就是
+       「字贴着边的 26×24 按钮」(设置页保存条,走查量到)。行内的那几处照旧生效。 */
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    line-height: 16px;
+    cursor: pointer;
+    border: 1px solid var(--jade);
+    border-radius: 6px;
     background: var(--jade);
     color: var(--ink-0);
-    border-color: var(--jade);
     font-weight: 500;
   }
   .sansheng-button-primary:not([disabled]):hover {
@@ -554,6 +565,141 @@
   .ss-help-term { color: var(--text-3); font-size: var(--text-caption); line-height: var(--text-caption--line-height); }
   .ss-help-line { color: var(--text-1); margin-bottom: 2px; }
   .ss-help-detail { color: var(--text-2); }
+
+  /* ── 设置页(2026-12-07,企业级打磨 P4)────────────────────────────
+     一条模型服务 = 一行(默认 · 名字 · 供应商 · 模型 · 思考),点开才编辑;
+     「有未保存的修改」是一条浮在内容底部的条 —— 它出现时不挤压内容(浮层),
+     所以滚动区底部在它出现时留出一段,免得最后一行被它盖住。 */
+  input[type="radio"],
+  input[type="checkbox"] {
+    accent-color: var(--brand);
+  }
+  .ss-entry {
+    border: 1px solid var(--surface-border);
+    border-radius: var(--radius-l);
+    background: var(--surface);
+  }
+  .ss-entry[data-open="true"] {
+    border-color: var(--text-3);
+    background: var(--surface-raised);
+  }
+  .ss-entry-row {
+    display: grid;
+    /* 三栏:默认(单选)/ 主体(名字 · 供应商 · 模型)/ 箭头 —— 表头与每一条同一套栏宽。 */
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 8px;
+    min-height: 44px;
+    padding: 6px 12px;
+  }
+  .ss-entry-head {
+    min-height: 24px;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  .ss-entry-radio {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    cursor: pointer;
+  }
+  /* 行的主体是一个按钮(点它展开 / 收起);单选框在它外面 —— 按钮里不许再嵌可点的东西。 */
+  .ss-entry-main {
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 6px 0;
+    background: none;
+    border: 0;
+    text-align: left;
+    cursor: pointer;
+  }
+  .ss-entry-main:focus-visible {
+    outline: 1px solid var(--brand);
+    outline-offset: 2px;
+    border-radius: var(--radius-s);
+  }
+  .ss-entry-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    color: var(--text-1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ss-entry-line {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: var(--text-label);
+    line-height: var(--text-label--line-height);
+    color: var(--text-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ss-entry-caret {
+    flex: 0 0 auto;
+    color: var(--text-3);
+    transition: transform var(--duration-160) var(--ease-out);
+  }
+  .ss-entry[data-open="true"] .ss-entry-caret { transform: rotate(90deg); }
+  .ss-entry-fields { padding: 2px 12px 10px 60px; }
+  @media (max-width: 720px) {
+    .ss-entry-fields { padding-left: 12px; }
+  }
+  /* 「删除这一条」只在展开的那一条里;安静的次要色,悬停才见红(它改的是草稿,保存之前能要回来)。 */
+  .ss-entry-remove {
+    min-height: var(--button-height-xs);
+    margin-top: 10px;
+    padding: 2px 6px;
+    background: none;
+    border: 0;
+    font-size: var(--text-label);
+    line-height: var(--text-label--line-height);
+    color: var(--text-3);
+    cursor: pointer;
+  }
+  .ss-entry-remove:hover { color: var(--danger); }
+  .ss-entry-remove:focus-visible { outline: 1px solid var(--brand); outline-offset: 2px; border-radius: var(--radius-s); }
+  .ss-savebar,
+  .ss-receipt {
+    position: absolute;
+    z-index: 15;
+    left: 50%;
+    bottom: 16px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: calc(100% - 32px);
+    padding: 8px 8px 8px 16px;
+    background: var(--surface-raised);
+    border: 1px solid var(--surface-border);
+    border-radius: var(--radius-l);
+    box-shadow: var(--shadow-floating);
+    font-size: var(--text-label);
+    line-height: var(--text-label--line-height);
+    color: var(--text-1);
+  }
+  .ss-savebar-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* 条上的按钮不许被挤成两行:它们各自占住自己的宽度,挤的只能是那句说明。 */
+  .ss-savebar > button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .ss-receipt {
+    padding: 8px 14px;
+    color: var(--ok);
+  }
 
   /*
    * 实体链接(身份条里的「另一个实体」)。

@@ -48,6 +48,7 @@ import { getConfig, getHealth } from "./lib/api";
 import {
   conversationInAddress,
   paramOf,
+  settingsSectionOf,
   switchProjectIn,
   toConversation,
   toRoute,
@@ -186,11 +187,9 @@ export function App() {
       ) : route === "memory" ? (
         page(<MemoryPage />)
       ) : (
-        page(
-          <div className="ss-page" style={{ maxWidth: 720 }}>
-            <SettingsPanel />
-          </div>,
-        )
+        // 设置页自己撑满页卡高度(底部的「有未保存的修改」浮条要贴着页卡底边),
+        // 分段在地址的 `?section=` 里 —— 页卡外层的滚动容器对它不起作用。
+        page(<SettingsPanel section={settingsSectionOf(loc)} navigate={navigate} />)
       )}
     </AppShell>
   );

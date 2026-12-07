@@ -151,6 +151,15 @@ describe("界面底线 · ② 24px 是最小的点击目标", () => {
     expect(decl(globals, 'button, summary, [role="button"]', "min-height")).toBe("var(--button-height-xs)");
   });
 
+  it("主按钮自己带齐几何(内边距 / 边框 / 字号)—— 不靠每个调用点用行内样式补(2026-12-07)", () => {
+    // 走查实测:只挂 `sansheng-button-primary` 的按钮是 26×24、字贴着边 —— 那个类此前只管颜色。
+    expect(decl(globals, ".sansheng-button-primary", "padding")).toBe("6px 12px");
+    expect(decl(globals, ".sansheng-button-primary", "border")).toBe("1px solid var(--jade)");
+    expect(decl(globals, ".sansheng-button-primary", "font-size")).toBe("13px");
+    // 仪器自检:次要按钮的几何读得出来(说明 decl 不是对什么都返回 null)
+    expect(decl(globals, ".sansheng-button", "padding")).toBe("6px 12px");
+  });
+
   it("分段页签 28px;「?」入口 24×24;「点开看细节」的标题至少 24px", () => {
     expect(decl(globals, ".ss-seg-tab", "min-height")).toBe("var(--button-height-sm)");
     expect(decl(globals, ".ss-help-btn", "width")).toBe("24px");

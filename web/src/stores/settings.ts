@@ -24,6 +24,11 @@ interface SettingsState {
   settingsError: string | null;
   providersError: string | null;
   /**
+   * 供应商目录的第一次读**落定没有**(成功或失败都算)。设置页「模型」那一段靠它分
+   * 「还在读」与「读不到」(2026-12-07)—— 没有 `providersError` 不等于读到了。
+   */
+  providersLoaded: boolean;
+  /**
    * 每保存成功一次 +1。`/api/config` 是**另一个**读面(顶栏的名字、设置页对账用的工作目录),
    * 它不经过本 store —— App 订阅这个数,变了就重取一次,两个读面才不会各说各的。
    */
@@ -31,7 +36,8 @@ interface SettingsState {
 
   loadSettings(): Promise<void>;
   loadProviders(): Promise<void>;
-  saveSettings(next: SettingsPublic): Promise<void>;
+  /** 保存并落缓存;**把服务端存下的那一份返回**(设置页拿它当新的基准 —— 那里有服务端分配/校正过的值)。 */
+  saveSettings(next: SettingsPublic): Promise<SettingsPublic>;
 }
 
 export const useSettingsStore = create<SettingsState>((set) => ({
@@ -40,6 +46,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   loaded: false,
   settingsError: null,
   providersError: null,
+  providersLoaded: false,
   savedRevision: 0,
 
   async loadSettings() {
@@ -54,14 +61,15 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   async loadProviders() {
     try {
       const { providers } = await api.getProviders();
-      set({ providers: Array.isArray(providers) ? providers : [], providersError: null });
+      set({ providers: Array.isArray(providers) ? providers : [], providersError: null, providersLoaded: true });
     } catch (e) {
-      set({ providers: [], providersError: errorMessage(e) });
+      set({ providers: [], providersError: errorMessage(e), providersLoaded: true });
     }
   },
 
   async saveSettings(next) {
     const { settings } = await api.putSettings(next);
     set((s) => ({ settings, settingsError: null, savedRevision: s.savedRevision + 1 }));
+    return settings;
   },
 }));

@@ -68,9 +68,10 @@ MUTATIONS = [
     ("S2", "web/src/entities/setup.ts",
      'if (active === undefined || !active.hasApiKey) return "unconfigured";',
      'if (settings.providers.length === 0) return "unconfigured";', True),
+    # 2026-12-07(P4):这一行多了 `providersLoaded: true`(模型目录读到 / 读不到都算「查过了」),锚点随迁。
     ("S3", "web/src/stores/settings.ts",
-     "set({ providers: Array.isArray(providers) ? providers : [], providersError: null });",
-     "set({ providers: Array.isArray(providers) ? providers : [], settingsError: null });", True),
+     "set({ providers: Array.isArray(providers) ? providers : [], providersError: null, providersLoaded: true });",
+     "set({ providers: Array.isArray(providers) ? providers : [], settingsError: null, providersLoaded: true });", True),
     ("S4", "web/src/stores/settings.ts",
      "set((s) => ({ settings, settingsError: null, savedRevision: s.savedRevision + 1 }));",
      "set((s) => ({ settings, settingsError: null, savedRevision: s.savedRevision }));", True),

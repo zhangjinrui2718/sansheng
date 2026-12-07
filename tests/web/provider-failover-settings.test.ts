@@ -8,7 +8,8 @@
  * `tests/web/message-list.test.ts` 文件头);且懒加载判据活在 `useEffect` 里,
  * SSR **根本不执行 effect**。所以这里拆成两层:
  *
- *   · **纯函数 / 纯展示面**(导出自 `SettingsPanel.tsx`)用
+ *   · **纯函数 / 纯展示面**(导出自 `ProviderFailoverHistory.tsx` —— 2026-12-07 企业级打磨 P4
+ *     起它从 `SettingsPanel.tsx` 搬出来,归「模型」那一段)用
  *     `renderToStaticMarkup` 真渲染 —— kind 标签、一行格式、空态文案;
  *   · **懒加载接线**用源码哨兵(stripComments,与 annotation-budget 同一
  *     剥法)钉住:`listProviderFailovers` 全文件**只出现一次**,且必须坐在
@@ -27,12 +28,12 @@ import {
   ProviderFailoverEntries,
   providerFailoverKindLabel,
   providerFailoverShouldFetch,
-} from "../../web/src/components/settings/SettingsPanel";
+} from "../../web/src/components/settings/ProviderFailoverHistory";
 import type { ProviderFailoverEntryView } from "@shared/types/platform";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const settingsPanelSrc = readFileSync(
-  join(here, "..", "..", "web", "src", "components", "settings", "SettingsPanel.tsx"),
+  join(here, "..", "..", "web", "src", "components", "settings", "ProviderFailoverHistory.tsx"),
   "utf8",
 );
 
@@ -122,7 +123,7 @@ describe("接线哨兵:懒加载必须真的懒(源码级)", () => {
     expect(failoverFetch(EAGER_PLUS_LAZY).count).toBe(2);
   });
 
-  it("SettingsPanel:拉取恰好一次,且在守卫之内(常驻请求 / 多处拉取都红)", () => {
+  it("ProviderFailoverHistory:拉取恰好一次,且在守卫之内(常驻请求 / 多处拉取都红)", () => {
     const r = failoverFetch(src);
     expect(r.count, "listProviderFailovers 全文件只许出现一次(多一处 = 多一次请求)").toBe(1);
     expect(r.guarded, "拉取必须坐在 providerFailoverShouldFetch 守卫的 useEffect 里").toBe(true);
