@@ -148,6 +148,7 @@ describe("界面词表 · 规则表自身", () => {
       角色可用的工具: "工具面",
       服务程序: "宿主内存",
       角色: "由 cw 负责",
+      空态的说法: "暂无用户画像",
     };
     for (const rule of UI_TERM_RULES) {
       const sample = samples[rule.name];

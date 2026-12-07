@@ -582,13 +582,22 @@
 
   /* 空态:一句话 + 可选的下一步动作。不再塞三段「这是真实空态,不是没接上」 */
   .ss-empty {
-    font-size: 12px;
-    line-height: 1.7;
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
     color: var(--bone-mute);
     padding: 14px 16px;
     background: var(--ink-1);
     border: 1px dashed var(--ink-3);
     border-radius: 8px;
+  }
+  /* 空态里的「下一步」:一句话下面的那个动作(没有动作时这一块不渲染)。 */
+  .ss-empty-action {
+    margin-top: 8px;
+  }
+  .ss-empty-action > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--button-height-xs);
   }
 
   /* 「一圈邻居」:一条窄带子,列出当前这个东西连着什么。

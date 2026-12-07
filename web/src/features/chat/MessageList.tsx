@@ -120,6 +120,7 @@ import {
   type FollowState,
   type ScrollMetrics,
 } from "@/shared/lib/scroll";
+import { ErrorNotice } from "./ErrorNotice";
 import { Markdown } from "./Markdown";
 import { ThinkingBlock } from "./ThinkingBlock";
 import { ToolCallCard } from "./ToolCallCard";
@@ -671,18 +672,7 @@ export function MessageList({
             这里照旧把它显示出来;它在回合收口时过期(store 的 `agent_end` 分支清它)。
           */}
           {error && (status === "error" || error.code === "busy") && (
-            <div
-              className="rounded-md px-3 py-2"
-              style={{
-                background: "rgba(229, 72, 77, 0.1)",
-                border: "1px solid rgba(229, 72, 77, 0.4)",
-                color: "var(--cinnabar)",
-                fontSize: "var(--text-caption)",
-              }}
-            >
-              <div className="font-mono">{error.code}</div>
-              <div className="mt-1">{error.message}</div>
-            </div>
+            <ErrorNotice error={error} />
           )}
           {/*
             手上有东西、但最新那一段没取到 ⇒ 如实说,并给一个重试(「读不到」不许

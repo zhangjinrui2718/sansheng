@@ -832,7 +832,7 @@ export function MembersSection({ projectId }: { projectId: string }) {
       >
         {(rows) =>
           rows.length === 0 ? (
-            <EmptyState>暂无成员</EmptyState>
+            <EmptyState>这个项目还没有成员</EmptyState>
           ) : (
         <>
           {/* ── v5:全员并发板(2026-11-20 用户裁决)──────────────────

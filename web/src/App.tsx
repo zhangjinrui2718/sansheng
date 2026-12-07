@@ -37,7 +37,9 @@ import { SettingsPanel } from "./components/settings/SettingsPanel";
 import { MemoryPage } from "./features/memory/MemoryPage";
 import { AboutPage } from "./features/about/AboutPage";
 import { HarnessManagePage } from "./features/harness/HarnessManagePage";
-import { useSettingsStore, activeProviderOf } from "./stores/settings";
+import { useSettingsStore } from "./stores/settings";
+import { setupStateOf } from "./entities/setup";
+import { SetupHint, SetupUnreadable } from "./components/settings/SetupScreens";
 import { useConnectionStore } from "./stores/connection";
 import { useConversationsStore } from "./stores/conversations";
 import { useProjectsStore } from "./stores/projects";
@@ -70,8 +72,8 @@ export function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const loadSettings = useSettingsStore((s) => s.loadSettings);
   const settings = useSettingsStore((s) => s.settings);
-  const provider = useConnectionStore((s) => s.provider);
-  const modelId = useConnectionStore((s) => s.modelId);
+  const settingsError = useSettingsStore((s) => s.settingsError);
+  const savedRevision = useSettingsStore((s) => s.savedRevision);
   const totalUsage = useConnectionStore((s) => s.totalUsage);
   const currentUsage = useConnectionStore((s) => s.currentUsage);
   const status = useConversationsStore((s) => s.status);
@@ -96,11 +98,15 @@ export function App() {
    */
   useConversationAddress(loc, navigate);
 
+  // 配置读面:启动取一次,**每次保存设置之后重取**(`savedRevision`)—— 顶栏的名字读它;
+  // 不重取的话,在设置页改完名字,顶栏一直是旧的,直到刷新页面。
   useEffect(() => {
     getConfig()
       .then(setCfg)
       .catch(() => setCfg(null));
+  }, [savedRevision]);
 
+  useEffect(() => {
     const tick = () => {
       getHealth()
         .then(setHealth)
@@ -115,8 +121,13 @@ export function App() {
     void loadSettings();
   }, [loadSettings]);
 
-  const active = activeProviderOf(settings);
-  const needsSetup = !settings || settings.providers.length === 0 || !active?.hasApiKey;
+  /**
+   * 首启的四种状态(`entities/setup.ts`):还在读 / 读不到 / 没配 / 能用了。
+   * ⚠️ 此前是一行 `!settings || …` —— 设置还在读的那几十毫秒也算「没配」,
+   * 每次刷新都先闪一下「未配置」;读失败同样被说成「没配」。
+   */
+  const setup = setupStateOf(settings, settingsError);
+  const needsSetup = setup === "unconfigured";
 
   /**
    * 去某一条对话(`null` = 新对话)。地址归这里改 —— 左栏 / 对话面板 / 项目页的「新项目」
@@ -158,7 +169,11 @@ export function App() {
         />
       }
     >
-      {needsSetup && route !== "settings" ? (
+      {setup === "loading" ? (
+        page(null)
+      ) : setup === "unreadable" ? (
+        page(<SetupUnreadable reason={settingsError ?? ""} onRetry={() => void loadSettings()} />)
+      ) : needsSetup && route !== "settings" ? (
         <SetupHint onGo={() => go("settings")} />
       ) : route === "chat" ? (
         page(<ChatSurface onOpenConversation={openConversation} />)
@@ -181,38 +196,3 @@ export function App() {
   );
 }
 
-function SetupHint({ onGo }: { onGo: () => void }) {
-  return (
-    <div className="h-full flex items-center justify-center p-6">
-      <section
-        className="rounded-lg overflow-hidden flex flex-col items-center justify-center"
-        style={{
-          minHeight: 0,
-          background: "var(--surface)",
-          border: "1px solid var(--surface-border)",
-          maxWidth: 420,
-          padding: 32,
-        }}
-      >
-        <div className="flex flex-col items-center gap-3 max-w-md text-center px-6">
-          <svg width="40" height="40" viewBox="0 0 64 64">
-            <g stroke="var(--brand)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none">
-              <path d="M16 22 L32 14 L48 22 L48 42 L32 50 L16 42 Z" />
-              <path d="M32 14 L32 50" />
-            </g>
-            <circle cx="32" cy="32" r="3.5" fill="var(--brand)" />
-          </svg>
-          <div style={{ color: "var(--text-1)", letterSpacing: ".04em", fontSize: "var(--text-body-lg)" }}>
-            未配置 API Key
-          </div>
-          <p style={{ color: "var(--text-2)", fontSize: "var(--text-caption)", lineHeight: 1.7 }}>
-            至少配一个 LLM Provider 的 API Key 才能开始工作。
-          </p>
-          <button className="ss-button-primary" onClick={onGo} style={{ padding: "8px 16px" }}>
-            去设置
-          </button>
-        </div>
-      </section>
-    </div>
-  );
-}

@@ -327,6 +327,8 @@ export const UI_TERM_RULES: readonly UiTermRule[] = [
   { name: "角色的配置", use: "角色配置", never: /[Hh]arness/, scope: "sentence" },
   { name: "角色可用的工具", use: "可用工具", never: /工具面/, scope: "any" },
   { name: "服务程序", use: "服务", never: /宿主/, scope: "any" },
+  // 空态说人话:「还没有 X —— 以后怎么才会有」,不说公文腔的「暂无」(2026-12-07 企业级打磨 P2)。
+  { name: "空态的说法", use: "还没有 / 没有(说清是什么、以后怎么才会有)", never: /暂无/, scope: "any" },
   {
     name: "角色",
     use: "业务经理 / 项目经理 / 研究员 / 工程师 / 质检(`ROLE_LABEL`)",

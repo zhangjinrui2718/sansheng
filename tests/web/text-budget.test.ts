@@ -60,7 +60,7 @@ const cjkCount = (s: string): number => (s.match(/[\u4e00-\u9fff]/g) ?? []).leng
 
 /** 基线(2026-11-12,Wave 6 收口后的实测值;只许往下改)。 */
 const BASELINE: Record<string, number> = {
-  "App.tsx": 18,
+  "App.tsx": 0,
   "components/brand/Seal.tsx": 2,
   // 2026-11-25(补话):136 → 149(+13,状态行「正在回答 · 现在发的话会补进这一轮 ·
   // Esc 中断」—— 对方正在回答而输入框可用时,这句话必须在屏上,否则用户不知道
@@ -89,6 +89,8 @@ const BASELINE: Record<string, number> = {
   // aria)、三种状态(加载中 / 还没有对话 / 列表读不到 + 重试)。没有解释段;
   // 回归 tests/web/conversation-rail.test.ts。
   "features/chat/ConversationRail.tsx": 121,
+  // 2026-12-07(企业级打磨 P2 · 读面如实 + 空态 / 错误态):对话页的错误条(一句话 + 下一步;原话与错误码折叠)。
+  "features/chat/ErrorNotice.tsx": 4,
   "features/chat/Markdown.tsx": 0,
   // 2026-11-17(D3):「计划」卡 —— 新 UI(目标/判据摘要 + 拆解清单 + 确认开工)。
   // 2026-11-20(v5):117 → 57 —— band 形态退场,卡身随表态卡进流(判据在
@@ -135,7 +137,7 @@ const BASELINE: Record<string, number> = {
   // 空 / 加载 / 读不到三种状态)+ **详情外壳**(36:回列表、分段页签、「对话」入口)+
   // 「找不到这个项目」那一屏(15)+ 六个分段的名字(14)。没有解释段,每句都是一个
   // 要看的东西或一个动作。
-  "features/projects/ProjectListPage.tsx": 89,
+  "features/projects/ProjectListPage.tsx": 102,
   "features/projects/ProjectDetailPage.tsx": 32,
   "features/projects/ProjectsPage.tsx": 15,
   "features/projects/sections.ts": 14,
@@ -144,12 +146,12 @@ const BASELINE: Record<string, number> = {
   // 原 routes/ProjectDetail.tsx(666)拆成两半:概览(73)+ 记录(475),成本那一段(124)
   // 抽成共用件 —— 两块各取一次。672 对 666:+6 是「成本详单」那一节的标题与空态
   // (原先是折叠在汇总里的,现在它住在「记录」分段,要自己立标题)。
-  "features/projects/ProjectOverview.tsx": 73,
+  "features/projects/ProjectOverview.tsx": 74,
   // 2026-12-07(企业级打磨 · 基础规矩):476 → 483(+7)—— 无障碍标签「平台记录的筛选」。
-  "features/projects/ProjectRecords.tsx": 483,
+  "features/projects/ProjectRecords.tsx": 485,
   // 2026-12-07(评审):124 → 134(+10)—— 「成本详单」的标题与空态写明窗口(「最近 N 天」):
   // 详单只取最近 7 天,而概览的全历史写着 26 回合,空态却只说「没有详单」,两处对不上。
-  "features/projects/Cost.tsx": 126,
+  "features/projects/Cost.tsx": 122,
   "features/chat/StreamFacts.tsx": 24,
   "features/chat/ThinkingBlock.tsx": 25,
   "features/chat/ToolCallCard.tsx": 0,
@@ -227,6 +229,8 @@ const BASELINE: Record<string, number> = {
   // 根文件夹输入框与按钮 + 状态那一行的四种说法(已连接 / 连不上 / 没装 / 还没核对)。
   // 没有悬停(说明在词汇表 settings.feishu)。
   "components/settings/FeishuSection.tsx": 163,
+  // 2026-12-07(企业级打磨 P2 · 读面如实 + 空态 / 错误态):首启那一屏与「设置读不到」那一屏(从 App.tsx 搬来,换了说法并多一屏)。
+  "components/settings/SetupScreens.tsx": 59,
   // 2026-11-17(S-A):「本项目」块删除 —— AgentPanel.tsx(52)整个移除。
   // 2026-11-20(v5):ChatRightRail.tsx(0)也退役了 —— 工作台恒两栏。
   "components/shell/EntityInspector.tsx": 8,
@@ -242,7 +246,7 @@ const BASELINE: Record<string, number> = {
   // 2026-12-06(领域模型重构批 4):64 → 41(−23)—— 「+ 谈新项目」与它那句悬停、
   // 「对话」入口退场(业务经理页的左栏现在是ConversationRail 的对话列表;项目页的
   // 列表只留行与分组)。
-  "components/shell/HistoryRail.tsx": 41,
+  "components/shell/HistoryRail.tsx": 42,
   // 左栏与项目列表页共用的分组判据(组名:在等你 / 在跑 / 停着 / 进行中 / 已收口)。
   "entities/projectGroups.ts": 13,
   // 2026-11-17(F1):37 → 56(+19,Σ 的口径悬停 —— 「本次连接以来;权威值在项目页成本段」,
@@ -306,6 +310,9 @@ const BASELINE: Record<string, number> = {
   "shared/lib/scroll.ts": 0,
   // 2026-11-20(v5):表态卡进流的判据层(锚定/塌缩/读不到文案的唯一落点)
   "entities/streamCards.ts": 21,
+  // 2026-12-07(企业级打磨 P2 · 读面如实 + 空态 / 错误态):错误怎么上屏的判据(七类供应商故障 + 六个错误码的普通话抬头)与首启判据(四态)。
+  "entities/errorDisplay.ts": 116,
+  "entities/setup.ts": 0,
   // 2026-12-05(业务经理那条流,批 1.2):跨项目那一页的判据层 —— 屏上的字只有段小标题的
   // 2026-12-06(领域模型重构批 4):8 → 0 —— 那两个兜底(「谈新项目」/ 项目名还没到时的
   // 「项目」)随「一条跨项目的流」退场;这个文件现在只剩接线,屏上没有字。
@@ -321,7 +328,7 @@ const BASELINE: Record<string, number> = {
   "lib/timeline.ts": 17,
   // 2026-12-07(企业级打磨 · 词汇):168 → 325(+157)—— 多了界面词表哨兵的规则表
   // `UI_TERM_RULES`(每条「该用哪个词」的说明,给 tests/web/ui-vocabulary.test.ts 读,不上屏)。
-  "lib/vocab.ts": 325,
+  "lib/vocab.ts": 349,
   "lib/workGraph.ts": 0,
   "lib/ws.ts": 0,
   "main.tsx": 0,
@@ -329,7 +336,7 @@ const BASELINE: Record<string, number> = {
   // components/members/activity.ts(板与面板共用;下面三条新账)。
   // 2026-12-05(领域模型重构批 1):611 → 599(−12)—— 成为项目详情的「成员」分段:
   // 页标题、项目名与返回链接退场(在详情页头)。
-  "features/members/MembersSection.tsx": 586,
+  "features/members/MembersSection.tsx": 591,
   // 活动判据(欠什么/为什么在跑/年龄)—— MemberCard 与 MemberPane 共用。
   // 2026-11-27(职责,039):190 → 204(+14,新待办名「职责到点:开工列功课 / 收工写自省」
   // —— 成员页是内部视图,待办名必须逐条有中文读法,否则显示英文)。
@@ -342,7 +349,7 @@ const BASELINE: Record<string, number> = {
   // 2026-11-17(S-F):358 → 364(+6,分段控件的三个标签「画像/碎片/语料」——
   // 三段收成分段控件后,标签是新 UI 的必需字;总量靠 S-A/S-C 的删减净下降)。
   // 2026-12-07(企业级打磨 · 基础规矩):352 → 357(+5)—— 无障碍标签「记忆的三段」。
-  "features/memory/MemoryPage.tsx": 357,
+  "features/memory/MemoryPage.tsx": 418,
   // routes/ProjectDetail.tsx(666)于 2026-12-05(领域模型重构批 1)拆成
   // features/projects/ProjectOverview.tsx + ProjectRecords.tsx(见那一节)。
   // 2026-11-17(S-D):1527 → 1535(+8,视图切换的三个标签「推进/依赖/工件关系」——
@@ -357,7 +364,7 @@ const BASELINE: Record<string, number> = {
   // 「等你验收」,改陈述事实并带一句悬停(+13);「详情」的悬停从接口说明
   // (「按 id 拉 GET /api/artifacts/:id…」)换成一句人话(−5)。
   // 2026-12-07(企业级打磨 · 基础规矩):1223 → 1229(+6)—— 无障碍标签「工作项的视图」。
-  "features/works/WorksSection.tsx": 1229,
+  "features/works/WorksSection.tsx": 1247,
   // routes/Deliverables.tsx(0)于 2026-12-05(领域模型重构批 1)删除:交付物成为项目详情的
   // 一个分段,分段入口(DeliverablesSection)在 features/deliverables/DeliverableBoard.tsx。
   // 2026-12-05(业务经理那条流,批 1.2):111 → 134(+23,只有一句 —— 回执超时那句
@@ -382,7 +389,7 @@ const BASELINE: Record<string, number> = {
 const TOTAL_BASELINE = Object.values(BASELINE).reduce((a, b) => a + b, 0);
 
 describe("可见文字预算:屏上的中文只许减不许增", () => {
-  it("① 每个文件 ≤ 基线,总量 ≤ 11043", () => {
+  it("① 每个文件 ≤ 基线,总量 ≤ 11325", () => {
     const over: string[] = [];
     let total = 0;
     for (const abs of walk(WEB_SRC)) {
@@ -462,7 +469,15 @@ describe("可见文字预算:屏上的中文只许减不许增", () => {
     // 2026-12-07(企业级打磨 · 基础规矩):10,862 → 11,043(+181)—— 四处分段控件各多一个无障碍
     // 标签(「交付物的筛选」等,+24);`lib/vocab.ts` +157 是界面词表哨兵的规则表(见那一节)。
     // 屏上的字一个没加 —— 回归 tests/web/ui-floor.test.ts。
-    expect(total).toBeLessThanOrEqual(11043);
+    // 2026-12-07(企业级打磨 P2 · 读面如实 + 空态 / 错误态):11,043 → 11,324(+281)—— 都是**新 UI 的必需字**:
+    // 空态说清「是什么 / 以后怎么才会有」并给动作(记忆页 +61、工作项 +18、项目列表 +13、成员 +5);
+    // 错误条把供应商故障拆成「一句话 / 下一步 / 原文折叠」(`entities/errorDisplay.ts` 116 + `ErrorNotice.tsx` 4);
+    // 首启两屏 59(从 App.tsx 搬来,App −18);词表多一条「空态的说法」(+24)。
+    // 同批变短的:项目「记录」的空态 −3。
+    // 同批走查补的:11,324 → 11,329(+5)—— 「文件系统」读不到时拆成两行(界面的字说清是什么情况,
+    // 服务端原话只说哪个文件夹、系统怎么说;原先是一句里套三个引号、再接一段带 `**` 的原话)。
+    // 同批:11,329 → 11,325(−4)—— 用量那两处的「还没有读到用量。」改成「读不到用量。」(它是「读不到」,不是「还没读」)。
+    expect(total).toBeLessThanOrEqual(11325);
   });
 
   it("② 基线表覆盖所有文件(不许有文件悄悄逃出仪器)", () => {

@@ -185,6 +185,10 @@ describe("scanWorkspace · 读不到不是空目录", () => {
     expect(scan.truncated).toBe(false);
     // ③ 读不到就不做对账 —— 否则「读不到」被说成「库里的文件全没了」,是更重的谎
     expect(scan.missing).toEqual([]);
+    // 这一句会原样上屏(项目页「文件系统」的第二行):带系统的原话,但不写 markdown 记号 ——
+    // 2026-12-07 走查里屏幕上露着 `**不是**`。
+    expect(scan.problem).toContain("ENOENT");
+    expect(scan.problem).not.toContain("**");
   });
 
   it("根是一个文件(不是目录)⇒ unavailable,不是「空目录」", () => {
@@ -192,7 +196,8 @@ describe("scanWorkspace · 读不到不是空目录", () => {
     writeFileSync(asFile, "我不是目录", "utf8");
     const scan = scanWorkspace({ root: asFile, indexedPaths: [] });
     expect(scan.runtime).toBe("unavailable");
-    expect(scan.problem).toBeTruthy();
+    expect(scan.problem).toContain("不是一个文件夹");
+    expect(scan.problem).toContain(asFile);
     expect(scan.entries).toEqual([]);
   });
 });

@@ -615,7 +615,7 @@ describe("⑩ 选中联动:① 或 ② 上选中的那条 = ③ 面板显示的�
 
   it("`picked === null`(用户明确取消)⇒ 面板收起,只剩名称式提示(文案裁决 2026-11-17)", () => {
     const html = renderScreen({ picked: null, view: "timeline" });
-    expect(html).toContain("选一条工作项查看详情");
+    expect(html).toContain("在图上点一条工作项,这里显示它的详情");
     expect(tagById(html, "data-span-id", "w-a")).toContain('data-selected="false"');
   });
 });

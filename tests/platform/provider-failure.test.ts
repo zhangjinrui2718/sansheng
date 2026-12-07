@@ -590,6 +590,24 @@ describe("③ 宿主 · 聊天路径:provider 故障要上屏", () => {
     expect(msg).toContain("重试");
   });
 
+  it("正样本:同一个事件带**结构化**的 `provider`(界面按它排「一句话 / 下一步 / 原文折叠」;2026-12-07)", async () => {
+    await startHost({ backup: true });
+    seedProject(null);
+    ws!.send(JSON.stringify({ type: "send", conversationId: projectConversationId(host!.booted.deps.db, "p1"), content: "在吗" }));
+    await until(() => errorEvents("provider_error").length > 0);
+    const provider = (errorEvents("provider_error")[0]!.error as { provider?: Record<string, unknown> }).provider;
+    expect(provider, "没有结构化说明 ⇒ 界面只能把一整行原话塞给甲方").toBeDefined();
+    expect(provider!.kind).toBe("rate_limit");
+    expect(provider!.status).toBe(429);
+    expect(provider!.origin, "供应商原话放在 origin 里(界面上默认折叠)").toEqual(expect.stringContaining("rate limit"));
+    expect(typeof provider!.retries).toBe("number");
+    // 夹具带了备用条目 ⇒ 这一次降级了:`degradedTo` 点名换到了哪一条,下一步说「再发一次」。
+    expect(provider!.degradedTo).toEqual(expect.stringContaining("/"));
+    expect(provider!.nextStep).toContain("备用模型");
+    // 上屏的字里不许有行话(界面词表:provider → 模型 / 一家)。
+    expect(String(provider!.nextStep)).not.toMatch(/provider|凭据|凭据/);
+  });
+
   it("负样本:provider 故障时**不**广播 `unanswered_turn`(限流不是「模型没说话」)", async () => {
     await startHost({ backup: true });
     seedProject(null);

@@ -5,15 +5,29 @@
  * 残点之一)。字段与行为不变:多 provider(providers[] + activeProviderId)。
  */
 import { create } from "zustand";
-import type { ProviderInfo, ProviderConfig, SettingsPublic } from "@shared/types/settings";
+import type { ProviderInfo, SettingsPublic } from "@shared/types/settings";
 import * as api from "../lib/api";
+// 「默认条目是哪一条」与首启判据住在判据层(`entities/setup.ts`);这里转出去,
+// 原来从本文件 import 它的调用点不用改。
+export { activeProviderOf } from "../entities/setup";
 import { errorMessage } from "../lib/api";
 
 interface SettingsState {
   settings: SettingsPublic | null;
   providers: ProviderInfo[];
   loaded: boolean;
-  error: string | null;
+  /**
+   * 设置读面的错误 / 供应商目录读面的错误 —— **分开记**。
+   * ⚠️ 此前合成一个 `error`:两次读各自 `set({ error: null })`,后成功的那个会把前一个的失败擦掉
+   * (设置读失败、供应商目录读成功 ⇒ 错误没了、数据也没有 ⇒ 首启判据会把它当成「还在读」,屏幕一直是空白)。
+   */
+  settingsError: string | null;
+  providersError: string | null;
+  /**
+   * 每保存成功一次 +1。`/api/config` 是**另一个**读面(顶栏的名字、设置页对账用的工作目录),
+   * 它不经过本 store —— App 订阅这个数,变了就重取一次,两个读面才不会各说各的。
+   */
+  savedRevision: number;
 
   loadSettings(): Promise<void>;
   loadProviders(): Promise<void>;
@@ -24,34 +38,30 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   settings: null,
   providers: [],
   loaded: false,
-  error: null,
+  settingsError: null,
+  providersError: null,
+  savedRevision: 0,
 
   async loadSettings() {
     try {
       const data = await api.getSettings();
-      set({ settings: data, loaded: true, error: null });
+      set({ settings: data, loaded: true, settingsError: null });
     } catch (e) {
-      set({ loaded: true, error: errorMessage(e) });
+      set({ loaded: true, settingsError: errorMessage(e) });
     }
   },
 
   async loadProviders() {
     try {
       const { providers } = await api.getProviders();
-      set({ providers: Array.isArray(providers) ? providers : [], error: null });
+      set({ providers: Array.isArray(providers) ? providers : [], providersError: null });
     } catch (e) {
-      set({ providers: [], error: errorMessage(e) });
+      set({ providers: [], providersError: errorMessage(e) });
     }
   },
 
   async saveSettings(next) {
     const { settings } = await api.putSettings(next);
-    set({ settings, error: null });
+    set((s) => ({ settings, settingsError: null, savedRevision: s.savedRevision + 1 }));
   },
 }));
-
-/** 当前激活的 provider 配置(可能 undefined) */
-export function activeProviderOf(s: SettingsPublic | null): ProviderConfig | undefined {
-  if (!s) return undefined;
-  return s.providers.find((p) => p.id === s.activeProviderId) ?? s.providers[0];
-}

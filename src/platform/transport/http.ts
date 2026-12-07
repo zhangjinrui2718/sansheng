@@ -147,6 +147,21 @@ export interface HttpDeps {
   readonly modelId: string | null;
   readonly provider: string | null;
   readonly hasAnyProvider: boolean;
+  /**
+   * **此刻生效**的显示名与默认条目(2026-12-07):`GET /api/health` 与 `GET /api/config` 读它 ——
+   * 顶栏上的名字与模型,必须是「下一轮真会用的那个」,也就是**当前设置**里的
+   * (运行期建会话时读的正是当前设置)。上面那四个字段是**启动时**的那一份。
+   *
+   * 可选:只挂 HTTP 的装配(测试、诊断)不给 ⇒ 两个读面退回启动时那一份。
+   * ⚠️ 宿主必须给 —— 不给的表现是「设置页换完模型,顶栏一直显示旧的」,而没有任何检查会红;
+   * 钉在 `tests/platform/settings-live.test.ts`(真宿主 + `PUT /api/settings` 之后两个读面跟着变)。
+   */
+  readonly effective?: () => {
+    readonly personaName: string;
+    readonly modelId: string | null;
+    readonly provider: string | null;
+    readonly hasAnyProvider: boolean;
+  };
   /** 注入时钟 / id(测试可控) */
   readonly now: () => number;
   readonly newId: (prefix: string) => string;
@@ -433,20 +448,26 @@ export function createPlatformApp(deps: HttpDeps): Hono {
 
   // ── 基础 ──────────────────────────────────────────────────────
 
-  app.get("/api/health", (c) =>
-    c.json({
+  // 「此刻用哪个模型 / 叫什么名字」读当前设置(`deps.effective`);不给就退回启动时那一份
+  // (`deps` 自己就有同名同类型的四个字段 —— 所以下面直接把 `deps` 当兜底,不再抄一遍)。
+  const effectiveNow = () => deps.effective?.() ?? deps;
+
+  app.get("/api/health", (c) => {
+    const eff = effectiveNow();
+    return c.json({
       ok: true,
       version: deps.version,
-      modelId: deps.modelId,
-      provider: deps.provider,
+      modelId: eff.modelId,
+      provider: eff.provider,
       cwd: deps.cwd,
       dataDir: deps.dataDir,
-    }),
-  );
+    });
+  });
 
-  app.get("/api/config", (c) =>
-    c.json({ cwd: deps.cwd, personaName: deps.personaName, hasAnyProvider: deps.hasAnyProvider }),
-  );
+  app.get("/api/config", (c) => {
+    const eff = effectiveNow();
+    return c.json({ cwd: deps.cwd, personaName: eff.personaName, hasAnyProvider: eff.hasAnyProvider });
+  });
 
   app.get("/api/settings", (c) => c.json(deps.settings.read()));
 

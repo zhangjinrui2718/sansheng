@@ -18,12 +18,18 @@
  * 「没有等你回答的问题」),由调用点在 `children` 里自己说。这里只负责回答
  * 「到底有没有拿到数据」这一个问题。
  *
+ * ⚠️ **没拿到数据的三种,一种都不许套空态的壳**(2026-12-07,企业级打磨 P2):
+ * 虚线框(`.ss-empty`)在屏幕上的意思是「查过了,这儿没有东西」。此前「加载中」与「读不到」
+ * 在三种外观下都渲染成 `<EmptyState>` —— 文字对了,壳在说谎。现在:**加载中**一律一行小字
+ * (`.ss-note`);**读失败**与**读不到**走同一种红壳(红字 = 这一快没读到,不是没有)。
+ * 判据在 `tests/web/empty-states.test.ts` ⑤ 与 `tests/web/data-state.test.ts`。
+ *
  * ⚠️ **文案里的 `加载失败:` / `加载中…` 是既有断言钉住的**(`tests/web/acceptance-dock.test.ts`
  * 的 `toContain("加载失败:boom")` / `toContain("加载中…")`)。改文案要先确认那些判据
  * 还成立 —— 那两条测的是「错误原文必须上屏」,不是措辞。
  */
 import type { ReactNode } from "react";
-import { EmptyState, RedCard, RedEmpty, RedInline, RedNote } from "./primitives";
+import { RedCard, RedEmpty, RedInline, RedNote } from "./primitives";
 
 /** 一个读面的状态 —— **没有第四种**:要么没拿到、要么拿失败、要么拿到了。 */
 export type RemoteState<T> =
@@ -66,15 +72,15 @@ export function remoteListOf<T>(
  * 外观 —— **每一种都有读者**(判据在 `tests/web/data-state.test.ts`:
  * 「每个 variant 至少被用一次」—— 没人用的 variant 就是第二份事实来源)。
  *
- * - `empty`(默认)—— 空态卡:错误那一支用 `ss-empty`,另两支用 `<EmptyState>`;
- * - `note` —— 正文小字(`ss-note`,11px):错误与提示都走这一种;
- * - `card` —— **错误那一支**渲染成卡片(`sansheng-card p-3 text-xs`),
- *   另两支用 `<EmptyState>`。
+ * - `empty`(默认)—— **读不到**那两支(读失败 / 查完了读不到)用红字的 `ss-empty`;
+ * - `note` —— 正文小字(`ss-note`):读不到那两支是红字;
+ * - `card` —— **读不到那两支**渲染成卡片(`sansheng-card p-3 text-xs`)。
  *   ⚠️ 为什么要这一种:错误那一支原先在十几个地方各写一遍卡片样式,
- *   收进来若只给 `ss-empty`,页面会**掉一层壳**(视觉变了),而
- *   「收口」不该顺手改外观;
- * - `inline` —— 错误那一支是**无壳小字**(`p-2 text-xs`):
+ *   收进来若只给 `ss-empty`,页面会**掉一层壳**(视觉变了);
+ * - `inline` —— 读不到那两支是**无壳小字**(`p-2 text-xs`):
  *   给「已经在卡片里」的场合(再套一层卡片就是卡片套卡片)。
+ *
+ * **加载中**那一种不看外观:永远是一行 `.ss-note` 小字。
  *
  * ⚠️ **没有 `meta`**(2026-10-27):原来有,写文档时看着合理,落地后**一个读者都没有**
  * ⇒ 「没人用的 variant 就是第二份事实来源」(它长得能用,于是会有人用)
@@ -157,20 +163,14 @@ export function DataState<T>({
     return <ReadError error={state.error} label={errorLabel} note={errorNote} variant={variant} />;
   }
   if (state.kind === "loading") {
+    // 加载不是空态:虚线框的意思是「查过了,没有」—— 还在读的时候只给一行小字。
     const message = loadingLabel ?? `${what}加载中…`;
-    return variant === "note" ? (
-      <div className="ss-note">{message}</div>
-    ) : (
-      <EmptyState>{message}</EmptyState>
-    );
+    return <div className="ss-note">{message}</div>;
   }
   if (state.kind === "unavailable") {
+    // 「读不到」与「读失败」是同一种事(这一快没读到):同一种红壳,只是不加「加载失败:」的前缀。
     const message = unavailable ?? `读不到${what}。`;
-    return variant === "note" ? (
-      <div className="ss-note">{message}</div>
-    ) : (
-      <EmptyState>{message}</EmptyState>
-    );
+    return <ReadError error={message} label="" variant={variant} />;
   }
   return <>{children(state.data)}</>;
 }

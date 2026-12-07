@@ -205,9 +205,20 @@ export function Section({
   );
 }
 
-/** 空态:一句话 + 可选动作。旧的「这是真实空态,不是没接上」类自述已移进文件注释。 */
-export function EmptyState({ children }: { children: ReactNode }) {
-  return <div className="ss-empty">{children}</div>;
+/**
+ * 空态:**一句话说清是什么情况、为什么现在没有**(以后怎么才会有),再加**一个动作** ——
+ * 用户在这儿真能做点什么的时候才给(去对话 / 谈新项目);平台自己会补上的(项目经理拆解、
+ * 质检审完)就不给动作,只说「之后会出现在这里」。
+ *
+ * ⚠️ 「加载中」不是空态:还在读的时候用它,等于把「读不到」渲染成「没有」。
+ */
+export function EmptyState({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="ss-empty">
+      <div>{children}</div>
+      {action ? <div className="ss-empty-action">{action}</div> : null}
+    </div>
+  );
 }
 
 /**

@@ -80,6 +80,26 @@ export function holdBackIncompleteTableRow(text: string): string {
  * `streaming` 为真时先做表格行掐尾(见 `holdBackIncompleteTableRow`),
  * 再整体重解析 —— micromark 是无状态解析器,每次调用都要重新解析全文。
  */
+/**
+ * markdown 的**一行纯文本**(列表摘要、悬停全文用)。
+ *
+ * 模型写的目标里常带 `**强调**`、`` `代码` ``、`[文字](地址)`,一行摘要里原样露出这些记号,
+ * 读起来就是「没渲染」。这里只去记号、不解析:链接 / 图片只留文字,强调与代码去掉记号,
+ * 行首的标题 / 引用 / 列表记号去掉。**认不出的写法原样保留** —— 摘要不许悄悄改写内容
+ * (所以单个 `*` / `_` 的斜体不动:它与正文里的星号、下划线分不清,去掉比留着更危险)。
+ */
+export function plainTextOfMarkdown(text: string): string {
+  return text
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*(?=\S)([^*\n]+?\S)\*\*/g, "$1")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+(.+)$/gm, "$1")
+    .replace(/^[ \t]{0,3}>[ \t]?/gm, "")
+    .replace(/^[ \t]{0,3}[-*+][ \t]+/gm, "")
+    .replace(/^[ \t]{0,3}\d+[.)][ \t]+/gm, "");
+}
+
 export function markdownToHtml(text: string, streaming = false): string {
   const source = streaming ? holdBackIncompleteTableRow(text) : text;
   if (source.length === 0) return "";

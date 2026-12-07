@@ -303,10 +303,13 @@ erDiagram
   (`features/chat/ConversationRail.tsx`),项目页 = 项目列表(`components/shell/HistoryRail.tsx`),
   记忆页只有导航。「业务经理」那一项带徽标 = 所有项目里「等你」的总数(待答 + 待验收)。
 - **数据**:项目列表由 App 统一取(`GET /api/projects`,所有路由都挂着,WS 事件经 `projectsRevision` 重拉);
-  `GET /api/config` 一次;`GET /api/health` 每 5 秒(连接状态 + 当前模型,不显示服务器时间);
+  `GET /api/config` 打开时一次、每次保存设置之后再取一次;`GET /api/health` 每 5 秒(连接状态 + **此刻生效**的模型
+  —— 设置里换了模型,顶栏跟着换,不用重启;不显示服务器时间);WS 就绪帧 `ready` 不带字段(2026-12-07 起);
+  保存设置之后前端重取一次(`stores/settings.ts` 的 `savedRevision`);
   成本只在有真数时渲染(本次连接以来的合计)。WS 是 App 级单例,路由切换不断流。
-- **未配置模型**(没有任何 provider,或当前 provider 没有 key)⇒ 除设置页外都显示「未配置 API Key」
-  与「去设置」(`SetupHint`)。
+- **首启四态**(`web/src/entities/setup.ts` 的 `setupStateOf`;2026-12-07 起):设置还在取(什么都不显示)/
+  **设置读不到**(单独一屏:带系统原话与「重试」—— 不许说成「没配」)/ **还没接上模型**(没有任何 provider,
+  或当前这一条没有密钥 ⇒ 除设置页外都显示「还没接上模型」与「去设置」,`components/settings/SetupScreens.tsx`)/ 就绪。
 - **旧地址重定向**:`#/project` `#/works` `#/artifacts` `#/deliverables` `#/members` ⇒ `#/projects` 的对应
   分段(带着项目与选中态,`LEGACY_ROUTES`;点名了 `blocker=` 的落在「记录」分段);`#/chat?project=X` ⇒
   项目 X 的项目对话。落地即把地址栏归一成规范形状。

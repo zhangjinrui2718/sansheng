@@ -1473,11 +1473,39 @@ export interface ApiErrorBody {
   };
 }
 
+/**
+ * 供应商故障的**结构化**说明(2026-12-07,企业级打磨 P2):`code: "provider_error"` 的错误事件带上它。
+ *
+ * 界面按它排成「一句话(类别) / 下一步 / 原文折叠」—— 此前只有一整行 `message`
+ * (「供应商故障:额度耗尽(HTTP 429) —— 未重试 —— 原文:{"type":"error",…} —— …」),
+ * 原样塞给甲方看。`message` 仍在(日志与既有测试读它),**界面只读这一份**。
+ */
+export interface ProviderErrorInfo {
+  /** 类别(与服务端分类器同一个闭集):限流 / 额度 / 鉴权 / 网络 / 对方服务出错 / 上下文超长 / 未知。 */
+  kind: "rate_limit" | "quota" | "auth" | "network" | "server" | "context_overflow" | "unknown";
+  /** HTTP 状态码(原话里解析得到才有)。 */
+  status?: number;
+  /** 平台自己已经重试了几次(SDK 那一层)。 */
+  retries: number;
+  /** 供应商原话(截断)—— 给排查用,界面上默认折叠。 */
+  origin: string;
+  /** 已经换到的备用条目(`provider/model`);没换就是 `null`。 */
+  degradedTo: string | null;
+  /** 下一步该做什么(一句人话)。 */
+  nextStep: string;
+}
+
 export interface HealthResponse {
   ok: boolean;
   version: string;
+  /**
+   * **此刻生效**的默认条目(没给角色单独配模型时,下一轮用的就是它)。2026-12-07 起读的是
+   * **当前设置** —— 在设置页换条目、保存之后立刻跟着变;此前是启动时的快照,顶栏一直显示旧的,
+   * 直到重启(而运行期建会话时读的早就是当前设置:两边说的不是一回事)。
+   */
   modelId: string | null;
   provider: string | null;
+  /** **实际在用**的工作目录:启动时取的一次(设置里改了要重启才换,`settings-cwd` 钉着现状)。 */
   cwd: string;
   dataDir: string;
 }
@@ -2181,7 +2209,13 @@ export interface BroadcastMessageStart {
  * 破坏契约的那一次 `tsc` 会红,而不是等到界面上少了一条线才被发现。
  */
 export type ServerEvent =
-  | { type: "ready"; modelId: string | null; provider: string | null; cwd: string }
+  /**
+   * 连上了(每次连上 / 重连上各一次)。⚠️ 2026-12-07 之前它还带 `modelId` / `provider` / `cwd`
+   * 三个字段,值是 hub 写死的 `null` / `null` / `""` —— 这一层拿不到这些值,却让读它的人
+   * 以为「服务端自报了模型」。**此刻用哪个模型 / 叫什么名字只有一个读面**:`GET /api/health`
+   * 与 `GET /api/config`(读当前设置,见 `HttpDeps.effective`)。
+   */
+  | { type: "ready" }
   | { type: "pong"; ts: number }
   | TurnMessageStart
   | BroadcastMessageStart
@@ -2353,7 +2387,7 @@ export type ServerEvent =
       type: "error";
       projectId?: string | null;
       conversationId?: string | null;
-      error: { code: string; message: string };
+      error: { code: string; message: string; provider?: ProviderErrorInfo };
     };
 
 // ── 契约纪律的**编译期**断言(2026-10-06)────────────────────────────
@@ -2607,8 +2641,11 @@ export function eventProjectId(ev: ServerEvent): string | null {
 // 不是 body 顶层)—— 让调用方知道合法 id 有哪些,而不是去猜。
 
 export interface AppConfigResponse {
+  /** 实际在用的工作目录(启动时取的一次;与设置里的不一致 = 要重启才生效)。 */
   cwd: string;
+  /** 当前设置里的显示名(2026-12-07 起读当前设置;此前是启动时的快照)。 */
   personaName: string;
+  /** 此刻有没有一条能用的默认条目(2026-12-07 起读当前设置)。 */
   hasAnyProvider: boolean;
 }
 

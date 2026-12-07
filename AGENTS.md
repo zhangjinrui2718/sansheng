@@ -197,9 +197,11 @@
   (把旧写法喂回去,它当场变红)。这是本项目第 3 类静默失败(坏掉的检查返回了看起来正常的答案)的一次复发。
 - 日志只走 stdout:`~/.sansheng/logs/sansheng.log` 恒为 0 字节,别去 tail 它。
 
-> ⚠️ **上面那条基线是收尾批的。2026-12-07 企业级打磨 P1 提交时:3679 passed / 4 failed / 203 test files**(+2 个文件 +29 条 =
-> `tests/web/ui-vocabulary.test.ts` 16 + `tests/web/ui-floor.test.ts` 13;4 条红相同)。分支 `feat/enterprise-polish`,
-> 见文末「企业级打磨」一节 —— 那一节每批会更新这个数。变异脚本现在 **42 份**(多了 `mutation-ui-vocabulary.py`)。
+> ⚠️ **上面那条基线是收尾批的。2026-12-07 企业级打磨 P2 提交时:3724 passed / 4 failed / 208 test files**
+> (比收尾批多 7 个文件 +45 条:P1 的 `ui-vocabulary` 16 + `ui-floor` 13;P2 的 `settings-live` 4 · `setup-state` 12 ·
+> `empty-states` 10 · `error-display` 12 · `goal-markdown` 6,加既有文件里 +1;4 条红相同)。分支 `feat/enterprise-polish`,
+> 见文末「企业级打磨」一节 —— 那一节每批会更新这个数。变异脚本现在 **43 份**(多了 `mutation-ui-vocabulary.py`、
+> `mutation-p2-read-faces.py`)。
 
 ## 源码地图(`find src -name '*.ts' | wc -l` = 119 —— 2026-12-06 批 5 核对:多出来的两个是
 `runtime/callProject.ts` 与 `tools/conversations.ts`;批 3 时是 117,批 2 是 115,批 1 是 114,此前写着 107)
@@ -4175,3 +4177,40 @@ web 侧文字预算:总量上限 10,887(`text-budget`,每处上调都带日期�
   (锚点静态核过全部在位)—— 全量重跑放在这一轮的收尾。
 - **基线(P1 提交时)**:3679 passed / 4 failed / 203 test files;web 侧 80 文件 1237 条全绿;文字预算总量上限 10,887 → 10,862
   (改词净减 25)→ 11,043(四处分段控件各一个无障碍标签 +24;`lib/vocab.ts` +157 是规则表本身,不上屏)。
+
+### P2 · 读面如实 + 空态 / 错误态:读不到的不说成「没有」,该给动作的给动作
+
+**根因是同一个**:九处读面说的不是此刻的真话 —— 读面与真相之间隔了一层**不跟改的东西**(启动时的快照、写死的占位、
+共用的一个错误位、一个布尔判据、拿空态壳装加载的底座)。逐句改文案治不了它,每一处都把判据换成「现算」或「结构化」。
+(前七处是走查与读代码量到的;后两处是做完再数、再截图的时候才看见的。)
+
+| 病(走查 / 读代码量到的) | 现在 | 判据 |
+|---|---|---|
+| **顶栏的模型与供应商是启动快照**:设置里换了模型,顶栏要重启才变 —— 而运行时早就按当前设置解析了(`entryForRole`),两个读面(`GET /api/health` / `GET /api/config`)却回启动时那一份 | 两个读面每次**现算**:`HttpDeps.effective`(宿主传 `entryForRole(null)` + 当前 `personaName`;没接的宿主退回启动那一份);`personaName` / `hasAnyProvider` 同理 | `tests/platform/settings-live.test.ts`(4 条:改名 / 换家之后**顶栏与下一个会话同时换** / 清空 / 就绪帧) |
+| **WS 就绪帧带着写死的占位**(`modelId:null / provider:null / cwd:""`)—— 真服务端从没发过真值,却有一条测试喂它 `"m1"/"p1"` 并断言进了 store:**「顶栏从连接帧取模型」这条通道只存在于测试里**(第 3 类静默失败的又一处:检查是绿的,现场是假的) | 就绪帧只剩 `{ type: "ready" }`;连接域(`stores/connection.ts`)删掉这两个字段;那条测试改成钉「连接域只记连上了」 | 同上 ④;`tests/web/app-socket.test.ts` |
+| **首启判据是一个布尔**(`!settings \|\| …`):设置还在取、读失败,都闪「未配置 API Key」 | 四态 `loading / unreadable / unconfigured / ready`(`web/src/entities/setup.ts` 的 `setupStateOf`);「读不到」单独一屏、带系统原话与重试;「还没接上模型」一屏、一个「去设置」(`components/settings/SetupScreens.tsx`) | `tests/web/setup-state.test.ts`(12 条) |
+| **设置 store 只有一个 `error` 位**:providers 后来读成功,会把 settings 先前的读失败擦掉 | `settingsError` / `providersError` 分开记;`savedRevision` —— 保存之后顶栏那份配置重取 | 同上 |
+| **23 处空态**(14 个文件,按语法树数)只说「暂无」;「查询中…」套着空态的壳(把「还在读」说成「没有」);「目录为空(已读到,真没有条目)」是开发者对自己说的话;**没有一处给动作** | 三件套:是什么 / 以后怎么才会有 / 一个动作。能由甲方做点什么的三处给**真链接**(记忆两段、项目列表 →「去对话 / 谈新项目」);工作项整段为空时,项目在进行中才给「去对话」;平台自己会补上的只说「……之后会出现在这里」;加载态走 `.ss-note`;词表多一条「空态的说法」(不说「暂无」) | `tests/web/empty-states.test.ts`(10 条,按语法树扫全部 `<EmptyState>`)+ `ui-vocabulary` |
+| **供应商故障 = 等宽错误码 + 一整行**(错误码、JSON 原话、重复的一句挤在一起);甲方通道的错误还带着 `agentId` | 服务端随错误事件给**结构化说明** `ProviderErrorInfo`(`shared/types/platform.ts`:类别 / 状态码 / 重试次数 / 原话 / 换到了哪家 / 下一步),下一步那句由服务端说人话(`host/serve.ts` 的 `broadcastProviderError`,五处出口并成一处);前端 `entities/errorDisplay.ts` 拆成**一句话 / 平台做了什么 / 你该做什么 / 技术细节(折叠)**,抬头说过的事不再重复;甲方通道的错误不再带 `agentId` | `tests/web/error-display.test.ts`(12 条)+ `tests/platform/provider-failure.test.ts` 的正样本 |
+| **项目目标是模型写的 markdown**(`**模块边界**`、`- 列表`),三处当纯文本裸渲染 —— 屏上露着 `**` | 概览与工作项面板走全站唯一的 `<Markdown>`;项目列表的一行摘要 `plainTextOfMarkdown` 去记号再截(**只去记号、不改内容**,认不出的写法原样) | `tests/web/goal-markdown.test.ts`(6 条) |
+| **读面四态的底座自己在违反上面那条**(数的时候才看见):`<DataState>` 的「加载中」与「读不到」两支在三种外观下都渲染成 `<EmptyState>` —— 文字对了,**虚线框在说「查过了,没有」**(每个读面都从它过,等于全站的加载态都长得像空态) | 底座不再 import 空态壳:加载中一律一行 `.ss-note` 小字;**读不到与读失败走同一种红壳**(四种外观下都是,只是不加「加载失败:」的前缀)—— 红 = 这一快没读到,虚线 = 真的没有,小字 = 还在读 | `empty-states` ⑤(三种状态 × 四种外观)+ `data-state` |
+| **「文件系统」读不到时**(走查补的):一句里套三个引号「(这不是「空目录」,是「没读到」)」,服务端原话还带 `**` | 两行:界面说是什么情况(「读不到这个项目的文件夹 —— 有没有文件、有哪些文件,现在都不知道」),服务端(`workspace/scan.ts`)只说哪个文件夹、系统怎么说 | `error-display` ④ + `tests/platform/workspace-scan.test.ts` |
+
+- **走查够不着的新界面要单独截一张图**:18 步走查里看不到错误条与首启两屏(评审实例配着假密钥、又不许发消息)。
+  第一版错误条静态预览一出来就量到三处走查没量到的病:抬头与三行字同色同间距(分不出主次)、「已换到备用模型」
+  连着出现两行、首启屏的按钮少了基类(`ss-button-primary` 只有上色)⇒ 24px 高的一枚小标签。都改了。
+  ⚠️ **布局 / 层次类的判据单测量不了**(前一批只写了「改外壳要在真浏览器里看一眼」):**新组件在真样式表下截过图才算做完。**
+  做法(沙箱副本 `/tmp`,不进仓库):一个临时 vitest 文件 `renderToStaticMarkup` 出片段 + 构建出的那份 CSS 拼成一页,
+  无头 Chrome 截图。
+- **走查前后**(同一份 18 步、同一份数据副本;与 P1 之后比):小字 0 → 0;过小的点击目标 152 → 152(本批没动它们);
+  「大块文字」概览 1 → 0、工件关系 1 → 0(目标按 markdown 排开);18 页控制台 0 异常。
+  走查里新记下、归后面几批的:概览的小标题贴着上一张卡、「每 3600s 自动检查一次」、记录里服务端通知的
+  「派发 / 真回合 / 排空」(P6);工作项面板的裸 `wk_…`(P8);记忆页左栏一个空的「项目」分组(P5)。
+- **变异**:`.probe/mutation-p2-read-faces.py` **33 条**(32 条实测变红 + 1 条负对照全绿;L 读面 · S 首启 · E 空态与底座 ·
+  R 错误条 · G 目标 markdown)。本批真跑:两轮 —— 走查前 16 份(`p2-read-faces` 25/25 · `wave5` 7/7 · `wave2e` 2 红 + 6 退役 · `text-budget` 5/5 · `chat-no-persona` 5/5 · `bm-page` 45 红 + 2 退役 · `projects-page` 40/40 · `dashboard` 10/10 · `conversation-page` 48 红 + 2 退役 · `inspector` 6/6 · `wave1` 7/7 · `wave0b` 5 红 + 1 退役 · `wave2d` 5/5 · `client-facing` 3/3 · `role-models` 9/9 · `interrupt-stop` 26/26);走查补丁之后 10 份(`p2-read-faces` 33/33 · `text-budget` 5/5 · `entity-spine` 8/8 · `projects-page` 40/40 · `relations` · `feishu-deliverables` 全红 · `interrupt-stop` 26/26 · `wave5` 7/7 · `wave0b` 5 红 + 1 退役)。其余 27 份(含 `conversation-runtime` / `conversations` / `duties` / `multica-borrow` 这些长的)**这一批没有重跑** —— 全量串行重跑放在这一轮的收尾。
+  ⚠️ **这一份自己栽过一次**:加了一条变异之后又改了它钉着的那一行,而**那次改完没有重跑审计**就开跑 ——
+  真跑到那条才报 `锚点应恰有一处,实得 0`(脚本停在那儿,后面的变异没跑)。事后同一份审计
+  (`python3 .probe/audit-mutation-scripts.py`)报 33/33 在位 —— **它查得到,是我没问它**:
+  **每改一次源码都要重跑审计再开跑**;脚本中途停了要看清停在哪(上面的运行脚本把退出码记成了管道末尾 `tail` 的 0)。
+- **基线(P2 提交时)**:3724 passed / 4 failed / 208 test files;web 侧 84 文件 1277 条全绿;
+  文字预算总量上限 11,043 → 11,325(空态说清三件事 + 错误条 / 首启两屏的必需字;`lib/vocab.ts` +24 是规则表本身,不上屏)。

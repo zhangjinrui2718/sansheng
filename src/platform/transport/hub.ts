@@ -352,12 +352,9 @@ export class PlatformHub {
     ws.on("close", () => this.clients.delete(ws));
     ws.on("error", () => this.clients.delete(ws));
 
-    this.sendTo(ws, {
-      type: "ready",
-      modelId: null,
-      provider: null,
-      cwd: "",
-    });
+    // 只说「连上了」。⚠️ 别再往这一帧里塞模型 / 工作目录:这一层拿不到那些值,
+    // 2026-12-07 之前它一直带着写死的 `null / null / ""`(读它的人以为服务端自报了模型)。
+    this.sendTo(ws, { type: "ready" });
 
     ws.on("message", (raw: unknown) => {
       void this.handleRaw(ws, raw);
@@ -429,7 +426,7 @@ export class PlatformHub {
               type: "error", projectId: conv.projectId, conversationId: conv.id,
               error: {
                 code: "busy",
-                message: "与你对话的那位正在跑一个回合,等它结束或先中断",
+                message: "上一句还在回,这一句没发出去 —— 等它回完再发,或先中断",
               },
             });
             return;

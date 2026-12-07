@@ -75,7 +75,6 @@ function bumpActivity(projectId: string | null): void {
 export function applyEvent(e: ServerEvent): void {
   switch (e.type) {
     case "ready": {
-      useConnectionStore.setState({ modelId: e.modelId, provider: e.provider });
       useConversationsStore.setState({ status: "idle", error: null });
       // ⚠️ `ready` 是「刚连上/刚重连上」那一刻 —— WS **没有回放**。不补问一次运行态,
       // 断线期间开始、到现在还在跑的那一轮在屏幕上就是「就绪」(真机:刷新 / 切页)。

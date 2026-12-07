@@ -74,7 +74,7 @@ export function HistoryRail(props: {
           </div>
         )}
         {loading && projects.length === 0 && !loadFailed && <RailEmpty text="加载中…" />}
-        {!loading && projects.length === 0 && !loadFailed && <RailEmpty text="暂无项目" />}
+        {!loading && projects.length === 0 && !loadFailed && <RailEmpty text="还没有项目" />}
 
         {groups.map((group) => (
           <div key={group.key}>

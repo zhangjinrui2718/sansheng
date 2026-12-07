@@ -131,7 +131,9 @@ import {
   toneColor,
 } from "@/components/ui/primitives";
 import { useArtifactContent, useArtifacts, useBlockers, useProjectLive, useWorks } from "@/lib/data";
-import { useAppLocation, paramOf } from "@/app/router";
+import { useAppLocation, paramOf, toHash, toProjectConversation } from "@/app/router";
+import { useProjectsStore } from "@/stores/projects";
+import { Markdown } from "@/features/chat/Markdown";
 import { errorMessage, getArtifact } from "@/lib/api";
 import {
   AG_NODE_H,
@@ -333,7 +335,7 @@ export function ProgressTimeline({
     // 没有工作项也没有工件 ⇒ 不画一张空的坐标系(空轴会被读成「有一条时间线,只是没数据」)
     return (
       <div>
-        <EmptyState>还没有工作项和工件</EmptyState>
+        <EmptyState>还没有工作项</EmptyState>
         <TimelineLegend runtimeUnknown={unknown} />
       </div>
     );
@@ -951,7 +953,7 @@ export function ArtifactRelationGraph({
       helpId="artifact.graph"
     >
       {artifacts.length === 0 ? (
-        <EmptyState>暂无工件</EmptyState>
+        <EmptyState>还没有工件</EmptyState>
       ) : (
         <div className="flex flex-col">
           <div className="ss-dag" style={{ maxHeight: 620 }}>
@@ -1118,7 +1120,7 @@ export function DependencyGraph({
       helpId="work.deps"
     >
       {works.length === 0 ? (
-        <EmptyState>暂无工作项</EmptyState>
+        <EmptyState>还没有工作项</EmptyState>
       ) : (
         // ⚠️ 这里**只有** `WorkDag`,没有 `<Disclosure>` / `<details>` —— 展开是
         // 用户明确要求的(「不要默认收起」)。别顺手把它折回去。
@@ -1436,12 +1438,15 @@ export function WorkNodePanel({
         <RelationsRail subject={{ kind: "work", work }} context={relations} />
 
         {work.goal.length === 0 ? (
-          <div className="ss-note">这条工作项没有写目标(goal 为空)。</div>
+          <div className="ss-note">这条工作项没有写目标</div>
         ) : (
           <>
-            <Clamp lines={2}>{work.goal}</Clamp>
+            {/* 目标是项目经理写的,常带 `**强调**` / 列表 —— 按 markdown 渲染(2026-12-07)。 */}
+            <Clamp lines={2}>
+              <Markdown text={work.goal} />
+            </Clamp>
             <Disclosure summary="目标全文">
-              <div style={{ whiteSpace: "pre-wrap" }}>{work.goal}</div>
+              <Markdown text={work.goal} />
             </Disclosure>
           </>
         )}
@@ -1654,7 +1659,7 @@ export function ArtifactsBody({
     <div className="grid gap-4">
       {works.length > 0 &&
         (selectedWork === null ? (
-          <EmptyState>选一条工作项查看详情</EmptyState>
+          <EmptyState>在图上点一条工作项,这里显示它的详情</EmptyState>
         ) : (
           <WorkNodePanel
             work={selectedWork}
@@ -1947,6 +1952,8 @@ export function WorksSection({ projectId }: { projectId: string }) {
 
   /** 「还没查过」与「查过了,是空」必须分开(见 lib/data.ts 文件头)。 */
   const nothingYet = works.length === 0 && artifacts.length === 0;
+  /** 项目还在进行中才给「去对话」这个动作 —— 已结项的项目说了一句也没人接。 */
+  const projectActive = useProjectsStore((s) => s.projects.find((p) => p.id === projectId)?.status === "active");
 
   return (
     <div className="ss-page" data-role="works-section">
@@ -1975,7 +1982,17 @@ export function WorksSection({ projectId }: { projectId: string }) {
       >
         {() =>
           nothingYet ? (
-            <EmptyState>还没有工作项和工件</EmptyState>
+            <EmptyState
+              action={
+                projectActive ? (
+                  <a className="ss-link" href={toHash(toProjectConversation({ id: projectId }))}>
+                    去对话
+                  </a>
+                ) : undefined
+              }
+            >
+              还没有工作项 —— 项目经理拆解之后会出现在这里
+            </EmptyState>
           ) : (
             <ArtifactsScreen
           works={works}

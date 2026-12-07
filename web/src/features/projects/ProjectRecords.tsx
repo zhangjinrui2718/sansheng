@@ -268,10 +268,10 @@ export function ProjectRecords({
             shownRecords.length === 0 ? (
               <EmptyState>
                 {recordFilter === "all"
-                  ? "暂无平台记录"
+                  ? "没有平台记录"
                   : recordFilter === "attention"
-                    ? "暂无需要你动作的记录"
-                    : "暂无记录"}
+                    ? "现在没有需要你动作的记录"
+                    : "没有记录"}
               </EmptyState>
             ) : (
               <div className="grid gap-1.5">
@@ -544,8 +544,21 @@ export function ProjectRecords({
 
                   {workspace.runtime === "unavailable" ? (
                     // 「读不到」**不是**「空目录」—— 这一行是两者的分界线,不许被空态替代。
+                    // 第一行说清是什么情况(界面的字);第二行是哪个文件夹、系统怎么说(服务端给的原话)。
                     <Flag tone="cinnabar">
-                      读不到这个项目的工作目录(这不是「空目录」,是「没读到」):{workspace.problem}
+                      <div>读不到这个项目的文件夹 —— 有没有文件、有哪些文件,现在都不知道。</div>
+                      <div
+                        className="font-mono"
+                        style={{
+                          marginTop: 4,
+                          color: "var(--text-3)",
+                          fontSize: "var(--text-caption)",
+                          lineHeight: "var(--text-caption--line-height)",
+                          wordBreak: "break-all",
+                        }}
+                      >
+                        {workspace.problem}
+                      </div>
                     </Flag>
                   ) : (
                     <>
@@ -568,7 +581,7 @@ export function ProjectRecords({
                       </div>
 
                       {workspace.entries.length === 0 ? (
-                        <EmptyState>目录为空(已读到,真没有条目)</EmptyState>
+                        <EmptyState>这个目录是空的</EmptyState>
                       ) : (
                         /* 文件清单默认折叠(Wave 8):它是**取证**用的详单,
                            35 条平铺会把后面的页面全部顶走。 */

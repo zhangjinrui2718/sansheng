@@ -1523,6 +1523,37 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
   }
 
   /**
+   * 供应商故障的广播(2026-12-07):五处出口(对话路径一处、工作路径四处)都走它。
+   * `message` 仍是给日志 / 既有测试看的那一整行;**界面读 `provider`**(结构化:
+   * 类别 / 状态码 / 重试次数 / 原话 / 换到了哪一条 / 下一步),排成「一句话 + 下一步 + 原文折叠」。
+   *
+   * ⚠️ `nextStep` 是**上屏的字**:说普通话(「备用模型」「换一家」),不写 provider / 凭据这类行话。
+   */
+  function broadcastProviderError(
+    projectId: string | null,
+    failure: ProviderFailure,
+    retries: number,
+    degradedTo: string | null,
+    nextStep: string,
+  ): void {
+    hub.broadcast({
+      type: "error", projectId,
+      error: {
+        code: "provider_error",
+        message: providerFailureMessage(failure, retries, degradedTo, nextStep),
+        provider: {
+          kind: failure.kind,
+          ...(failure.status !== undefined ? { status: failure.status } : {}),
+          retries,
+          origin: failure.message,
+          degradedTo,
+          nextStep,
+        },
+      },
+    });
+  }
+
+  /**
    * 当前 provider 的一个**人能认出来的名字**(日志 / 平台通知里用)。
    *
    * ⚠️ 没配 provider 时不许写空串 —— 空串在告警里长得像「provider 名字忘了写」,
@@ -2875,7 +2906,8 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       inflight.delete(inflightKey);
       hub.broadcast({
         type: "error", projectId,
-        error: { code: got.code, message: `${agentId}:${got.message}` },
+        // 这条路上只有业务经理在说话 —— 对话里只有一个声音,不带角色 id(`bm:` 之类)。
+        error: { code: got.code, message: got.message },
       });
       return {
         aborted: false, timedOut: false, text: "", toolCalls: [],
@@ -3041,9 +3073,9 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
             code: "unanswered_turn",
             message:
               u.kind === "no_text"
-                ? `${agentId} 这一回合没有给出任何答复 —— 可以再说一次,或换个说法问`
-                : `${agentId} 这一回合在 ${u.toolCalls} 次工具调用之后没有给出答复 —— ` +
-                  `可以再说一次,或换个说法问`,
+                ? "这一轮没有给出答复 —— 可以再说一次,或换个说法问"
+                : `这一轮查了 ${u.toolCalls} 次资料之后没有给出答复 —— ` +
+                  "可以再说一次,或换个说法问",
           },
         });
       }
@@ -3150,24 +3182,19 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
         }
         const nextStep =
           degraded !== null
-            ? "已切到备用 provider,请重发一次"
+            ? "已换到备用模型,把刚才那句再发一次就行"
             : failure.kind === "context_overflow"
-              ? "这条会话太长了 —— 平台已换新会话,请再发一次(历史会自动带过去)"
+              ? "这段对话太长了 —— 平台已换了一段新的,再发一次就行(历史会自动带过去)"
               : failure.retryable
-                ? "可以稍后重试,或到「设置」里换一个 provider"
-                : "需要到「设置」里换 provider 或检查账号额度/凭据";
-        hub.broadcast({
-          type: "error", projectId,
-          error: {
-            code: "provider_error",
-            message: providerFailureMessage(
-              failure,
-              retries,
-              degraded === null ? null : `${degraded.provider}/${degraded.modelId}`,
-              nextStep,
-            ),
-          },
-        });
+                ? "稍等一会儿再试,或到「设置」里换一家"
+                : "到「设置」里换一家,或检查这一家的额度 / 密钥";
+        broadcastProviderError(
+          projectId,
+          failure,
+          retries,
+          degraded === null ? null : `${degraded.provider}/${degraded.modelId}`,
+          nextStep,
+        );
       }
       // 一次没有 provider 故障的回合正常收尾 ⇒ 刹车清零(provider 恢复了;
       // 下一次故障从 30s 重新退避,而不是接着上次的退避序列)。
@@ -3181,7 +3208,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
       if (turn.timedOut) {
         hub.broadcast({
           type: "error", projectId,
-          error: { code: "turn_timeout", message: `${agentId} 的回合超时收尾,结果可能不完整` },
+          error: { code: "turn_timeout", message: "这一轮超时了,结果可能不完整" },
         });
       }
       // ── 回合收尾的检测(W2-③)────────────────────────────────────
@@ -3283,7 +3310,7 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     if (!got.ok) {
       hub.broadcast({
         type: "error", projectId,
-        error: { code: got.code, message: `${agentId}:${got.message}` },
+        error: { code: got.code, message: `${roleLabelOfAgent(agentId)}:${got.message}` },
       });
       return {
         workId, title, status: before?.status ?? "open",
@@ -3437,18 +3464,11 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
             `${degraded.provider}/${degraded.modelId}`,
             providerFailureLabel(failure.kind),
           );
-          hub.broadcast({
-            type: "error", projectId,
-            error: {
-              code: "provider_error",
-              message: providerFailureMessage(
-                failure,
-                retries,
-                `${degraded.provider}/${degraded.modelId}`,
-                "已切到备用 provider,这条工作项会被重新派发",
-              ),
-            },
-          });
+          broadcastProviderError(
+            projectId, failure, retries,
+            `${degraded.provider}/${degraded.modelId}`,
+            "已换到备用模型,这件活会自动重派",
+          );
         } else if (failure.kind === "context_overflow") {
           // ── ⑥(2026-11-22):上下文超长 —— 病在会话,不在供应商 ──────────
           //
@@ -3468,18 +3488,10 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
               `已丢弃这条常驻会话,活儿原封不动等下一次派发(新会话重放历史;` +
               `连续 3 次会升级换人)`,
           );
-          hub.broadcast({
-            type: "error", projectId,
-            error: {
-              code: "provider_error",
-              message: providerFailureMessage(
-                failure,
-                retries,
-                null,
-                "这条会话太长了 —— 平台已换新会话重试;若历史本身超限,三次后会升级处置",
-              ),
-            },
-          });
+          broadcastProviderError(
+            projectId, failure, retries, null,
+            "这段会话太长了 —— 平台已换了一段新的重试;历史本身超限的话,三次之后会升级处置",
+          );
         } else if (
           (failure.retryable || failure.kind === "quota") &&
           execution.turn.toolCalls.length === 0 &&
@@ -3513,18 +3525,10 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
               `(${providerFailureLabel(failure.kind)}) —— 零工具调用,不记 failed;` +
               `自动派发暂停约 ${waitSeconds}s 后自动重试`,
           );
-          hub.broadcast({
-            type: "error", projectId,
-            error: {
-              code: "provider_error",
-              message: providerFailureMessage(
-                failure,
-                retries,
-                null,
-                `自动派发已暂停,预计约 ${waitSeconds} 秒后自动重试(provider 恢复后无需人工干预)`,
-              ),
-            },
-          });
+          broadcastProviderError(
+            projectId, failure, retries, null,
+            `自动派工已暂停,约 ${waitSeconds} 秒后自动重试,不用你管`,
+          );
         } else {
           // ── 降不了 ⇒ 终态 ─────────────────────────────────────────
           // 判据照抄 `execution.ts` 的 `disposeTimeout`:已是终态
@@ -3565,16 +3569,12 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
             }
           }
           if (markedFailed) hub.emitWorkChanged(projectId, workId, "failed");
-          const nextStep = failure.retryable
-            ? "可以稍后重试,或到「设置」里换一个 provider"
-            : "需要到「设置」里换 provider 或检查账号额度/凭据";
-          hub.broadcast({
-            type: "error", projectId,
-            error: {
-              code: "provider_error",
-              message: providerFailureMessage(failure, retries, null, nextStep),
-            },
-          });
+          broadcastProviderError(
+            projectId, failure, retries, null,
+            failure.retryable
+              ? "可以稍后让它重试,或到「设置」里换一家"
+              : "到「设置」里换一家,或检查额度 / 密钥",
+          );
         }
       }
       // 一次没有 provider 故障的回合正常收尾 ⇒ 刹车清零(provider 恢复了)。
@@ -4258,6 +4258,18 @@ export function createPlatformHost(opts: ServeOptions): PlatformHost {
     modelId: booted.provider?.modelId ?? null,
     provider: booted.provider?.provider ?? null,
     hasAnyProvider: booted.provider !== null,
+    // 顶栏读的两个读面:**此刻生效**的名字与默认条目。条目走 `entryForRole(null)` ——
+    // 与建会话时解析模型是**同一个函数**(所以「顶栏说的」不可能与「下一轮真用的」是两个来源);
+    // 名字读当前设置。
+    effective: () => {
+      const entry = entryForRole(null);
+      return {
+        personaName: booted.settingsStore.load().personaName,
+        modelId: entry?.modelId ?? null,
+        provider: entry?.provider ?? null,
+        hasAnyProvider: entry !== null,
+      };
+    },
     now,
     newId,
     /**

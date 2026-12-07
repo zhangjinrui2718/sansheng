@@ -102,15 +102,16 @@ describe("App 级 socket 单例", () => {
     expect(useConversationsStore.getState().turns.some((t) => t.role === "user")).toBe(true);
   });
 
-  it("server 事件 → applyEvent:ready 驱动 store 的 modelId / provider", () => {
+  it("server 事件 → applyEvent:ready:连接域只记「连上了」;此刻的状态归对话域", () => {
     const inst = FakeWebSocket.instances[0]!;
-    inst.onmessage?.({
-      data: JSON.stringify({ type: "ready", modelId: "m1", provider: "p1", cwd: "/tmp" }),
-    });
-    // modelId / provider(服务端自报)在连接域;「此刻的状态」在对话域 ——
-    // 旧版它们住在同一个 store 里。
-    expect(useConnectionStore.getState().modelId).toBe("m1");
-    expect(useConnectionStore.getState().provider).toBe("p1");
+    // 2026-12-07 之前这一帧带 `modelId` / `provider` / `cwd`,这条测试喂的是 "m1" / "p1" ——
+    // 而真服务端发的一直是写死的 null / null / "":**它证明的是一条真机上不存在的通道**。
+    // 现在那一帧只有 `{ type: "ready" }`;「此刻用哪个模型」只有 GET /api/health 一个读面
+    // (服务端那一侧由 tests/platform/settings-live.test.ts ④ 钉着)。
+    inst.onmessage?.({ data: JSON.stringify({ type: "ready" }) });
+    // 连接域里不许再有那两个字段 —— 多出来的字段只会让读它的人以为还有第二个来源。
+    expect("modelId" in useConnectionStore.getState()).toBe(false);
+    expect("provider" in useConnectionStore.getState()).toBe(false);
     expect(useConversationsStore.getState().status).toBe("idle");
   });
 

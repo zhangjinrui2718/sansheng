@@ -203,15 +203,12 @@ export function scanWorkspace(opts: {
   try {
     rootStat = statSync(root);
   } catch (e) {
-    return unavailable(
-      `读不到工作区根目录 ${root}:${reason(e)}。这**不是**「空目录」—— ` +
-        `盘上什么都没能读出来,所以「有没有文件」这件事现在没有答案。`,
-    );
+    // 这一句会上屏(项目页「文件系统」):说清是哪个文件夹、系统怎么说 —— 不写 markdown 记号,
+    // 不替甲方下结论;「读不到 ≠ 没有」由界面那一行说。
+    return unavailable(`文件夹 ${root} 打不开(系统的原话:${reason(e)})。`);
   }
   if (!rootStat.isDirectory()) {
-    return unavailable(
-      `工作区根目录 ${root} 不是一个目录(路径存在,但它是一个文件或别的形态)。`,
-    );
+    return unavailable(`${root} 在盘上不是一个文件夹,所以列不出文件。`);
   }
 
   const entries: WorkspaceEntry[] = [];
@@ -230,9 +227,7 @@ export function scanWorkspace(opts: {
     if (names === null) {
       if (first) {
         // 目录能 stat 但读不出内容(权限 / 竞态):同样是「读不到」。
-        return unavailable(
-          `读不到工作区根目录 ${dir.abs} 的内容(目录存在,但列不出条目 —— 多半是权限问题)。`,
-        );
+        return unavailable(`文件夹 ${dir.abs} 列不出里面的内容,多半是没有权限。`);
       }
       // 子目录读不出来 = 它下面**有东西但没列出来**,照实记成截断。
       truncated = true;

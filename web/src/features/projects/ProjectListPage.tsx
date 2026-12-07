@@ -20,9 +20,10 @@ import { DataState, remoteListOf } from "@/components/ui/DataState";
 import { EmptyState, PageHeader, Pill, toneColor } from "@/components/ui/primitives";
 import { groupProjects } from "@/entities/projectGroups";
 import { excerpt, fmtTime, projectStatusLabel, projectStatusTone } from "@/lib/vocab";
-import { toHash, toProjectConversation } from "@/app/router";
+import { toConversation, toHash, toProjectConversation } from "@/app/router";
 import { useProjectsStore } from "@/stores/projects";
 import { listErrorOf, type ListError } from "./screen";
+import { plainTextOfMarkdown } from "@/shared/lib/markdown";
 import type { ProjectSummary } from "@shared/types/platform";
 
 export function ProjectListPage({
@@ -85,7 +86,15 @@ export function ProjectList({
       >
         {(rows) =>
           rows.length === 0 ? (
-            <EmptyState>还没有项目 —— 到「业务经理」里谈第一个。</EmptyState>
+            <EmptyState
+              action={
+                <a className="ss-link" href={toHash(toConversation(null))}>
+                  谈新项目
+                </a>
+              }
+            >
+              还没有项目 —— 和业务经理谈一个想做的事,谈拢就是第一个
+            </EmptyState>
           ) : (
             groupProjects(rows).map((group) => (
               <section key={group.key} className="grid gap-2" style={{ marginBottom: 8 }}>
@@ -113,6 +122,8 @@ function ProjectRow({ project: p, onPick }: { project: ProjectSummary; onPick: (
     p.status === "done" || p.status === "abandoned"
       ? "var(--ink-4)"
       : toneColor(projectStatusTone(p.status));
+  // 目标是模型写的、常带 markdown 记号:一行摘要里原样露出 `**` 就是没渲染 —— 去掉记号再截。
+  const plainGoal = plainTextOfMarkdown(p.goal);
   return (
     <article
       className="sansheng-card p-3 grid gap-1"
@@ -157,8 +168,8 @@ function ProjectRow({ project: p, onPick }: { project: ProjectSummary; onPick: (
           对话
         </a>
       </div>
-      <div className="ss-note" style={{ color: "var(--bone-dim)" }} title={p.goal}>
-        {p.goal.length > 0 ? excerpt(p.goal, 120) : "（还没有写目标）"}
+      <div className="ss-note" style={{ color: "var(--bone-dim)" }} title={plainGoal}>
+        {p.goal.length > 0 ? excerpt(plainGoal, 120) : "还没有写目标"}
       </div>
       <div className="ss-meta">
         <span>工作项 {p.counts.openWorks}/{p.counts.works} 未完成</span>

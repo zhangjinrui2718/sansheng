@@ -39,7 +39,7 @@ export function CostSummary({ load }: { load: UsageLoad }) {
         state={remoteOf(load.data, load.error, load.loading)}
         errorLabel="读不到用量"
         loadingLabel="加载中…"
-        unavailable="还没有读到用量。"
+        unavailable="读不到用量。"
       >
         {(u) => (
           <div className="sansheng-card p-3">
@@ -97,7 +97,7 @@ export function CostBreakdown({ load }: { load: UsageLoad }) {
         state={remoteOf(load.data, load.error, load.loading)}
         errorLabel="读不到用量"
         loadingLabel="加载中…"
-        unavailable="还没有读到用量。"
+        unavailable="读不到用量。"
       >
         {(u) =>
           u.byAgent.length > 0 || u.byAgentModel.length > 0 || u.byWork.length > 0 ? (

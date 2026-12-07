@@ -31,6 +31,7 @@ import { Clamp, Disclosure, EmptyState, Section, StatStrip } from "@/components/
 import { DataState, remoteOf } from "@/components/ui/DataState";
 import { Help } from "@/components/ui/Help";
 import { ClientQuestionCard } from "@/features/chat/ClientQuestionCard";
+import { Markdown } from "@/features/chat/Markdown";
 import { useProjectAsks, useProjectChanges, useProjectLive, useProjectUsage, type ProjectDetailState } from "@/lib/data";
 import { projectStatusLabel, projectStatusTone } from "@/lib/vocab";
 import { DashboardCards } from "@/components/dashboard/DashboardCards";
@@ -150,23 +151,20 @@ export function ProjectOverview({
                      逐字读全文是点开之后的动作。全文仍在 DOM 里。 */
                   <div className="sansheng-card p-3">
                     <Clamp lines={4}>
-                      <span className="ss-body" style={{ color: "var(--bone)" }}>
-                        {detail.goal}
-                      </span>
+                      <Markdown text={detail.goal} />
                     </Clamp>
                     <Disclosure summary="展开全文">
-                      <div className="ss-body" style={{ color: "var(--bone)", whiteSpace: "pre-wrap" }}>
-                        {detail.goal}
-                      </div>
+                      <Markdown text={detail.goal} />
                     </Disclosure>
                   </div>
                 ) : (
-                  <div className="sansheng-card p-3 ss-body" style={{ color: "var(--bone)" }}>
-                    {detail.goal}
+                  // 目标是模型写的,常带 `**强调**` / 列表 —— 按 markdown 渲染,不裸露记号(2026-12-07)。
+                  <div className="sansheng-card p-3">
+                    <Markdown text={detail.goal} />
                   </div>
                 )
               ) : (
-                <EmptyState>暂无目标</EmptyState>
+                <EmptyState>还没写目标</EmptyState>
               )}
             </Section>
 

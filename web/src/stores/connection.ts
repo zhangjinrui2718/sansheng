@@ -25,9 +25,9 @@ export interface ConnectionState {
    * 它同时毁掉三件事(输入框死锁、中断指令被丢、发出去的话被丢),界面必须照它说话。
    */
   socketStatus: SocketStatus;
-  /** 服务端在 `ready` 里自报的模型与供应商(顶栏健康区读)。 */
-  modelId: string | null;
-  provider: string | null;
+  // ⚠️ 这里曾有 `modelId` / `provider` 两个「服务端在 ready 里自报的模型与供应商」——
+  // 而 hub 那一帧发的一直是写死的 null(2026-12-07 删掉,连同那一帧里的三个占位字段)。
+  // 「此刻用哪个模型」只有一个读面:`GET /api/health`(读当前设置)。
   /** ▸ 这一屏可见的轮的用量反馈(`message_end` 累计)。 */
   currentUsage: { input: number; output: number };
   /** Σ 本次连接以来看到的全部已见笔数(`usage_recorded` 累计;权威值在项目页「成本」段)。 */
@@ -47,8 +47,6 @@ let socketStatusUnsubscribe: (() => void) | null = null;
 export const useConnectionStore = create<ConnectionState>((set) => ({
   socket: null,
   socketStatus: "connecting",
-  modelId: null,
-  provider: null,
   currentUsage: { input: 0, output: 0 },
   totalUsage: { input: 0, output: 0 },
 

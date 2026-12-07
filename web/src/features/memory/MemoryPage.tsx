@@ -50,7 +50,7 @@ import * as api from "@/lib/api";
 import { errorMessage } from "@/lib/api";
 import { corpusStatus, corpusTone, fmtSpan, pendingTotal } from "@/lib/knowledgeState";
 import { chunkSourceLabel, chunkSourceLocation } from "@/lib/entityMeta";
-import { toHash } from "@/app/router";
+import { toConversation, toHash } from "@/app/router";
 import { fmtTime } from "@/lib/vocab";
 import { DataState, ReadError, remoteListOf, remoteOf } from "@/components/ui/DataState";
 import { RedNote } from "@/components/ui/primitives";
@@ -303,7 +303,10 @@ export function MemoryPage() {
         >
           {() => (
             profileKeys.length === 0 ? (
-              <EmptyState>暂无用户画像</EmptyState>
+              /* 空态三件套:是什么 / 怎么才会有 / 一个动作(判据在 tests/web/empty-states.test.ts)。 */
+              <EmptyState action={<a className="ss-link" href={toHash(toConversation(null))}>去对话</a>}>
+                还没有画像 —— 和三生聊过、说过你的偏好之后,它会记下来
+              </EmptyState>
             ) : (
               <div className="grid gap-1.5">
             {profileKeys.map((key) => {
@@ -354,7 +357,9 @@ export function MemoryPage() {
         >
           {() => (
             fragments.length === 0 ? (
-              <EmptyState>暂无记忆碎片。</EmptyState>
+              <EmptyState action={<a className="ss-link" href={toHash(toConversation(null))}>去对话</a>}>
+                还没有记忆碎片 —— 三生在对话里记下关于你的事之后会出现在这里
+              </EmptyState>
             ) : (
               <div className="grid gap-4">
             {grouped.map(({ kind, rows }) => (
@@ -519,13 +524,14 @@ export function MemoryPage() {
                 <ReadError error={chunksError} label="" variant="note" />
               ) : null}
 
+              {/* 「查询中」是还在读,不是空态 —— 用空态的壳会把「读不到」渲染成「没有」。 */}
               {chunksLoading ? (
-                <EmptyState>查询中…</EmptyState>
+                <div className="ss-note" data-role="corpus-searching">查询中…</div>
               ) : chunks === null ? null : chunks.length === 0 ? (
                 <EmptyState>
                   {q.trim() === ""
-                    ? "这个范围里还没有语料。"
-                    : `没有匹配「${q}」的块 —— 换一个词,别把「没搜到」当成「项目里没有」。`}
+                    ? "这个范围里还没有语料 —— 它是平台从对话和工件里自动整理出来的"
+                    : `没有搜到「${q}」—— 换个词试试;搜不到不等于项目里没有`}
                 </EmptyState>
               ) : (
                 <div className="grid gap-1.5">
