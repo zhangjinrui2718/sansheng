@@ -9,7 +9,7 @@
  *      4 个角色的能力面)。没有断言的话,下次有人把 `MemberPane` 换回
  *      「所有成员 inline」也不会有任何东西红,而页面上看起来只是「又变长了」。
  *   ② **时态与「不知道」** —— 用户的原话是「我担心系统已经挂了,而实际还在运行」。
- *      这一版给了三种状态:**在跑** / **此刻没有回合在跑**(host 快照说的)/
+ *      这一版给了三种状态:**在跑** / **此刻没在跑**(host 快照说的)/
  *      **读不到**(unavailable)/ **还不知道**(还没拿到快照)。它们**看起来必须不一样**,
  *      而退化的方向永远是「都长得像一切正常」。所以负样本写得比正样本硬。
  *
@@ -40,7 +40,7 @@
  *
  * ── 2026-10-06(同日第三刀):harness 从成员面板里**搬出去单独成卡** ─────
  *
- * 用户的原话:「成员中,角色 harness 单独放一个卡片出来,未来角色的 harness 配置
+ * 用户的原话:「成员中,角色配置 单独放一个卡片出来,未来角色的 harness 配置
  * 就放在这个地方」。对本文件的影响:
  *
  *   - `MemberPane` 不再接收**任何** harness 相关的 prop(那个 `onHarnessSaved`
@@ -424,12 +424,12 @@ describe("① 一次只渲染一个成员(这一版要修的正是「四个人�
   });
 
   it("【harness 单独成卡】它**不在**成员面板卡片里(负样本)", () => {
-    // 2026-10-06(第三刀):用户原话「成员中,角色 harness 单独放一个卡片出来,
+    // 2026-10-06(第三刀):用户原话「成员中,角色配置 单独放一个卡片出来,
     // 未来角色的 harness 配置就放在这个地方」。所以这条断言的方向**反过来**了 ——
     // 以前断言成员面板里**有**它,现在断言**没有**。
     const pane = renderWorker();
-    expect(pane, "「角色 harness」还在成员面板卡片里").not.toContain("角色 harness");
-    expect(pane, "harness 的配置折叠块还在成员面板里").not.toContain("展开配置(提示词单元");
+    expect(pane, "「角色配置」还在成员面板卡片里").not.toContain("角色配置");
+    expect(pane, "harness 的配置折叠块还在成员面板里").not.toContain("展开配置(提示词 ·");
     expect(pane, "`RoleHarnessSection` 画出来的东西还在面板里").not.toContain(WK_ONLY_UNIT);
     expect(pane, "旧的只读「角色能力面」还在 —— 两处并存了").not.toContain("角色能力面");
   });
@@ -465,7 +465,7 @@ describe("① 一次只渲染一个成员(这一版要修的正是「四个人�
 
     // 归属:面板那一段里没有 harness
     const paneStart = stack.indexOf("正在做什么");
-    const harnessStart = stack.indexOf("角色 harness");
+    const harnessStart = stack.indexOf("角色配置");
     expect(harnessStart, "组合里根本没有 harness 那块").toBeGreaterThan(-1);
     // 位置:harness 卡排在成员面板之后(用面板自己的内容当锚点)
     expect(harnessStart, "harness 排在成员面板前面").toBeGreaterThan(paneStart);
@@ -473,8 +473,8 @@ describe("① 一次只渲染一个成员(这一版要修的正是「四个人�
     expect(stack.indexOf(WK_ARTIFACT_TITLE)).toBeLessThan(harnessStart);
 
     // 而面板单独渲染时确实没有它(与上一条负样本互为证据)
-    expect(paneHtml).not.toContain("角色 harness");
-    expect(stack).toContain("角色 harness");
+    expect(paneHtml).not.toContain("角色配置");
+    expect(stack).toContain("角色配置");
     expect(stack).toContain(WK_ONLY_UNIT);
   });
 
@@ -496,7 +496,7 @@ describe("② 「正在做什么」:在跑的回合 / 手里的活 / 排空器�
   it("有在跑的回合 ⇒ 「已跑 <年龄>」+ 为什么在跑", () => {
     const text = visible(renderWorker());
     expect(text).toContain("在跑 · 已跑 1分5s");
-    expect(text).toContain("排空器按待办叫醒");
+    expect(text).toContain("按待办叫醒");
     expect(text).toContain("执行工作项"); // todoKind 的中文读法
   });
 
@@ -506,7 +506,7 @@ describe("② 「正在做什么」:在跑的回合 / 手里的活 / 排空器�
     );
     expect(text).toContain("在跑 · 已跑 12s");
     expect(text).toContain("你亲口发起");
-    expect(text).not.toContain("排空器按待办叫醒");
+    expect(text).not.toContain("按待办叫醒");
   });
 
   it("currentWorks ⇒ 状态 Pill(中文)+ 标题 + 「更新于 <年龄>」", () => {
@@ -536,7 +536,7 @@ describe("② 「正在做什么」:在跑的回合 / 手里的活 / 排空器�
 
   it("排空器心跳(项目级):周期 + 上一次 + draining 时的那句话", () => {
     const text = visible(renderWorker());
-    expect(text).toContain("平台兜底每 10s 查一次");
+    expect(text).toContain("平台每 10 秒自动检查一次");
     expect(text).toContain("上一次 4s");
     expect(text).not.toContain("正在排空这个项目");
 
@@ -546,11 +546,11 @@ describe("② 「正在做什么」:在跑的回合 / 手里的活 / 排空器�
     expect(draining).toContain("正在排空这个项目");
   });
 
-  it("host 快照 + lastRunAgeMs=null ⇒ 「本进程还没跑过兜底检查」(不是「没在跑」)", () => {
+  it("host 快照 + lastRunAgeMs=null ⇒ 「启动后还没做过自动检查」(不是「没在跑」)", () => {
     const text = visible(
       renderWorker({ dispatch: { intervalMs: 10_000, lastRunAgeMs: null, draining: false } }),
     );
-    expect(text).toContain("本进程还没跑过兜底检查");
+    expect(text).toContain("启动后还没做过自动检查");
     expect(text).not.toContain("空闲");
   });
 
@@ -561,16 +561,16 @@ describe("② 「正在做什么」:在跑的回合 / 手里的活 / 排空器�
     expect(text).toContain(WK_MSG_EXCERPT);
   });
 
-  it("host 快照 + turn=null ⇒ **才**允许说「此刻没有回合在跑」", () => {
+  it("host 快照 + turn=null ⇒ **才**允许说「此刻没在跑」", () => {
     const text = visible(renderWorker({ activity: activity(WK_ID, { readyWorks: 1 }) }));
-    expect(text).toContain("此刻没有回合在跑");
+    expect(text).toContain("此刻没在跑");
     expect(text).not.toContain("已跑");
     expect(text).not.toContain("运行态读不到");
   });
 
-  it("待办为空且预算没用尽 ⇒ 「排空器现在没有该它跑的待办」(真的有快照才敢说)", () => {
+  it("待办为空且预算没用尽 ⇒ 「现在没有等它接手的待办」(真的有快照才敢说)", () => {
     const text = visible(renderWorker({ activity: activity(WK_ID, { readyWorks: 0 }) }));
-    expect(text).toContain("排空器现在没有该它跑的待办");
+    expect(text).toContain("现在没有等它接手的待办");
   });
 
   it("待办为空但预算已用尽 ⇒ 说清「不会再被叫醒」,不许静默留空", () => {
@@ -590,13 +590,13 @@ describe("③ runtime=unavailable 是「读不到」,不是「空闲」", () => 
       ...over,
     });
 
-  it("出现「读不到」,并且**不许**出现「空闲」/「没有在跑」/「此刻没有回合在跑」", () => {
+  it("出现「读不到」,并且**不许**出现「空闲」/「没有在跑」/「此刻没在跑」", () => {
     const html = unavailable({ activity: activity(WK_ID, { currentWorks: WK_ACTIVITY.currentWorks }) });
     const text = visible(html);
     expect(text).toContain("运行态读不到");
     expect(text, "把「读不到」说成了空闲").not.toContain("空闲");
     expect(text, "把「读不到」说成了没在跑").not.toContain("没有在跑");
-    expect(text, "把「读不到」说成了没有回合在跑").not.toContain("此刻没有回合在跑");
+    expect(text, "把「读不到」说成了没有回合在跑").not.toContain("此刻没在跑");
     expect(text, "把「读不到」说成了已跑多久").not.toContain("已跑");
     // 灰点(不动、不上色)—— 「读不到」不能只有一个绿点或什么都没有
     expect(html).toContain('data-state="unknown"');
@@ -625,10 +625,10 @@ describe("③ runtime=unavailable 是「读不到」,不是「空闲」", () => 
     expect(text).toContain("已叫醒 1/3 次");
   });
 
-  it("unavailable 时心跳也不许照抄「本进程还没跑过兜底检查」(那是「没发生」,不是「读不到」)", () => {
+  it("unavailable 时心跳也不许照抄「启动后还没做过自动检查」(那是「没发生」,不是「读不到」)", () => {
     const text = visible(unavailable());
     expect(text).toContain("心跳读不到");
-    expect(text).not.toContain("本进程还没跑过兜底检查");
+    expect(text).not.toContain("启动后还没做过自动检查");
   });
 
   it("防御:即便快照里错误地带着 turn,unavailable 也**不许**渲染成「在跑」", () => {
@@ -681,7 +681,7 @@ describe("④ live.data === null(还没拿到过)⇒ 「正在读取」,不是�
     expect(text).toContain("正在读取运行态");
     expect(text).not.toContain("空闲");
     expect(text).not.toContain("没有在跑");
-    expect(text).not.toContain("此刻没有回合在跑");
+    expect(text).not.toContain("此刻没在跑");
     expect(text).not.toContain("已跑");
     expect(noSnapshot).toContain('data-state="unknown"');
     expect(noSnapshot).not.toContain("空闲");
@@ -691,7 +691,7 @@ describe("④ live.data === null(还没拿到过)⇒ 「正在读取」,不是�
   it("**不许**把「还不知道」显示成一个空的「一切正常」", () => {
     const text = visible(noSnapshot);
     expect(text, "还没拿到快照就说「手上没有进行中的工作项」").not.toContain("手上没有进行中的工作项");
-    expect(text, "还没拿到快照就说「排空器没有该它跑的待办」").not.toContain("排空器现在没有该它跑的待办");
+    expect(text, "还没拿到快照就说「排空器没有该它跑的待办」").not.toContain("现在没有等它接手的待办");
   });
 
   it("对话与工件这两块**不依赖**运行态,照常显示(它们来自别的端点)", () => {
@@ -774,7 +774,7 @@ describe("⑤ 页签角标 = 它欠着几件事(口径:readyWorks + todos.length
 
   // ⚠️ 原 harness 页那一行角色页签带的**告警角标**(四类需要注意的处数),合并之后
   // 挂在这里 —— 不搬就等于把那条可见性静默丢掉。
-  it("⑩ 页签角标之二 = `roleIssueCount`(角色 harness 的告警),与「欠活」各有一个 title", () => {
+  it("⑩ 页签角标之二 = `roleIssueCount`(角色配置 的告警),与「欠活」各有一个 title", () => {
     // 构造一个 `promptUnits` 里带 `loaded: false` 的角色 ⇒ 它的 roleIssueCount 是 1
     const dirty = roleHarness("research_worker", "研究员", {
       promptUnits: [promptUnit(WK_ONLY_UNIT, { loaded: false, content: "" })],
@@ -807,7 +807,7 @@ describe("⑤ 页签角标 = 它欠着几件事(口径:readyWorks + todos.length
     // (措辞按「悬停收口」波次压短:钉的是「两件事分开说」,不是原来的句子长度。)
     expect((html.match(/data-tone="cinnabar"/g) ?? []).length, "欠活 + harness 告警 = 两个角标").toBe(2);
     expect(html).toContain("欠 2 件");
-    expect(html).toContain("harness 有 1 处要注意");
+    expect(html).toContain("角色配置有 1 处要注意");
 
     // 负样本:全部正常(告警 0)⇒ 只剩「欠活」那一个角标,告警那句一个字都不出现
     const okHtml = renderToStaticMarkup(
@@ -823,7 +823,7 @@ describe("⑤ 页签角标 = 它欠着几件事(口径:readyWorks + todos.length
       }),
     );
     expect((okHtml.match(/data-tone="cinnabar"/g) ?? []).length, "正常时不该有告警角标").toBe(1);
-    expect(okHtml).not.toContain("harness 有");
+    expect(okHtml).not.toContain("角色配置有");
   });
 });
 

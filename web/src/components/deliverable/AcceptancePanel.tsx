@@ -47,7 +47,7 @@ export function AcceptancePanel(props: {
         <button
           type="button"
           className="sansheng-button"
-          style={{ padding: "2px 10px", fontSize: 11 }}
+          style={{ padding: "2px 10px", fontSize: "var(--text-caption)" }}
           onClick={() => setShowBody((v) => !v)}
           data-role="acceptance-toggle"
         >

@@ -84,7 +84,7 @@ function NextThingView({ next }: { next: NextThing }) {
       )}
       {next.to !== null && (
         <a className="ss-link" href={toHash(next.to)}>
-          过去看一眼 →
+          过去看一眼
         </a>
       )}
     </div>

@@ -830,7 +830,7 @@ export function createPlatformApp(deps: HttpDeps): Hono {
         if (isTerminalProjectStatus(project.status)) {
           return c.json(err(
             "conflict",
-            `这个职责的工作间项目已经收口(${project.status}),不能再启用;需要的话另建一条职责`,
+            `这个职责的工作间项目已经结项(${project.status}),不能再启用;需要的话另建一条职责`,
             409,
           ).body, 409);
         }
@@ -1581,7 +1581,7 @@ export function createPlatformApp(deps: HttpDeps): Hono {
       return c.json(
         err(
           "project_closed",
-          `项目 ${project.id} 已经收口(${project.status})—— 收口不可逆,` +
+          `项目 ${project.id} 已经结项(${project.status})—— 结项不可撤销,` +
             `之后再验收等于给一个已经生效的结论补签。要接着做,请让业务经理开下一个版本(project_open 的 parentProjectId)。`,
         ).body,
         409,
@@ -1628,7 +1628,7 @@ export function createPlatformApp(deps: HttpDeps): Hono {
       return c.json(
         err(
           "project_closed",
-          `项目 ${id} 已经收口(${project.status})—— 没有可确认的工作项。`,
+          `项目 ${id} 已经结项(${project.status})—— 没有可确认的工作项。`,
         ).body,
         409,
       );
@@ -1648,7 +1648,7 @@ export function createPlatformApp(deps: HttpDeps): Hono {
     const body = (await c.req.json().catch(() => null)) as { choice?: unknown } | null;
     if (body === null || (body.choice !== "accept" && body.choice !== "decline")) {
       return c.json(
-        err("invalid_args", "choice 只能是 accept(同意收口)或 decline(先不收)").body,
+        err("invalid_args", "choice 只能是 accept(同意结项)或 decline(先不结项)").body,
         400,
       );
     }
@@ -1657,7 +1657,7 @@ export function createPlatformApp(deps: HttpDeps): Hono {
     if (project === null) return c.json(err("not_found", "项目不存在", 404).body, 404);
     if (isTerminalProjectStatus(project.status)) {
       return c.json(
-        err("project_closed", `项目 ${id} 已经收口 —— 提议已无表态对象。`).body,
+        err("project_closed", `项目 ${id} 已经结项 —— 提议已无表态对象。`).body,
         409,
       );
     }
@@ -1666,7 +1666,7 @@ export function createPlatformApp(deps: HttpDeps): Hono {
       return c.json(
         err(
           "not_found",
-          '没有待表态的收口提议 —— 业务经理还没有用 ask_client(intent:"close") 提议过收口。',
+          '没有待表态的结项提议 —— 业务经理还没有提议结项。',
         ).body,
         404,
       );
@@ -1682,7 +1682,7 @@ export function createPlatformApp(deps: HttpDeps): Hono {
         500,
       );
     }
-    const answer = body.choice === "accept" ? "同意收口" : "先不收";
+    const answer = body.choice === "accept" ? "同意结项" : "先不结项";
     const r = resolveClientQuestion(db, proposal.id, answer, deps.now(), {
       newId: deps.newId,
       answeredByAgentId: "bm",

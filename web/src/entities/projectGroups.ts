@@ -46,7 +46,7 @@ export function groupProjects(projects: readonly ProjectSummary[]): RailGroup[] 
       { key: "running", label: "在跑", items: running.sort(byRecent) },
       { key: "stalled", label: "停着", items: stalled.sort(byRecent) },
       { key: "active", label: "进行中", items: active.sort(byRecent) },
-      { key: "closed", label: "已收口", items: closed.sort(byRecent) },
+      { key: "closed", label: "已结项", items: closed.sort(byRecent) },
     ] as RailGroup[]
   ).filter((g) => g.items.length > 0);
 }

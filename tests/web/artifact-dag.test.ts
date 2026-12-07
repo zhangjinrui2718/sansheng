@@ -18,7 +18,7 @@
  *
  *   1. **节点只挂自己的工件** —— 选中 A 时,B 的工件标题不许出现(负样本:
  *      防止「把整个项目的工件都塞进每个节点」);
- *   2. **无环节工件单独列** —— `workId: null` 的决策出现在「不挂在任何环节上」
+ *   2. **无环节工件单独列** —— `workId: null` 的决策出现在「不挂在任何工作项上」
  *      那块,而**不在**任何节点的工件列表里(负样本);
  *   3. **在跑标记** —— live 里某角色有在跑的回合时,它负责的节点带
  *      `data-running="true"` 且有呼吸点;另一个节点**不带**(负样本);
@@ -260,11 +260,11 @@ describe("① 节点只挂自己的工件(不许把整个项目的工件塞进�
 
 // ── 判据 2:无环节工件单独列 ────────────────────────────────────
 
-describe("② 不挂在任何环节上的工件(workId: null)单独一块", () => {
+describe("② 不挂在任何工作项上的工件(workId: null)单独一块", () => {
   it("决策工件出现在那一块,而且**不在**它前面(节点/面板)的任何地方", () => {
     const html = renderBody({ picked: "w1" });
-    const at = html.indexOf("不挂在任何环节上");
-    expect(at, "没有「不挂在任何环节上」这一块").toBeGreaterThan(-1);
+    const at = html.indexOf("不挂在任何工作项上");
+    expect(at, "没有「不挂在任何工作项上」这一块").toBeGreaterThan(-1);
 
     const before = html.slice(0, at);
     expect(before, "无环节工件被塞进了 DAG / 环节面板").not.toContain("立项决策记录");
@@ -455,7 +455,7 @@ describe("⑦ 边界:没有工作项时不许画空画布", () => {
   it("works 为空 ⇒ 不画画布(没有 ss-dag-node),但无环节工件照样列出来", () => {
     const html = renderBody({ works: [], artifacts: ARTS, picked: undefined });
     expect(countOf(html, /class="ss-dag-node"/g), "没有工作项却画出了节点").toBe(0);
-    expect(html).toContain("不挂在任何环节上");
+    expect(html).toContain("不挂在任何工作项上");
     expect(html).toContain("立项决策记录");
     // 挂在不存在的工作项上的工件也不许静默丢掉
     expect(html).toContain("本次读不到这条工作项");

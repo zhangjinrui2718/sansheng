@@ -139,11 +139,11 @@ export function ConversationListView(props: {
         className="flex items-center justify-between px-3 py-2 flex-none"
         style={{ borderBottom: "1px solid var(--ink-3)" }}
       >
-        <span style={{ fontSize: 12, color: "var(--bone-dim)" }}>对话</span>
+        <span style={{ fontSize: "var(--text-caption)", color: "var(--bone-dim)" }}>对话</span>
         <button
           className="sansheng-button"
           style={{
-            padding: "2px 8px", fontSize: 11,
+            padding: "2px 8px", fontSize: "var(--text-caption)",
             ...(props.draftActive
               ? { border: "1px solid var(--jade)", background: "var(--ink-2)", color: "var(--bone)" }
               : {}),
@@ -162,14 +162,14 @@ export function ConversationListView(props: {
         {error !== null && (
           <div
             className="rounded-md px-3 py-2"
-            style={{ background: "var(--ink-2)", border: "1px solid var(--cinnabar)", color: "var(--cinnabar)", fontSize: 11 }}
+            style={{ background: "var(--ink-2)", border: "1px solid var(--cinnabar)", color: "var(--cinnabar)", fontSize: "var(--text-caption)" }}
             data-role="conversation-list-error"
           >
             对话列表读不到:{error}
             <button
               type="button"
               className="sansheng-button"
-              style={{ padding: "0 6px", fontSize: 11, marginLeft: 6 }}
+              style={{ padding: "0 6px", fontSize: "var(--text-caption)", marginLeft: 6 }}
               onClick={props.onRetry}
             >
               重试
@@ -187,7 +187,7 @@ export function ConversationListView(props: {
               <button
                 type="button"
                 className="w-full text-left px-2 pt-2 pb-0.5"
-                style={{ background: "none", border: "none", cursor: "pointer", fontSize: 11, color: "var(--bone-mute)" }}
+                style={{ background: "none", border: "none", cursor: "pointer", fontSize: "var(--text-caption)", color: "var(--bone-mute)" }}
                 onClick={() => setShowArchived((v) => !v)}
                 aria-expanded={showArchived}
                 data-role="rail-archived-toggle"
@@ -216,7 +216,7 @@ export function ConversationListView(props: {
             <div key={g.key}>
               <div
                 className="px-2 pt-2 pb-0.5"
-                style={{ fontSize: 11, color: "var(--bone-mute)" }}
+                style={{ fontSize: "var(--text-caption)", color: "var(--bone-mute)" }}
                 data-rail-group={g.key}
               >
                 {g.label}
@@ -279,7 +279,7 @@ function ConversationNode(props: {
         <div className="flex items-center justify-between gap-2">
           <span
             className="font-serif truncate"
-            style={{ fontSize: 13, color: "var(--bone)", letterSpacing: ".04em" }}
+            style={{ fontSize: "var(--text-label)", color: "var(--bone)", letterSpacing: ".04em" }}
           >
             {conversationTitleOf(c)}
           </span>
@@ -292,7 +292,7 @@ function ConversationNode(props: {
             />
           )}
         </div>
-        <div className="flex items-center gap-1.5 ss-meta" style={{ fontSize: 11 }}>
+        <div className="flex items-center gap-1.5 ss-meta" style={{ fontSize: "var(--text-caption)" }}>
           <span style={{ color: "var(--bone-mute)" }}>{props.time}</span>
           {project !== null && (
             <span className="truncate" style={{ color: "var(--bone-dim)", maxWidth: 120 }} title={project}>
@@ -300,7 +300,7 @@ function ConversationNode(props: {
             </span>
           )}
           {(props.waiting ?? 0) > 0 && (
-            <Pill tone="amber" title="这个项目有事等你表态(待答 / 待验收)">等你 {props.waiting}</Pill>
+            <Pill tone="amber" title="有问题待你回答,或有交付物待你验收">等你 {props.waiting}</Pill>
           )}
         </div>
       </button>
@@ -310,7 +310,7 @@ function ConversationNode(props: {
         className="flex-none ss-meta"
         style={{
           background: "none", border: "none", cursor: "pointer", padding: "2px 6px",
-          color: "var(--bone-mute)", fontSize: 11,
+          color: "var(--bone-mute)", fontSize: "var(--text-caption)",
         }}
         title={props.archived ? "取回这条对话" : "收进「已归档」(对话只归档不删,随时能取回)"}
         data-role={props.archived ? "rail-unarchive" : "rail-archive"}
@@ -326,7 +326,7 @@ function RailNote({ text }: { text: string }) {
   return (
     <div
       className="rounded-md text-center px-3 py-4"
-      style={{ background: "var(--ink-2)", border: "1px dashed var(--ink-3)", color: "var(--bone-mute)", fontSize: 12 }}
+      style={{ background: "var(--ink-2)", border: "1px dashed var(--ink-3)", color: "var(--bone-mute)", fontSize: "var(--text-caption)" }}
       data-role="conversation-list-note"
     >
       {text}

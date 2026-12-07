@@ -42,6 +42,7 @@ import {
   PageHeader,
   Pill,
   Section,
+  Seg,
   StatStrip,
 } from "@/components/ui/primitives";
 import type { KnowledgeChunkView, KnowledgeOverviewView, MemoryFragmentView } from "@shared/types/platform";
@@ -115,7 +116,7 @@ const FILTER_INPUT_STYLE = {
   borderRadius: 4,
   padding: "2px 4px",
   color: "var(--bone-dim)",
-  fontSize: 11,
+  fontSize: "var(--text-caption)",
 } as const;
 
 const FILTER_BUTTON_STYLE = {
@@ -282,21 +283,13 @@ export function MemoryPage() {
         三段是两套东西(画像与碎片 = 关于用户;语料 = 关于项目,平台索引、agent 只读),
         平铺在一只屏上互相顶走;计数字段在页头 StatStrip 里**常显**,切到哪段都能看见量。
       */}
-      <div className="flex items-center gap-2" data-role="memory-tabs">
-        {MEMORY_TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            aria-pressed={tab === t.key}
-            onClick={() => setTab(t.key)}
-            className="ss-pill"
-            data-tone={tab === t.key ? "jade" : "bone"}
-            style={{ cursor: "pointer" }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <Seg
+        ariaLabel="记忆的三段"
+        mark="memory-tabs"
+        value={tab}
+        onChange={setTab}
+        items={MEMORY_TABS}
+      />
 
       {/* 「结构化摘要 · 与碎片互补」删了(2026-10-26):它解释的是**这一页的布局**,
           而两块的标题已经说完了(「用户画像」/「碎片」)。**标题说得清的,不要再解释一遍**。 */}

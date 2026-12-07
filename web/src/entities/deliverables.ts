@@ -93,7 +93,7 @@ export function deliverableVerdictOf(a: {
   if (state === null) return null;
   const closed = a.acceptance?.projectClosed === true;
   if (closed && state === "awaiting") {
-    return { state, label: "未验收 · 项目已收口", color: "var(--text-3)", open: false };
+    return { state, label: "未验收 · 项目已结项", color: "var(--text-3)", open: false };
   }
   return {
     state,

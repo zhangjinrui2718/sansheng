@@ -68,7 +68,7 @@ export function DeliveryVerdictActions({
       // 服务端四条拒收都带可执行的处置(不是交付物 / 已收口 / 还没交付给你 /
       // 理由太长)。store 把 message 放进了 `error`,这里如实显示 ——
       // 一个点了没反应的按钮比一句「为什么不行」坏得多。
-      setFailed(useProjectsStore.getState().error?.message ?? "没能提交 —— 这次裁决没有落库。");
+      setFailed(useProjectsStore.getState().error?.message ?? "没能提交 —— 这次选择没有保存下来。");
       return;
     }
     setNote("");
@@ -84,13 +84,13 @@ export function DeliveryVerdictActions({
   if (acceptance.projectClosed) {
     return (
       <div className="mt-1 flex items-center gap-2 flex-wrap">
-        <Pill tone="mute" title="项目已收口(done / abandoned)—— 收口不可逆,之后不再接受验收">
+        <Pill tone="mute" title="项目已结项 —— 结项不可撤销,之后不再接受验收">
           {acceptance.verdict === null ? "已交付 · 未被验收" : DELIVERY_VERDICT_LABEL[acceptance.verdict]}
         </Pill>
         <span className="ss-meta">
           {acceptance.verdict === null
-            ? "项目先于验收收口了(收口不可逆)—— 这一版没被任何人验收过;要接着做就再开一个版本。"
-            : "项目已收口,这条裁决不再可改。"}
+            ? "项目先于验收结项了(结项不可撤销)—— 这一版没被任何人验收过;要接着做就再开一个版本。"
+            : "项目已结项,这条裁决不再可改。"}
         </span>
       </div>
     );
@@ -112,8 +112,8 @@ export function DeliveryVerdictActions({
     <div className="mt-1.5 rounded" style={{ border: "1px solid var(--ink-3)", padding: "6px 8px" }}>
       <div className="flex items-center gap-2 flex-wrap">
         {acceptance.verdict === null ? (
-          <Pill tone="amber" title="已交付,等你表态">
-            等你验收
+          <Pill tone="amber" title="已交付,待你验收">
+            待你验收
           </Pill>
         ) : (
           <Pill
@@ -153,7 +153,7 @@ export function DeliveryVerdictActions({
               border: "1px solid var(--ink-3)",
               borderRadius: 6,
               padding: "5px 7px",
-              fontSize: 12,
+              fontSize: "var(--text-caption)",
               color: "var(--bone)",
               outline: "none",
               resize: "vertical",
@@ -164,7 +164,7 @@ export function DeliveryVerdictActions({
           <button
             type="button"
             className="sansheng-button-primary"
-            style={{ padding: "4px 12px", fontSize: 12 }}
+            style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
             disabled={busy}
             title={`接受《${title}》—— 记录下「甲方认可了这一版」`}
             onClick={() => void send("accept")}
@@ -174,7 +174,7 @@ export function DeliveryVerdictActions({
           <button
             type="button"
             className="sansheng-button"
-            style={{ padding: "4px 12px", fontSize: 12 }}
+            style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
             disabled={busy}
             title={`要改《${title}》—— 平台会退回给写它的人重做`}
             onClick={() => {

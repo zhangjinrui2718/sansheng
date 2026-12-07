@@ -350,7 +350,7 @@ describe("ActionRail · 行动区渲染", () => {
     const html = renderRail(items);
     expect(html).toContain("确认开工");
     expect(html).toContain("答问");
-    expect(html).toContain("收口");
+    expect(html).toContain("结项");
     expect(html).toContain("验收");
     expect(html).toContain("最终交付物"); // 验收摘要 = 交付物标题
     expect(html).toContain("现金账户档位选哪个"); // 答问摘要

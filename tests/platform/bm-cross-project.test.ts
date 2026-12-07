@@ -855,7 +855,7 @@ describe("提示词单元与新规则对得上(模型看到的说明不许自相
 
   it("core 写了已收口的项目只剩「读」和「开下一个版本」(与 scope 门逐字同一个意思)", () => {
     const core = read("business_manager.core.md");
-    expect(core).toContain("已经收口的项目,同样会被拒并说清原因");
-    expect(core).toContain("已收口的项目里只剩「读」和「开下一个版本」");
+    expect(core).toContain("已经结项的项目,同样会被拒并说清原因");
+    expect(core).toContain("已结项的项目里只剩「读」和「开下一个版本」");
   });
 });

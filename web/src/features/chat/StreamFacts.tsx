@@ -29,7 +29,7 @@ export function StreamFactView({ fact }: { fact: StreamFact }) {
     case "answered":
       return (
         <div className="flex justify-center" data-role="stream-answered">
-          <div className="ss-note" style={{ fontSize: 11, textAlign: "center" }}>
+          <div className="ss-note" style={{ fontSize: "var(--text-caption)", textAlign: "center" }}>
             {fact.consumed
               ? `已答复「${excerpt(fact.question, 20)}」 · 已落 decision 工件`
               : `已答复「${excerpt(fact.question, 20)}」 · 整理中`}
@@ -39,7 +39,7 @@ export function StreamFactView({ fact }: { fact: StreamFact }) {
     case "verdict":
       return (
         <div className="flex justify-center" data-role="stream-verdict">
-          <div className="ss-note" style={{ fontSize: 11, textAlign: "center" }}>
+          <div className="ss-note" style={{ fontSize: "var(--text-caption)", textAlign: "center" }}>
             {`${fact.verdict === "accept" ? "已接受" : "要改"}「${excerpt(fact.title, 20)}」${
               fact.note !== null && fact.note.length > 0 ? ` · ${excerpt(fact.note, 30)}` : ""
             } · ${fmtTime(fact.at)}`}
@@ -49,7 +49,7 @@ export function StreamFactView({ fact }: { fact: StreamFact }) {
     case "plan-confirmed":
       return (
         <div className="flex justify-center" data-role="stream-plan-confirmed">
-          <div className="ss-note" style={{ fontSize: 11, textAlign: "center" }}>
+          <div className="ss-note" style={{ fontSize: "var(--text-caption)", textAlign: "center" }}>
             {`已确认开工 · ${fact.count} 条`}
           </div>
         </div>

@@ -278,7 +278,8 @@ describe("③ 接线:详情只取一次,六个分段都有落点", () => {
 
   it("分段页签是真链接,地址由 toProjectSection 生成、自带项目", () => {
     const shell = source("features/projects/ProjectDetailPage.tsx");
-    expect(shell).toContain("href={toHash(toProjectSection(projectId, s))}");
+    // 2026-12-07:页签改用分段控件 `Seg` 的链接形态(`hrefOf`)—— 每一项仍是真链接。
+    expect(shell).toContain("hrefOf={(s) => toHash(toProjectSection(projectId, s))}");
     expect(shell).not.toContain("onclick");
     expect(shell).toContain('data-role="project-back"');
     expect(shell).toContain('href="#/projects"');

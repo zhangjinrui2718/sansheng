@@ -268,7 +268,7 @@ export function InternalProcessDisclosure({
         onClick={onToggle}
         aria-expanded={open}
         className="w-full flex items-center gap-2 px-3 py-1.5 text-left"
-        style={{ color: "var(--bone-dim)", fontSize: 12 }}
+        style={{ color: "var(--bone-dim)", fontSize: "var(--text-caption)" }}
         title={
           open
             ? "收起内部过程(思考与工具调用)"
@@ -285,12 +285,12 @@ export function InternalProcessDisclosure({
         >
           ›
         </span>
-        <span className="font-mono" style={{ fontSize: 11 }}>
+        <span className="font-mono" style={{ fontSize: "var(--text-caption)" }}>
           内部过程 {blocks.length} 步
         </span>
         {!open && (
           // 折叠态只报**构成**,不报内容(工具名与推理正文都不进 DOM)。
-          <span className="sansheng-text-mute ml-2" style={{ fontSize: 11 }}>
+          <span className="sansheng-text-mute ml-2" style={{ fontSize: "var(--text-caption)" }}>
             {thinkingCount > 0 ? `思考 ${thinkingCount} 段 · ` : ""}工具 {toolCount} 次
           </span>
         )}
@@ -677,7 +677,7 @@ export function MessageList({
                 background: "rgba(229, 72, 77, 0.1)",
                 border: "1px solid rgba(229, 72, 77, 0.4)",
                 color: "var(--cinnabar)",
-                fontSize: 12,
+                fontSize: "var(--text-caption)",
               }}
             >
               <div className="font-mono">{error.code}</div>
@@ -694,7 +694,7 @@ export function MessageList({
               <button
                 type="button"
                 className="sansheng-button"
-                style={{ padding: "1px 8px", fontSize: 11 }}
+                style={{ padding: "1px 8px", fontSize: "var(--text-caption)" }}
                 onClick={() => void loadConversation({ full: true })}
               >
                 重试
@@ -778,7 +778,7 @@ function StreamStatus({
         <button
           type="button"
           className="sansheng-button"
-          style={{ padding: "2px 8px", fontSize: 11 }}
+          style={{ padding: "2px 8px", fontSize: "var(--text-caption)" }}
           onClick={action.onClick}
         >
           {action.label}
@@ -830,8 +830,8 @@ function HiddenNotice({ note }: { note: string }) {
     <div className="flex justify-center" data-channel="hidden">
       <div
         className="ss-note"
-        style={{ fontSize: 11, textAlign: "center" }}
-        title="内部回合在「成员」页逐人查看 · 平台通知在「项目」页「组织运行态」"
+        style={{ fontSize: "var(--text-caption)", textAlign: "center" }}
+        title="内部工作过程在「项目 → 成员」里逐人查看 · 平台通知在「项目 → 记录」里"
       >
         {note}
       </div>
@@ -882,7 +882,7 @@ export const TurnView = memo(function TurnView({
       {!isUser && (showUsage || streaming) && (
         <div
           className="w-full flex items-baseline gap-2"
-          style={{ fontSize: 11, letterSpacing: ".04em" }}
+          style={{ fontSize: "var(--text-caption)", letterSpacing: ".04em" }}
         >
           <span className="font-serif sansheng-text-dim">{streaming ? "三生 · 推演中" : "三生"}</span>
           {showUsage && usage ? (
@@ -987,7 +987,7 @@ function Bubble({ user, text, streaming }: { user: boolean; text: string; stream
         background: user ? "var(--ink-2)" : "var(--ink-1)",
         border: "1px solid var(--ink-3)",
         color: "var(--bone)",
-        fontSize: 14,
+        fontSize: "var(--text-body)",
         lineHeight: 1.65,
         // 用户自己键入的内容按字面显示(换行就是他打的换行);
         // 模型输出交给 .ss-md 自己排版,pre-wrap 会干扰块级元素的间距。

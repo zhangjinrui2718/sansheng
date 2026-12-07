@@ -414,7 +414,7 @@ function renderProjectRetro(
   const lines = [
     `# 复盘:${project.name}`,
     "",
-    `- 项目:\`${project.id}\` · 收口方式:${outcome === "done" ? "交付完成(done)" : "放弃(abandoned)"}` +
+    `- 项目:\`${project.id}\` · 结项方式:${outcome === "done" ? "交付完成(done)" : "放弃(abandoned)"}` +
       (reason !== undefined ? ` — ${reason}` : ""),
     `- 工作项:完成 ${stats.done} 条 · 取消 ${stats.cancelled.length} 条(共 ${stats.works.length} 条)`,
     `- 提问(ask):共 ${stats.askTotal} 条,已答复 ${stats.askAnswered} 条`,
@@ -542,7 +542,7 @@ const projectClose: PlatformTool = {
         }
         return fail(
           "conflict",
-          `收口被拒:甲方还没认可这个项目(${parts.join(";")})。` +
+          `结项被拒:甲方还没认可这个项目(${parts.join(";")})。` +
             `「已验收」不是作者写下的状态,而是甲方在界面上点出来的裁决 —— ` +
             `平台里只有甲方能写它。请先在项目的「待收货」里让甲方验收;` +
             `被拒收的那些走返工,重交之后会重新交付。`,
@@ -564,13 +564,13 @@ const projectClose: PlatformTool = {
       if (consentRow !== null && consentRow.closeConsentedAt === null) {
         return fail(
           "conflict",
-          `收口被拒:收口不可逆,而甲方还没有对「收口」本身点过头。` +
-            `请先用 ask_client(intent:"close") 向甲方提议收口 —— question 写清做成了什么、` +
-            `凭什么可以关,options 给「同意收口 / 先不收」两个候选;` +
-            `甲方点「同意收口」之后重试 project_close。`,
+          `结项被拒:结项不可撤销,而甲方还没有对「结项」本身点过头。` +
+            `请先用 ask_client(intent:"close") 向甲方提议结项 —— question 写清做成了什么、` +
+            `凭什么可以结项,options 给「同意结项 / 先不结项」两个候选;` +
+            `甲方点「同意结项」之后重试 project_close。`,
           [
-            'ask_client(intent:"close") 提议收口,等甲方在收口提议卡上点「同意收口」',
-            "甲方点了「先不收」:不要重试收口 —— 按他不满意的地方继续做",
+            'ask_client(intent:"close") 提议结项,等甲方在结项提议卡上点「同意结项」',
+            "甲方点了「先不结项」:不要重试结项 —— 按他不满意的地方继续做",
             "这件事不该继续:outcome 用 abandoned(放弃不需要甲方同意)",
           ],
         );

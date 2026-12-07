@@ -44,11 +44,11 @@ export function TopBar({
         title={config ? `工作目录 ${config.cwd}` : "Sansheng"}
       >
         <Seal size={24} />
-        <span style={{ fontSize: 13, color: "var(--text-1)", letterSpacing: "0.04em" }}>
+        <span style={{ fontSize: "var(--text-label)", color: "var(--text-1)", letterSpacing: "0.04em" }}>
           {config?.personaName ?? "三生"}
         </span>
         {status === "streaming" && (
-          <span className="ss-pulse" aria-label="推演中" style={{ color: "var(--brand)", fontSize: 10 }}>
+          <span className="ss-pulse" aria-label="推演中" style={{ color: "var(--brand)", fontSize: "var(--text-caption)" }}>
             ●
           </span>
         )}

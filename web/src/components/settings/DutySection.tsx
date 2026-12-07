@@ -30,7 +30,7 @@ import {
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="sansheng-text-mute" style={{ fontSize: 12 }}>{label}</span>
+      <span className="sansheng-text-mute" style={{ fontSize: "var(--text-caption)" }}>{label}</span>
       {children}
     </label>
   );
@@ -85,17 +85,17 @@ export function DutyFormBody(props: {
             <span className="flex items-center gap-1">
               <input className={input} type="number" min={1} style={{ width: 72 }} value={form.hours}
                 onChange={(e) => set({ hours: e.target.value })} />
-              <span className="sansheng-text-mute" style={{ fontSize: 12 }}>小时(22:00–08:00 不开新工)</span>
+              <span className="sansheng-text-mute" style={{ fontSize: "var(--text-caption)" }}>小时(22:00–08:00 不开新工)</span>
             </span>
           )}
         </span>
       </Field>
-      <label className="flex items-center gap-2" style={{ fontSize: 13 }}>
+      <label className="flex items-center gap-2" style={{ fontSize: "var(--text-label)" }}>
         <input type="checkbox" checked={form.formal} onChange={(e) => set({ formal: e.target.checked })} />
         产出是正式交付物(要你验收);不勾就是例行产出,只看日报
       </label>
       {isNew && (
-        <label className="flex items-center gap-2" style={{ fontSize: 13 }}>
+        <label className="flex items-center gap-2" style={{ fontSize: "var(--text-label)" }}>
           <input type="checkbox" checked={form.startPaused} onChange={(e) => set({ startPaused: e.target.checked })} />
           先建着,暂不启用
         </label>
@@ -105,7 +105,7 @@ export function DutyFormBody(props: {
           {props.busy ? "保存中…" : "保存"}
         </button>
         <button type="button" className="sansheng-button" disabled={props.busy} onClick={props.onCancel}>取消</button>
-        {problem !== null && <span className="sansheng-text-cinnabar" style={{ fontSize: 12 }}>{problem}</span>}
+        {problem !== null && <span className="sansheng-text-cinnabar" style={{ fontSize: "var(--text-caption)" }}>{problem}</span>}
       </span>
     </div>
   );
@@ -134,7 +134,7 @@ export function DutyList(props: {
         return (
           <div key={d.id} className="rounded-md p-3" style={{ border: "1px solid var(--ink-3)" }}>
             <div className="flex items-center justify-between gap-2">
-              <span className="font-serif truncate" style={{ fontSize: 14, color: "var(--bone)" }}>{d.name}</span>
+              <span className="font-serif truncate" style={{ fontSize: "var(--text-body)", color: "var(--bone)" }}>{d.name}</span>
               <span className="flex-none flex items-center gap-1.5">
                 <Pill tone={pill.tone}>{pill.label}</Pill>
                 <Pill tone="mute">{d.formal ? "正式交付物" : "例行产出"}</Pill>
@@ -233,7 +233,7 @@ export function DutySection() {
   return (
     <section className="sansheng-card-elevated p-4">
       <div className="flex items-center justify-between mb-3">
-        <h2 className="font-serif" style={{ color: "var(--bone)", fontSize: 14, letterSpacing: ".04em" }}>
+        <h2 className="font-serif" style={{ color: "var(--bone)", fontSize: "var(--text-body)", letterSpacing: ".04em" }}>
           职责 <Help id="settings.duties" />
         </h2>
         <button

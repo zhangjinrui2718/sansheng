@@ -16,6 +16,9 @@
   --ui-nav-item-active: var(--nav-item-active-bg, var(--surface-selected));
   --ui-nav-item-active-color: var(--nav-item-active-color, var(--text-1));
 
+  /* —— 分段控件(页签 / 视图切换 / 过滤片):比页卡暗一档的「槽」,选中的那项抬到选中面 —— */
+  --ui-seg-bg: var(--app-shell);
+
   /* —— 按钮 —— */
   --ui-button-height: var(--button-height-default, 2rem);
   --ui-button-radius: var(--radius-m);

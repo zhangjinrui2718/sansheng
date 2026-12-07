@@ -147,7 +147,7 @@ export function nextThing(facts: DashboardFacts): NextThing {
   if (facts.pendingAcceptance.count > 0) {
     return {
       key: "next_waiting_acceptance",
-      label: `有 ${facts.pendingAcceptance.count} 份交付物等你验收`,
+      label: `有 ${facts.pendingAcceptance.count} 份交付物待你验收`,
       why: "已交付、还没有你的裁决",
       // 041(2026-11-29):验收住在「交付物」那一处 —— 一处看全、带飞书地址
       // (2026-12-05 起是项目详情里的「交付物」分段)。
@@ -173,8 +173,8 @@ export function nextThing(facts: DashboardFacts): NextThing {
   if (running > 0) {
     return {
       key: "next_running",
-      label: `有 ${running} 个回合正在跑`,
-      why: "运行态快照里的在跑回合",
+      label: `有 ${running} 轮正在跑`,
+      why: "运行状态里正在跑的轮数",
       to: toProjectSection(facts.projectId, "works"),
       action: "不需要你动作",
     };
@@ -184,7 +184,7 @@ export function nextThing(facts: DashboardFacts): NextThing {
   return {
     key: "next_none",
     label: "此刻没有等你动作的事",
-    why: "高危阻塞 0 · 等你答 0 · 等你验收 0 · 停下的工作项 0",
+    why: "高危阻塞 0 · 待你回答 0 · 待你验收 0 · 停下的工作项 0",
     to: null,
     action: "不需要你动作",
   };

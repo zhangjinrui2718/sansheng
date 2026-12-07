@@ -150,7 +150,7 @@ export function ChatComposer({
           disabled={disabled}
           style={{
             color: "var(--bone)",
-            fontSize: 14,
+            fontSize: "var(--text-body)",
             lineHeight: 1.6,
             minHeight: 22,
             maxHeight: 220,
@@ -216,7 +216,7 @@ export function ChatComposer({
                   ? // ⚠️ **输入框可用、但确实有回合在跑** —— 这是刷新 / 切走再切回之后
                     // 的那一档:本地轮表是空的,服务端那一轮还在跑。
                     // 话不能说「就绪」(那是在说「没事」),也不能说「推演中」(输入框没禁用)。
-                    "有回合在跑 · ■ 停止 / Esc 也能停"
+                    "还在处理 · ■ 停止 / Esc 也能停"
                   : "就绪"}
         </span>
         <span className="ml-auto">⏎ 发送 · ⇧⏎ 换行</span>

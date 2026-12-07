@@ -19,7 +19,7 @@ import {
 } from "@/app/router";
 import type { ProjectDetailState } from "@/lib/data";
 import { useProjectsStore } from "@/stores/projects";
-import { Pill } from "@/components/ui/primitives";
+import { Pill, Seg } from "@/components/ui/primitives";
 import { projectStatusLabel, projectStatusTone } from "@/lib/vocab";
 import { SECTION_LABELS } from "./sections";
 import { ProjectOverview } from "./ProjectOverview";
@@ -81,7 +81,7 @@ export function ProjectDetailPage({
           <a
             href={toHash(toProjectConversation({ id: projectId, conversationId }))}
             className="sansheng-button"
-            style={{ padding: "2px 8px", fontSize: 11 }}
+            style={{ padding: "2px 8px", fontSize: "var(--text-caption)" }}
             title="去这个项目和业务经理的对话"
             data-role="project-to-chat"
           >
@@ -90,29 +90,17 @@ export function ProjectDetailPage({
         </div>
       </header>
 
-      <nav
-        className="flex items-center gap-2 flex-wrap"
-        aria-label="项目详情的分段"
-        data-role="project-sections"
-        style={{ margin: "12px 0 16px" }}
-      >
-        {PROJECT_SECTIONS.map((s) => (
-          <a
-            key={s}
-            href={toHash(toProjectSection(projectId, s))}
-            className="ss-pill"
-            data-tone={section === s ? "jade" : "bone"}
-            data-section-tab={s}
-            aria-current={section === s ? "page" : undefined}
-            style={{ textDecoration: "none", cursor: "pointer" }}
-          >
-            {SECTION_LABELS[s]}
-            {s === "deliverables" && awaiting > 0 && (
-              <span data-role="section-badge"> {awaiting}</span>
-            )}
-          </a>
-        ))}
-      </nav>
+      <Seg
+        ariaLabel="项目详情的分段"
+        mark="project-sections"
+        value={section}
+        hrefOf={(s) => toHash(toProjectSection(projectId, s))}
+        items={PROJECT_SECTIONS.map((s) => ({
+          key: s,
+          label: SECTION_LABELS[s],
+          badge: s === "deliverables" && awaiting > 0 ? awaiting : undefined,
+        }))}
+      />
 
       {section === "overview" && <ProjectOverview projectId={projectId} detailState={detailState} />}
       {section === "works" && <WorksSection projectId={projectId} />}

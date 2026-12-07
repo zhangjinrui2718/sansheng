@@ -84,7 +84,7 @@ export function ThinkingDisclosure({
         onClick={onToggle}
         aria-expanded={open}
         className="w-full flex items-center gap-2 px-3 py-1.5 text-left"
-        style={{ color: "var(--bone-dim)", fontSize: 12 }}
+        style={{ color: "var(--bone-dim)", fontSize: "var(--text-caption)" }}
         title={open ? "收起推理过程" : "展开推理过程(内部推理,不是正式输出)"}
       >
         {/* 箭头随展开状态旋转 —— 旧实现写死 ▾,展开后箭头纹丝不动,读不出当前状态。 */}
@@ -98,12 +98,12 @@ export function ThinkingDisclosure({
         >
           ›
         </span>
-        <span className="font-mono" style={{ fontSize: 11 }}>
+        <span className="font-mono" style={{ fontSize: "var(--text-caption)" }}>
           思考
         </span>
         {!open && (
           // 折叠态只报**长度**(元信息),不报内容 —— 旧版这里放的是正文前 60 字。
-          <span className="sansheng-text-mute ml-2" style={{ fontSize: 11 }}>
+          <span className="sansheng-text-mute ml-2" style={{ fontSize: "var(--text-caption)" }}>
             {text.length} 字
           </span>
         )}
@@ -112,7 +112,7 @@ export function ThinkingDisclosure({
         <div
           className="px-3 py-2 sansheng-text-dim"
           style={{
-            fontSize: 12,
+            fontSize: "var(--text-caption)",
             lineHeight: 1.6,
             fontFamily: "var(--font-mono)",
             whiteSpace: "pre-wrap",

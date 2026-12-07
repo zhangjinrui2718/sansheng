@@ -191,7 +191,7 @@ export function SettingsPanel() {
           <h1 className="font-serif text-2xl" style={{ color: "var(--bone)", letterSpacing: ".06em" }}>
             设置
           </h1>
-          <p className="sansheng-text-mute mt-1" style={{ fontSize: 13 }}>
+          <p className="sansheng-text-mute mt-1" style={{ fontSize: "var(--text-label)" }}>
           </p>
         </div>
         <button className="sansheng-button" onClick={addProvider} style={{ padding: "6px 12px" }}>
@@ -202,7 +202,7 @@ export function SettingsPanel() {
       {drafts.length === 0 && (
         <div
           className="rounded-md p-6 text-center sansheng-text-mute"
-          style={{ background: "var(--ink-2)", border: "1px dashed var(--ink-3)", fontSize: 13 }}
+          style={{ background: "var(--ink-2)", border: "1px dashed var(--ink-3)", fontSize: "var(--text-label)" }}
         >
           还没有配置任何 provider。点右上角「+ 添加 provider」开始。
         </div>
@@ -227,14 +227,14 @@ export function SettingsPanel() {
                   {isActive ? (
                     <span
                       className="font-mono sansheng-text-jade"
-                      style={{ fontSize: 11, border: "1px solid var(--jade)", borderRadius: 4, padding: "1px 6px" }}
+                      style={{ fontSize: "var(--text-caption)", border: "1px solid var(--jade)", borderRadius: 4, padding: "1px 6px" }}
                     >
                       ● 当前
                     </span>
                   ) : (
                     <button
                       className="sansheng-button"
-                      style={{ padding: "2px 8px", fontSize: 11 }}
+                      style={{ padding: "2px 8px", fontSize: "var(--text-caption)" }}
                       onClick={() => setActiveId(d.id)}
                     >
                       设为当前
@@ -243,7 +243,7 @@ export function SettingsPanel() {
                 </div>
                 <button
                   className="sansheng-button sansheng-text-cinnabar"
-                  style={{ padding: "2px 8px", fontSize: 11 }}
+                  style={{ padding: "2px 8px", fontSize: "var(--text-caption)" }}
                   onClick={() => removeProvider(d.id)}
                 >
                   删除
@@ -335,10 +335,10 @@ export function SettingsPanel() {
         没选的角色跟随「当前」那条 —— 角色表只从 `ROLE_LABEL` 来(见 `isRole`)。
       */}
       <section className="sansheng-card-elevated p-4">
-        <h2 className="font-serif mb-1" style={{ color: "var(--bone)", fontSize: 14, letterSpacing: ".04em" }}>
+        <h2 className="font-serif mb-1" style={{ color: "var(--bone)", fontSize: "var(--text-body)", letterSpacing: ".04em" }}>
           各角色用哪个模型
         </h2>
-        <p className="sansheng-text-mute mb-3" style={{ fontSize: 11 }}>
+        <p className="sansheng-text-mute mb-3" style={{ fontSize: "var(--text-caption)" }}>
           没选的角色跟随「当前」。
         </p>
         <div className="flex flex-col gap-2">
@@ -346,7 +346,7 @@ export function SettingsPanel() {
             const picked = isRole(role) ? roleModels[role] ?? "" : "";
             return (
               <div key={role} className="flex items-center gap-3">
-                <span className="sansheng-text-mute" style={{ fontSize: 12, width: 56 }}>
+                <span className="sansheng-text-mute" style={{ fontSize: "var(--text-caption)", width: 56 }}>
                   {label}
                 </span>
                 <select
@@ -386,7 +386,7 @@ export function SettingsPanel() {
       <FeishuSection />
 
       <section className="sansheng-card-elevated p-4">
-        <h2 className="font-serif mb-3" style={{ color: "var(--bone)", fontSize: 14, letterSpacing: ".04em" }}>
+        <h2 className="font-serif mb-3" style={{ color: "var(--bone)", fontSize: "var(--text-body)", letterSpacing: ".04em" }}>
           全局
         </h2>
         <div className="flex flex-col gap-3">
@@ -402,7 +402,7 @@ export function SettingsPanel() {
               ~/sansheng-workspace,且只对出厂默认自动建目录)。 */}
           <p
             className="sansheng-text-mute"
-            style={{ fontSize: 11 }}
+            style={{ fontSize: "var(--text-caption)" }}
             title="命令与文件的根 · 换成新路径要你先自己建好它"
           >
             默认 <code>~/sansheng-workspace</code>(自动创建)。
@@ -410,7 +410,7 @@ export function SettingsPanel() {
           </p>
           {/* 如实说:换了工作目录之后,重启之前实际在用的还是旧的那个。 */}
           {cwdPendingRestart && (
-            <p className="sansheng-text-ochre" style={{ fontSize: 11 }} data-role="cwd-pending-restart">
+            <p className="sansheng-text-ochre" style={{ fontSize: "var(--text-caption)" }} data-role="cwd-pending-restart">
               重启服务后才生效;重启前实际在用的是 <code>{effectiveCwd}</code>。
             </p>
           )}
@@ -422,11 +422,11 @@ export function SettingsPanel() {
           {saving ? "保存中…" : "保存"}
         </button>
         {saved === "ok" && (
-          <span className="sansheng-text-jade" style={{ fontSize: 12 }}>
+          <span className="sansheng-text-jade" style={{ fontSize: "var(--text-caption)" }}>
             {cwdPendingRestart ? "✓ 已保存 —— 工作目录重启服务后生效" : "✓ 已保存,下次发消息生效"}
           </span>
         )}
-        {saved === "err" && <span className="sansheng-text-cinnabar" style={{ fontSize: 12 }}>✗ 保存失败</span>}
+        {saved === "err" && <span className="sansheng-text-cinnabar" style={{ fontSize: "var(--text-caption)" }}>✗ 保存失败</span>}
       </div>
 
       {/* —— 危险区:M2 重置按钮 —— */}
@@ -472,7 +472,7 @@ export function ProviderFailoverEntries({
       {entries.map((e, i) => (
         <div
           key={`${e.sessionId}-${e.createdAt}-${i}`}
-          style={{ fontSize: 12, lineHeight: "20px", color: "var(--bone-dim)" }}
+          style={{ fontSize: "var(--text-caption)", lineHeight: "20px", color: "var(--bone-dim)" }}
         >
           <span style={{ color: "var(--bone)" }}>{fmtTime(e.createdAt)}</span>
           {" · "}
@@ -604,14 +604,14 @@ function ResetSection() {
     >
       <h2
         className="font-serif mb-2"
-        style={{ color: "var(--cinnabar)", fontSize: 14, letterSpacing: ".04em" }}
+        style={{ color: "var(--cinnabar)", fontSize: "var(--text-body)", letterSpacing: ".04em" }}
       >
         危险区
       </h2>
       {/* 完整清单默认收起:危险区只需要「一句核心 + 能查到细节」。文案与实现对齐
           (见 onReset 里的注释),不夸大、也不缩水。 */}
       <Disclosure summary="重置会清什么 / 不动什么(完整清单)">
-        <div>清空:项目 / 工作项与依赖 / 工件与边 / 阻塞 / 变更 / 提问 / 会议 / 会话与消息 / 记忆 / 组织 / 排空器状态 / 回合用量。</div>
+        <div>清空:项目 / 工作项及其依赖 / 工件 / 阻塞 / 变更 / 提问 / 会议 / 对话与消息 / 记忆 / 组织 / 调度状态 / 用量记录。</div>
         <div>不动:设置与 API key(settings.json / 密钥环)、提示词单元与备份、日志、数据库文件本身;schema 版本也不回退。</div>
         <div>重置后组织会在你下一条消息(或建项目)时自动重新播种,不需要重启 server。</div>
       </Disclosure>
@@ -630,12 +630,12 @@ function ResetSection() {
           {busy ? "重置中…" : "重置 Sansheng"}
         </button>
         {done === "ok" && (
-          <span className="sansheng-text-jade" style={{ fontSize: 12 }}>
+          <span className="sansheng-text-jade" style={{ fontSize: "var(--text-caption)" }}>
             ✓ {info}
           </span>
         )}
         {done === "err" && (
-          <span className="sansheng-text-cinnabar" style={{ fontSize: 12 }}>
+          <span className="sansheng-text-cinnabar" style={{ fontSize: "var(--text-caption)" }}>
             ✗ {info}
           </span>
         )}
@@ -647,7 +647,7 @@ function ResetSection() {
 function Field({ label, children, full }: { label: string; children: React.ReactNode; full?: boolean }) {
   return (
     <label className={`flex flex-col gap-1 ${full ? "col-span-2" : ""}`}>
-      <span className="sansheng-text-mute" style={{ fontSize: 11 }}>
+      <span className="sansheng-text-mute" style={{ fontSize: "var(--text-caption)" }}>
         {label}
       </span>
       {children}

@@ -202,14 +202,14 @@ function SetupHint({ onGo }: { onGo: () => void }) {
             </g>
             <circle cx="32" cy="32" r="3.5" fill="var(--brand)" />
           </svg>
-          <div style={{ color: "var(--text-1)", letterSpacing: ".04em", fontSize: 15 }}>
+          <div style={{ color: "var(--text-1)", letterSpacing: ".04em", fontSize: "var(--text-body-lg)" }}>
             未配置 API Key
           </div>
-          <p style={{ color: "var(--text-2)", fontSize: 12, lineHeight: 1.7 }}>
+          <p style={{ color: "var(--text-2)", fontSize: "var(--text-caption)", lineHeight: 1.7 }}>
             至少配一个 LLM Provider 的 API Key 才能开始工作。
           </p>
           <button className="ss-button-primary" onClick={onGo} style={{ padding: "8px 16px" }}>
-            去设置 →
+            去设置
           </button>
         </div>
       </section>

@@ -59,23 +59,23 @@ const askClient: PlatformTool = {
     "两道打扰闸(2026-11-15):① 每个项目同时最多挂 2 条未答提问 —— 挂满后再问会被拒,先等甲方作答或用 tell_client 说明情况;" +
     "② 问题必须**锚定项目目标里的验收判据原文**(blocks 字段引用 ≥10 字连续片段)—— 与目标无关的问题不配打扰甲方。" +
     "提问前先自问:这条真的需要用户拍板吗?能自己判断的直接判断,能问上游的先问上游。给候选项比开放式提问更容易得到可执行的答复。" +
-    "**提议收口(D6,2026-11-17)**:intent 传 \"close\" —— 此时免判据锚点(收口提议锚的是「做成了什么」,不是某条判据);" +
-    "question 写清做成了什么、凭什么可以关,options 给「同意收口 / 先不收」两个候选。甲方点「同意收口」之后 project_close 才会放行。",
+    "**提议结项(D6,2026-11-17)**:intent 传 \"close\" —— 此时免判据锚点(结项提议锚的是「做成了什么」,不是某条判据);" +
+    "question 写清做成了什么、凭什么可以结项,options 给「同意结项 / 先不结项」两个候选。甲方点「同意结项」之后 project_close 才会放行。",
   parameters: Type.Object({
     question: Type.String({ description: "问什么(具体到一个可回答的问题)" }),
     blocks: Type.Optional(Type.String({
       description:
         "这条问题卡住了目标里的哪条验收判据 —— **必须引用项目目标里的原文**(≥10 字连续片段,含标点亦可)。" +
-        "与目标无关的问题会被拒绝:intent=\"close\"(提议收口)时**免填** —— 那一类锚的是收口理由本身",
+        "与目标无关的问题会被拒绝:intent=\"close\"(提议结项)时**免填** —— 那一类锚的是结项理由本身",
     })),
     options: Type.Optional(Type.Array(Type.String(), {
-      description: "候选项(带各自代价)。强烈建议给 —— 开放式提问的答复往往不可执行;intent=\"close\" 时给「同意收口 / 先不收」",
+      description: "候选项(带各自代价)。强烈建议给 —— 开放式提问的答复往往不可执行;intent=\"close\" 时给「同意结项 / 先不结项」",
     })),
     lean: Type.Optional(Type.String({
       description: "你的倾向与理由。让用户一眼看到你建议怎么做,而不是从零判断",
     })),
     intent: Type.Optional(Type.Union([Type.Literal("close")], {
-      description: "D6:提议收口 —— 甲方同意之后 project_close 才会放行(收口不可逆,同意必须来自甲方点的那一下)",
+      description: "D6:提议结项 —— 甲方同意之后 project_close 才会放行(结项不可撤销,同意必须来自甲方点的那一下)",
     })),
   }),
   async run(args, ctx): Promise<ToolResult> {
@@ -160,7 +160,7 @@ const askClient: PlatformTool = {
     // 引文来自目标原文 —— 判据与问题的关联不需要甲方自己脑补。
     // D6:收口提议的正文头是「收口提议」,不是判据引文。
     const questionBody =
-      (closeIntent ? `【收口提议】\n` : `【卡住的判据:${blocksRaw ?? ""}】\n`) +
+      (closeIntent ? `【结项提议】\n` : `【卡住的判据:${blocksRaw ?? ""}】\n`) +
       question.value +
       (options.length > 0 ? `\n\n候选:\n${options.map((o) => `- ${o}`).join("\n")}` : "") +
       (lean !== undefined ? `\n\n倾向:${lean}` : "");

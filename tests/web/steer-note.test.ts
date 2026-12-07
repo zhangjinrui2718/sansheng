@@ -181,7 +181,7 @@ describe("状态行 · 「现在发的话会补进这一轮」", () => {
   it("负样本:刷新之后(本地轮表空、服务端还在跑)补不补得进去不知道 ⇒ 不许说「会补进」", () => {
     const text = line({ steerable: false, interruptible: true });
     expect(text, "不知道走哪条路就别说会补进 —— 那是一句假话").not.toContain("会补进");
-    expect(text).toContain("有回合在跑");
+    expect(text).toContain("还在处理");
   });
 
   it("负样本:连接断着 / 输入框真被禁用时,状态行说那两件事,不说补话", () => {

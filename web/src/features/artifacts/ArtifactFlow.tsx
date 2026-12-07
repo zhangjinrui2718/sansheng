@@ -92,7 +92,7 @@ export function ArtifactFlowSection({
         <button
           type="button"
           className="sansheng-button"
-          style={{ padding: "2px 10px", fontSize: 11, marginLeft: "auto" }}
+          style={{ padding: "2px 10px", fontSize: "var(--text-caption)", marginLeft: "auto" }}
           data-active={onlyDeliverables ? "true" : undefined}
           onClick={() => setOnlyDeliverables((v) => !v)}
         >
@@ -158,8 +158,8 @@ export function ArtifactFlowSection({
                           className="ss-artifact-run"
                           title={
                             run.unknown
-                              ? "运行态读不到:产出它的环节在库里还标着「进行中」,但这一刻没有可信的回合快照"
-                              : "产出这条工件的环节此刻有回合在跑,它可能正在被更新"
+                              ? "运行态读不到:产出它的工作项还标着「进行中」,但这一刻没有可信的运行状态"
+                              : "产出这条工件的工作项此刻正在跑,它可能正在被更新"
                           }
                         >
                           <span

@@ -125,7 +125,7 @@ export const GLOSSARY: Record<GlossaryId, GlossaryEntry> = {
     source: "GET /api/projects/:id/artifacts + /works",
   },
   timeline: {
-    line: "横轴是耗时;上区环节,下区工件",
+    line: "横轴是耗时;上区工作项,下区工件",
     basis: "lib/timeline.ts(纯函数:x = 时间,不做力导向求解)",
     source: "works + artifacts + GET /api/projects/:id/live",
   },
@@ -202,7 +202,7 @@ export const GLOSSARY: Record<GlossaryId, GlossaryEntry> = {
     source: "GET /api/artifacts/:id/content 与 artifacts.body_sha256",
   },
   "work.artifacts": {
-    line: "这条环节上的产出件数",
+    line: "这条工作项上的产出件数",
     basis: "runtime/execution.ts 的产出判据(work_id + 作者 + kind 不在「关于」那一类里)",
     source: "artifacts 表按 work_id 关联",
   },

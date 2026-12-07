@@ -196,12 +196,12 @@ export interface TimelineInput {
  * 一个字符串在屏幕上大约多宽(px)。**只用于把泳道名截到栏宽以内**。
  *
  * 用估算而不是测量:布局是纯函数(SSR / 测试里没有 DOM,`measureText` 不存在),
- * 而这里只需要「别溢出」这个量级的准确度。汉字按 11px、其余按 6.5px(11px 字号下
- * 的经验值,略偏保守 —— 宁可早一点截,也不要溢出被裁)。
+ * 而这里只需要「别溢出」这个量级的准确度。汉字按 12px、其余按 7px(12px 字号下
+ * 的经验值,略偏保守 —— 宁可早一点截,也不要溢出被裁;2026-12-07 字号下限抬到 12px 之前是 11 / 6.5)。
  */
 export function textWidthPx(text: string): number {
   let w = 0;
-  for (const ch of text) w += /[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 11 : 6.5;
+  for (const ch of text) w += /[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 12 : 7;
   return w;
 }
 

@@ -1,5 +1,5 @@
 /**
- * 角色 harness 面板的**判据**(2026-10-05 建立;2026-10-06 随「成员 + harness
+ * 角色配置 面板的**判据**(2026-10-05 建立;2026-10-06 随「成员 + harness
  * 两个页签合并」从 `@/routes/Harness` 搬到 `@/components/members/RoleHarness`)
  *
  * ── 这一版(2026-10-06)改了什么 ─────────────────────────────────
@@ -45,7 +45,7 @@
  *
  * ── 2026-10-06(同日第三刀):harness **单独成卡**后又补了什么 ─────────
  *
- * 用户的原话:「成员中,角色 harness 单独放一个卡片出来,未来角色的 harness 配置
+ * 用户的原话:「成员中,角色配置 单独放一个卡片出来,未来角色的 harness 配置
  * 就放在这个地方」。它从 `MemberPane` 里面搬到下面,卡片本体改由
  * `RoleHarnessDisclosure` 画(标题 + 角色名 + 告警 Pill + 状态摘要 + 默认折叠的配置)。
  * 于是本文件新增两组判据:
@@ -186,7 +186,7 @@ const renderPane = (r: RoleHarnessView) =>
   renderToStaticMarkup(createElement(HarnessRolePane, paneProps(r)));
 
 /**
- * 「角色 harness」那张**卡**的完整夹具 —— `RoleHarnessSection` 取到数据之后画的
+ * 「角色配置」那张**卡**的完整夹具 —— `RoleHarnessSection` 取到数据之后画的
  * 就是这一层(`RoleHarnessDisclosure`)。卡片头的状态摘要、告警 Pill、默认折叠
  * 这几条判据都在这里断言(SSR 下 `RoleHarnessSection` 永远停在「加载中」)。
  */
@@ -262,9 +262,9 @@ describe("② 提示词编辑器 / 配置内容**默认折叠**(否则又是一�
     expect(/<details[^>]*\sopen/.test(opened), "defaultOpen 没渲染 open ⇒ 上一条断言无意义").toBe(true);
   });
 
-  it("【单独成卡】卡片的配置块 summary 是「展开配置(提示词单元 · 工具面 · 常量)」,且默认不展开", () => {
+  it("【单独成卡】卡片的配置块 summary 是「展开配置(提示词 · 可用工具 · 常量)」,且默认不展开", () => {
     const html = renderDisclosure();
-    expect(html).toContain("展开配置(提示词单元 · 工具面 · 常量)");
+    expect(html).toContain("展开配置(提示词 · 可用工具 · 常量)");
     expect((html.match(/<details/g) ?? []).length, "卡里应该有折叠块").toBeGreaterThan(0);
     expect(/<details[^>]*\sopen/.test(html), "卡片的配置默认展开了 —— 承诺破了").toBe(false);
   });
@@ -423,7 +423,7 @@ describe("④ 缺单元 / 集合文件坏 / 越权被拒 / 未知工具名 —�
 describe("⑥ 取数失败 / 还没取到 / 视图里没有这个角色 —— 都不许说成「没有单元」", () => {
   it("默认折叠,而且配置块的 summary 是那句写死的话", () => {
     const html = renderDisclosure({ role: "project_manager" }); // 视图里没有它
-    expect(html).toContain("展开配置(提示词单元 · 工具面 · 常量)");
+    expect(html).toContain("展开配置(提示词 · 可用工具 · 常量)");
     expect(/<details[^>]*\sopen/.test(html), "默认折叠的承诺破了").toBe(false);
   });
 
@@ -436,13 +436,13 @@ describe("⑥ 取数失败 / 还没取到 / 视图里没有这个角色 —— �
     const html = renderDisclosure({ view: null, error: "internal: 连接被拒绝" });
     expect(html).toContain("加载失败");
     expect(html).toContain("连接被拒绝");
-    expect(html, "把「读不到」说成了「这个角色没有单元」").toContain("不是「这个角色没有提示词单元」");
+    expect(html, "把「读不到」说成了「这个角色没有单元」").toContain("不是「这个角色没有提示词」");
     expect(html).not.toContain("这个角色没有声明任何提示词单元");
   });
 
   it("还在取 ⇒ 「正在读取」,不许留白也不许说没有", () => {
     const html = renderDisclosure({ view: null, loading: true });
-    expect(html).toContain("正在读取 harness 视图");
+    expect(html).toContain("正在读取角色配置");
     expect(html).not.toContain("这个角色没有声明任何提示词单元");
   });
 
@@ -464,13 +464,13 @@ describe("⑥ 取数失败 / 还没取到 / 视图里没有这个角色 —— �
 // ── 判据 7:卡片头的**状态摘要**(用户「不展开就知道正不正常」的那一行)──
 //
 // 2026-10-06(第三刀):harness 从成员面板里搬出来**单独成卡**(用户原话:
-// 「成员中,角色 harness 单独一个卡片出来,未来角色的 harness 配置就放在这个
+// 「成员中,角色配置 单独一个卡片出来,未来角色的 harness 配置就放在这个
 // 地方」)。搬出来之后多了一条必须钉住的东西:**卡片头**在不展开时就要能回答
 // 「这个角色的 harness 正不正常」—— 否则用户只能靠展开一大堆正文去猜。
 describe("⑦ 卡片头状态摘要:不展开也读得到(单元 x/y · 能力 n 项 · 实得工具 m 个 · 集合文件状态)", () => {
   it("研究工(1/2 单元、能力 2、工具 3、集合文件坏)在**第一个 `<details>` 之前**就写明", () => {
     const head = visible(cardHead(renderDisclosure()));
-    expect(head, "标题不在卡片头").toContain("角色 harness");
+    expect(head, "标题不在卡片头").toContain("角色配置");
     expect(head, "角色名不在卡片头").toContain("研究员");
     expect(head).toContain("单元 1/2 已加载");
     expect(head).toContain("能力 2 项");
@@ -482,9 +482,9 @@ describe("⑦ 卡片头状态摘要:不展开也读得到(单元 x/y · 能力 n
     const failed = visible(cardHead(renderDisclosure({ view: null, error: "internal: 连接被拒绝" })));
     const loading = visible(cardHead(renderDisclosure({ view: null, loading: true })));
     const missingRole = visible(cardHead(renderDisclosure({ role: "project_manager" })));
-    expect(failed).toContain("状态摘要读不到");
-    expect(loading).toContain("正在读取 harness 视图");
-    expect(missingRole).toContain("没有角色 project_manager");
+    expect(failed).toContain("配置状态读不到");
+    expect(loading).toContain("正在读取角色配置");
+    expect(missingRole).toContain("角色配置里没有项目经理");
     // ⚠️ 三种都不许长得像「一切正常」的一个 0
     for (const text of [failed, loading, missingRole]) {
       expect(text, "把「不知道」显示成了「实得工具 0 个」").not.toContain("实得工具 0 个");

@@ -2,7 +2,7 @@
  * Sansheng · 展示层构件(批次 UI U4)
  *
  * 存在的理由只有一个:**让「屏幕上每个字的字号 = 它该有的语义」成为一件有类型的事**。
- * 改这一层之前,`style={{ fontSize: 10 }}` 这类行内样式在 7 个页面里被手抄了两百多次,
+ * 改这一层之前,`style={{ fontSize: "var(--text-caption)" }}` 这类行内样式在 7 个页面里被手抄了两百多次,
  * 结果是同一句话在不同页面有三种灰度,读者分不清哪行是标题、哪行是注解。
  *
  * ── 配套的阅读纪律(这一层真正的价值)──────────────────────────────
@@ -49,6 +49,86 @@ export function Pill({
     <span className="ss-pill" data-tone={tone} title={title}>
       {children}
     </span>
+  );
+}
+
+/**
+ * 分段控件:一组**互斥**的选项 —— 项目详情的页签、工作项的三种视图、记录与交付物的过滤片、
+ * 记忆页的三段。全站只有这一个写法(样式 `.ss-seg`,每一项高 28px)。
+ *
+ * ⚠️ 2026-12-07 之前这六处都是拿 `Pill`(`.ss-pill`:16px 高、10px 字)当按钮用:
+ * 状态标签与可点的东西长得一样,而且它是全站最小的点击目标。
+ * **`Pill` 只用来标状态**,可点的一律走这里或各自的按钮类(哨兵 `tests/web/ui-floor.test.ts`)。
+ *
+ * 给 `hrefOf` 就是真链接(每一面有自己的地址:可分享、可后退 —— 与左栏的行同一条理由);
+ * 不给就是按钮(只换本页看哪一面,不该进浏览器历史)。
+ */
+export interface SegItem<K extends string> {
+  readonly key: K;
+  readonly label: ReactNode;
+  /** 角标:这一段里有几件在等你。`0` / 不传不渲染(「0」不是信息)。 */
+  readonly badge?: number;
+}
+
+export function Seg<K extends string>({
+  items,
+  value,
+  onChange,
+  hrefOf,
+  ariaLabel,
+  mark,
+  className,
+}: {
+  items: readonly SegItem<K>[];
+  value: K;
+  onChange?: (key: K) => void;
+  hrefOf?: (key: K) => string;
+  ariaLabel: string;
+  /** 容器上的 `data-role`(测试用)。每一项固定带 `data-tab=<key>`。 */
+  mark?: string;
+  className?: string;
+}) {
+  const tabs = items.map((it) => {
+    const selected = it.key === value;
+    const inner = (
+      <>
+        {it.label}
+        {it.badge ? <span className="ss-seg-badge">{it.badge}</span> : null}
+      </>
+    );
+    return hrefOf ? (
+      <a
+        key={it.key}
+        href={hrefOf(it.key)}
+        className="ss-seg-tab"
+        aria-current={selected ? "page" : undefined}
+        data-tab={it.key}
+      >
+        {inner}
+      </a>
+    ) : (
+      <button
+        key={it.key}
+        type="button"
+        role="tab"
+        aria-selected={selected}
+        className="ss-seg-tab"
+        data-tab={it.key}
+        onClick={() => onChange?.(it.key)}
+      >
+        {inner}
+      </button>
+    );
+  });
+  const cls = className ? `ss-seg ${className}` : "ss-seg";
+  return hrefOf ? (
+    <nav className={cls} aria-label={ariaLabel} data-role={mark}>
+      {tabs}
+    </nav>
+  ) : (
+    <div className={cls} role="tablist" aria-label={ariaLabel} data-role={mark}>
+      {tabs}
+    </div>
   );
 }
 
@@ -288,7 +368,7 @@ export function KV({
   children?: ReactNode;
 }) {
   return (
-    <div className="flex items-baseline gap-2 py-0.5" style={{ fontSize: 11, lineHeight: "18px" }}>
+    <div className="flex items-baseline gap-2 py-0.5" style={{ fontSize: "var(--text-caption)", lineHeight: "var(--text-caption--line-height)" }}>
       <span className="ss-meta flex-none" style={{ minWidth: 52 }}>
         {label}
       </span>

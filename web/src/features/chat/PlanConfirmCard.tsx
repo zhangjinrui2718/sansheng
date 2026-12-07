@@ -70,8 +70,8 @@ export function PlanConfirmCard({
       data-role="plan-card"
     >
       <div className="flex items-center gap-2" style={{ marginBottom: 8 }}>
-        <span style={{ fontSize: 13, color: "var(--bone)", fontWeight: 500 }}>计划</span>
-        <Pill tone="amber">等你确认开工</Pill>
+        <span style={{ fontSize: "var(--text-label)", color: "var(--bone)", fontWeight: 500 }}>计划</span>
+        <Pill tone="amber">待你确认开工</Pill>
       </div>
 
       {goal.length > 0 && (
@@ -106,7 +106,7 @@ export function PlanConfirmCard({
         ) : (
           <div className="grid" style={{ gap: 2 }}>
             {plan.map((w, i) => (
-              <div key={w.id} style={{ paddingLeft: 12, fontSize: 12 }}>
+              <div key={w.id} style={{ paddingLeft: 12, fontSize: "var(--text-caption)" }}>
                 <div className="flex items-baseline gap-2">
                   <span className="ss-meta" style={{ flex: "none" }}>
                     {i + 1}
@@ -140,10 +140,10 @@ export function PlanConfirmCard({
         <button
           type="button"
           className="sansheng-button"
-          style={{ padding: "4px 14px", fontSize: 12, background: "var(--jade)", color: "var(--ink-0)" }}
+          style={{ padding: "4px 14px", fontSize: "var(--text-caption)", background: "var(--jade)", color: "var(--ink-0)" }}
           disabled={busy || works.loading}
           onClick={() => void confirm()}
-          title="确认后平台开始派工(排空器下一次轮询接手)"
+          title="确认后平台自动开始派工"
         >
           确认开工
         </button>

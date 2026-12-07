@@ -76,7 +76,7 @@ export function FeishuSection() {
 
   return (
     <section className="sansheng-card-elevated p-4" data-role="feishu-section">
-      <h2 className="font-serif mb-3" style={{ color: "var(--bone)", fontSize: 14, letterSpacing: ".04em" }}>
+      <h2 className="font-serif mb-3" style={{ color: "var(--bone)", fontSize: "var(--text-body)", letterSpacing: ".04em" }}>
         飞书 <Help id="settings.feishu" />
       </h2>
 
@@ -93,7 +93,7 @@ export function FeishuSection() {
         )}
       </DataState>
 
-      <label className="flex items-center gap-2" style={{ fontSize: 13 }}>
+      <label className="flex items-center gap-2" style={{ fontSize: "var(--text-label)" }}>
         <input
           type="checkbox"
           data-role="feishu-require"

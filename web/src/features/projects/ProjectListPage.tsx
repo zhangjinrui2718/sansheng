@@ -67,7 +67,7 @@ export function ProjectList({
           <button
             type="button"
             className="sansheng-button"
-            style={{ padding: "2px 8px", fontSize: 11 }}
+            style={{ padding: "2px 8px", fontSize: "var(--text-caption)" }}
             onClick={onNew}
             title="谈一个新项目 —— 对齐诉求,你只需要说想要什么"
             data-role="list-new"

@@ -246,7 +246,7 @@ const GROUPS: Readonly<Record<RelationSubject["kind"], readonly GroupSpec[]>> = 
     },
     {
       key: "work_blockers",
-      title: "它所属环节的阻塞",
+      title: "它所属工作项的阻塞",
       needs: ["blockers"],
       // ⚠️ 不由任何环节产出的工件(决策 / 甲方问答)**没有**所属环节 ⇒ 这一组不适用。
       applicable: (subject) => subject.kind === "artifact" && subject.artifact.workId !== null,
@@ -323,7 +323,7 @@ const GROUPS: Readonly<Record<RelationSubject["kind"], readonly GroupSpec[]>> = 
   member: [
     {
       key: "works",
-      title: "负责的环节",
+      title: "负责的工作项",
       needs: ["works"],
       compute: (subject, data) => {
         if (subject.kind !== "member") return [];
@@ -342,7 +342,7 @@ const GROUPS: Readonly<Record<RelationSubject["kind"], readonly GroupSpec[]>> = 
   blocker: [
     {
       key: "blocked_works",
-      title: "它卡住的环节",
+      title: "它卡住的工作项",
       needs: ["works"],
       compute: (subject, data) => {
         if (subject.kind !== "blocker") return [];

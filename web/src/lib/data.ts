@@ -1107,7 +1107,7 @@ export function channelNoteText(input: {
   if (input.hidden > 0) {
     parts.push(
       input.ready
-        ? `内部回合 ${input.hidden}`
+        ? `内部轮次 ${input.hidden}`
         : `消息 ${input.hidden} 条无法归类` +
             (input.harnessError !== null ? `:${input.harnessError}` : ""),
     );
@@ -1418,7 +1418,7 @@ export function projectNowOf(input: {
       kind: "running",
       label: `${name} 在跑「${work ?? "手头的事"}」(${projectNowElapsed(a.turn?.elapsedMs ?? 0)})`,
       href: toHash(memberLocation(input.projectId, a.agentId)),
-      title: work !== null ? `${name} 正在推进:${work}` : `${name} 有一个回合正在跑`,
+      title: work !== null ? `${name} 正在推进:${work}` : `${name} 正在跑一轮`,
     });
   }
   if (running.length > PROJECT_NOW_MAX_RUNNING) {
@@ -1436,7 +1436,7 @@ export function projectNowOf(input: {
       kind: "waiting",
       label: `在等你 ${waitingYou}`,
       href: toHash(projectLocation(input.projectId)),
-      title: "有交付物等你验收 / 有问题等你回答 —— 项目页有入口",
+      title: "有交付物待你验收 / 有问题待你回答 —— 项目页有入口",
     });
   }
   if (input.openBlockers > 0) {

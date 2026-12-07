@@ -176,13 +176,15 @@ CASES = [
     ("P12 换项目手写地址(上一个项目的选中态留在地址里)", APP,
      '          onPickProject={(id) => navigate(switchProjectIn(loc, id))}',
      '          onPickProject={(id) => navigate(toRoute("projects", { project: id }))}', T_PAGE),
+    # (2026-12-07 随迁锚点:页签改成分段控件 Seg 的链接形态 —— 每一项仍是真链接)
     ("P13 分段页签的地址丢了项目", DETAIL,
-     '            href={toHash(toProjectSection(projectId, s))}',
-     '            href={"#/projects?section=" + s}', T_PAGE),
+     '        hrefOf={(s) => toHash(toProjectSection(projectId, s))}',
+     '        hrefOf={(s) => "#/projects?section=" + s}', T_PAGE),
     # ── V · 交付物分段的徽标 ───────────────────────────────────
+    # (2026-12-07 随迁锚点:同上 —— 角标与「只有非零才给」的条件一起写进 Seg 的 items)
     ("V1 分段页签上的「待验收」计数恒出", DETAIL,
-     '            {s === "deliverables" && awaiting > 0 && (',
-     '            {s === "deliverables" && awaiting >= 0 && (', ["tests/web/deliverables-page.test.ts"]),
+     '          badge: s === "deliverables" && awaiting > 0 ? awaiting : undefined,',
+     '          badge: s === "deliverables" ? awaiting || 99 : undefined,', ["tests/web/deliverables-page.test.ts"]),
     # ── W · 深链接 / 实体脊 ────────────────────────────────────
     ("W1 工作项分段的选中项不读地址(深链一打开就没了)", "web/src/features/works/WorksSection.tsx",
      '  const picked: string | null | undefined = paramOf(loc, "work") ?? undefined;',

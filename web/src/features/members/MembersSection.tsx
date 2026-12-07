@@ -312,7 +312,7 @@ export function MemberPane({
         {/* ── ② 正在做什么:这一版新增的一块 ───────────────────────── */}
         <div className="flex flex-col gap-2" style={{ borderTop: "1px solid var(--ink-3)", paddingTop: 8 }}>
           <div className="flex items-baseline justify-between gap-2 flex-wrap">
-            <div className="ss-section" style={{ fontSize: 12 }}>
+            <div className="ss-section" style={{ fontSize: "var(--text-caption)" }}>
               正在做什么
             </div>
             {/* 这份快照的**新鲜度**。它是「界面会不会停在最后一帧」的唯一可见证据:
@@ -349,7 +349,7 @@ export function MemberPane({
                     <div
                       key={w.id}
                       className="flex items-baseline gap-2 flex-wrap"
-                      style={{ fontSize: 12 }}
+                      style={{ fontSize: "var(--text-caption)" }}
                     >
                       <Pill tone={workStatusTone(w.status)}>{workStatusLabel(w.status)}</Pill>
                       <span className="truncate" style={{ color: "var(--bone)" }} title={`${w.title} · ${w.id}`}>
@@ -373,19 +373,19 @@ export function MemberPane({
               <div className="flex flex-col">
                 <span
                   className="ss-meta"
-                  title="与排空器同一判据,前端不重算 · 用满预算的在上一个数里"
+                  title="与平台派工同一判据,前端不重算 · 尝试次数用完的算在上一个数里"
                 >
-                  排空器现在要叫醒它的待办
+                  现在等它接手的待办
                 </span>
                 {activity.todos.length === 0 ? (
                   activity.exhaustedTodos === 0 ? (
-                    <div className="ss-note">排空器现在没有该它跑的待办</div>
+                    <div className="ss-note">现在没有等它接手的待办</div>
                   ) : (
                     // ⚠️ 这一支不许静默留空:预算用尽的条目**不在** runnable 里,
                     // 所以这一列会是空的 —— 只说「没有待办」会与「它马上就会跑」
                     // 长得一样(用户这次要修的就是这类观感)。
                     <div className="ss-note">
-                      排空器此刻没有该它跑的待办 —— 但有 {activity.exhaustedTodos} 件尝试预算已用尽,
+                      现在没有等它接手的待办 —— 但有 {activity.exhaustedTodos} 件试过多次仍没跑起来,
                       <span style={{ color: "var(--cinnabar)" }}>不会再被叫醒</span>
                       (就是上一行那个数)。
                     </div>
@@ -395,7 +395,7 @@ export function MemberPane({
                     <div
                       key={`${t.kind}-${t.target ?? "none"}-${i}`}
                       className="flex items-baseline gap-2 flex-wrap"
-                      style={{ fontSize: 12 }}
+                      style={{ fontSize: "var(--text-caption)" }}
                     >
                       <span
                         style={{ color: "var(--bone)" }}
@@ -427,7 +427,7 @@ export function MemberPane({
                     {excerpt(activity.lastMessage.excerpt, 60)} · {age(activity.lastMessage.ageMs)}
                   </>
                 ) : (
-                  <>没有落库的会话消息(它的历史里还没有任何一条)</>
+                  <>还没说过话(历史里一条都没有)</>
                 )}
               </div>
 
@@ -436,16 +436,16 @@ export function MemberPane({
                 <div
                   className="ss-meta"
                   style={{ borderTop: "1px solid var(--ink-3)", paddingTop: 6 }}
-                  title="定时器心跳(默认 10s)· 它只说「去查一下」,不携带状态"
+                  title="平台定期自动检查有没有该做的事(默认 10 秒一次)"
                 >
-                  平台兜底每 {dispatch.intervalMs / 1000}s 查一次 ·{" "}
+                  平台每 {dispatch.intervalMs / 1000} 秒自动检查一次 ·{" "}
                   {runtime === "unavailable" ? (
                     // ⚠️ 这里**不能**照抄下面那句 `lastRunAgeMs === null` 的文案:
                     // unavailable 时该字段为 null 是因为**没接上快照**,不是因为
                     // 「本进程没跑过」—— 照抄就把「读不到」说成了「没发生」。
                     <span style={{ color: "var(--amber)" }}>心跳读不到(该进程没接上运行期快照)</span>
                   ) : dispatch.lastRunAgeMs === null ? (
-                    <span>本进程还没跑过兜底检查</span>
+                    <span>启动后还没做过自动检查</span>
                   ) : (
                     <span>上一次 {age(dispatch.lastRunAgeMs)}</span>
                   )}
@@ -470,7 +470,7 @@ export function MemberPane({
         <RelationsRail
           subject={{ kind: "member", memberId: member.id }}
           context={relations}
-          title="他负责的环节"
+          title="他负责的工作项"
         />
 
         {/* ── ③ 他说了什么 —— **对话全文**(进行中 + 已完成)────────── */}
@@ -484,7 +484,7 @@ export function MemberPane({
         <div className="flex flex-col gap-1.5" style={{ borderTop: "1px solid var(--ink-3)", paddingTop: 8 }}>
           <span
             className="ss-meta flex items-center gap-1"
-            title="逐条对话线 + 选中那条线的全文(旧 → 新)"
+            title="逐条对话 + 选中那条的全文(从旧到新)"
           >
             他说了什么
             <Help id="member.conversations" />
@@ -506,7 +506,7 @@ export function MemberPane({
         <div className="flex flex-col gap-1.5" style={{ borderTop: "1px solid var(--ink-3)", paddingTop: 8 }}>
           <span
             className="ss-meta flex items-center gap-1"
-            title="按回合分组的工具调用轨迹(进行中的回合也在,标「未结束」)"
+            title="按轮分组的工具调用记录(进行中的也记,标「未结束」)"
           >
             他做了什么
             <Help id="member.turn-events" />
@@ -531,7 +531,7 @@ export function MemberPane({
             <div className="ss-note">他还没有产出的工件。</div>
           ) : (
             artifacts.map((a) => (
-              <div key={a.id} className="flex flex-col gap-0.5" style={{ fontSize: 12 }}>
+              <div key={a.id} className="flex flex-col gap-0.5" style={{ fontSize: "var(--text-caption)" }}>
                 <EntityLink
                   to={artifactLocation(a.projectId, a.id, a.workId)}
                   title={`${a.title} · ${a.id}`}
@@ -635,7 +635,7 @@ export function ConversationCard({
       ) : (
         <ul className="mt-1.5 flex flex-col gap-1">
           {messages.map((m) => (
-            <li key={m.id} className="flex gap-2 items-baseline" style={{ fontSize: 12 }}>
+            <li key={m.id} className="flex gap-2 items-baseline" style={{ fontSize: "var(--text-caption)" }}>
               <span className="ss-meta flex-none font-mono">{fmtTime(m.createdAt)}</span>
               <span className="ss-meta flex-none">{MESSAGE_KIND_LABEL[m.kind]}</span>
               <span
@@ -793,10 +793,10 @@ export function MembersSection({ projectId }: { projectId: string }) {
       <StatStrip
         items={[
           {
-            label: "在跑回合",
+            label: "在跑轮次",
             value: live.data.runningTurns,
             tone: live.data.runningTurns > 0 ? "jade" : undefined,
-            title: "此刻在这个项目里跑着的回合数(四个角色加起来)—— 来自宿主内存的忙闩,重启即清零。",
+            title: "此刻在这个项目里跑着的轮数(各角色加起来)—— 来自服务进程内存,重启即清零。",
           },
           {
             label: "未终态工作项",
@@ -804,10 +804,10 @@ export function MembersSection({ projectId }: { projectId: string }) {
             title: "open / in_progress / blocked 的工作项数(库里的真状态)。",
           },
           {
-            label: "等你回答",
+            label: "待你回答",
             value: live.data.pendingQuestions,
             tone: live.data.pendingQuestions > 0 ? "amber" : undefined,
-            title: "等甲方答的问题数 —— 它们是流水线停下来的原因。",
+            title: "还没答的问题数 —— 答复之前,相关的活会停着。",
           },
         ]}
       />

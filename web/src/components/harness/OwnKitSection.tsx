@@ -24,7 +24,7 @@ import type { OwnKitModel } from "@/components/harness/useOwnKit";
 
 const KIND_LABEL: Readonly<Record<OwnToolView["kind"], string>> = { skill: "说明 + 脚本", mcp: "MCP 服务" };
 const NOTE_KIND_LABEL: Readonly<Record<AgentNoteView["kind"], string>> = { lesson: "经验", research: "调研" };
-const BTN = { padding: "1px 6px", fontSize: 11 } as const;
+const BTN = { padding: "1px 6px", fontSize: "var(--text-caption)" } as const;
 
 function day(ms: number): string {
   return new Date(ms).toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });

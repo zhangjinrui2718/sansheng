@@ -147,7 +147,7 @@ export const ARTIFACT_KIND_TONE: Record<ArtifactKind, Tone> = {
 
 export const ARTIFACT_STATUS_LABEL: Record<ArtifactStatus, string> = {
   open: "有效",
-  accepted: "已采纳",
+  accepted: "已定稿",
   rejected: "已否决",
   superseded: "被取代",
 };
@@ -287,6 +287,53 @@ export const ROLE_LABEL: Record<ProjectRole, string> = {
   coding_worker: "工程师",
   quality_reviewer: "质检",
 };
+
+// ── 界面用词(2026-12-07)─────────────────────────────────────────
+
+/**
+ * 屏幕上的每个概念**只有一个名字**,而且用普通话。
+ *
+ * ⚠️ 这张表管的是**界面上的字**(`web/src` 里的 JSX 文本与字符串)。它不管代码里的
+ * 标识符、注释、设计文档,也不管服务端对模型说的话 —— 文档里的「收口」「排空器」是
+ * 同一批概念的内部叫法。会把词**原样带到甲方眼前**的几个出口已经跟着换成右列的词:
+ * 业务经理的提示词、提问卡与结项卡、验收标签、服务端写进决策记录的答复。
+ *
+ * 读者是 `tests/web/ui-vocabulary.test.ts`:按语法树把界面字符串逐条抽出来比对
+ * (注释不上屏,所以不算)—— 改了一处、漏了另一处,它会当场红。
+ */
+export interface UiTermRule {
+  /** 概念 */
+  readonly name: string;
+  /** 界面上用的词 */
+  readonly use: string;
+  /** 不许再上屏的写法 */
+  readonly never: RegExp;
+  /**
+   * `any` = 任何界面字符串里都不许出现。
+   * `sentence` = 只在**给人读的句子**里不许出现(JSX 文本,或含中文的字符串)——
+   * 给拉丁字母的词用:`"GET /api/harness"`、`"nav-bm-badge"` 是代码,不是句子。
+   */
+  readonly scope: "any" | "sentence";
+}
+
+export const UI_TERM_RULES: readonly UiTermRule[] = [
+  { name: "项目结束", use: "结项(同意结项 / 已结项)", never: /收口/, scope: "any" },
+  { name: "工件定稿", use: "已定稿(不是验收的「已接受」)", never: /已采纳/, scope: "any" },
+  // 标签与短句统一成「待你 X」;左栏的分组名「在等你」与徽标「等你 N」是另一回事,不在此列。
+  { name: "待你表态的四类事", use: "待你验收 / 待你回答 / 待你表态 / 待你确认", never: /等你(验收|回答|表态|确认)/, scope: "any" },
+  { name: "工作项", use: "工作项", never: /环节/, scope: "any" },
+  { name: "一轮工作", use: "轮(一轮 / 3 轮)", never: /回合/, scope: "any" },
+  { name: "平台自动派工", use: "平台自动派工 / 自动检查", never: /排空器|忙闩|兜底/, scope: "any" },
+  { name: "角色的配置", use: "角色配置", never: /[Hh]arness/, scope: "sentence" },
+  { name: "角色可用的工具", use: "可用工具", never: /工具面/, scope: "any" },
+  { name: "服务程序", use: "服务", never: /宿主/, scope: "any" },
+  {
+    name: "角色",
+    use: "业务经理 / 项目经理 / 研究员 / 工程师 / 质检(`ROLE_LABEL`)",
+    never: /(?<![A-Za-z0-9_])(bm|cw|pm|qa|wk)(?![A-Za-z0-9_])|business_manager|project_manager|research_worker|coding_worker|quality_reviewer/,
+    scope: "sentence",
+  },
+];
 
 // ── 读取器(未知值原样透出,绝不猜)────────────────────────────
 

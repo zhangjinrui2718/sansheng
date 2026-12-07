@@ -115,9 +115,9 @@ export function RoleListNav({
             aria-current={activeHere ? "true" : undefined}
             onClick={() => onSelect(r.role)}
           >
-            <span style={{ fontSize: 12 }}>{r.displayName}</span>
+            <span style={{ fontSize: "var(--text-caption)" }}>{r.displayName}</span>
             {issues > 0 && (
-              <Pill tone="cinnabar" title={`harness 有 ${issues} 处需要注意`}>
+              <Pill tone="cinnabar" title={`角色配置有 ${issues} 处需要注意`}>
                 {issues}
               </Pill>
             )}
@@ -173,7 +173,7 @@ export function RoleDetailPane({
   return (
     <article className="sansheng-card p-3 flex flex-col gap-3">
       <header className="flex items-baseline gap-2 flex-wrap">
-        <h2 className="ss-title" style={{ fontSize: 15 }}>
+        <h2 className="ss-title" style={{ fontSize: "var(--text-body-lg)" }}>
           {role.displayName}
         </h2>
         <span className="ss-meta font-mono">{role.role}</span>
@@ -219,7 +219,7 @@ export function RoleDetailPane({
 
       {/* ② 工具面:状态只读 + 勾选编辑器(2026-11-15 起有写面)。
           absent ⇒ 全集默认勾;invalid ⇒ 编辑器不给动(先恢复出厂/手改坏文件)。 */}
-      <Section title="工具面" helpId="harness.toolset">
+      <Section title="可用工具" helpId="harness.toolset">
         <div className="flex flex-col gap-2">
           <ToolSurface role={role} />
           <ToolSetAlerts role={role} />
@@ -251,13 +251,13 @@ export function HarnessManagePage({ onToolSetSaved }: { onToolSetSaved?: () => v
 
   return (
     <div className="ss-page">
-      <PageHeader title="Harness 管理" helpId="harness.card" />
+      <PageHeader title="角色配置" helpId="harness.card" />
       <DataState
-        what="harness 视图"
+        what="角色配置"
         state={remoteOf(ws.view, ws.error, ws.loading && ws.view === null)}
-        loadingLabel="正在读取 harness 视图…"
-        unavailable="读不到 harness 视图。"
-        errorNote=" —— 这是「读不到 harness 视图」,不是「角色没有提示词单元」。"
+        loadingLabel="正在读取角色配置…"
+        unavailable="读不到角色配置。"
+        errorNote=" —— 这是「读不到角色配置」,不是「角色没有提示词」。"
       >
         {(view) => {
           const selected = resolveSelectedRole(requested, view.roles);

@@ -51,10 +51,10 @@
 
   /* —— 字号阶梯(size 与 line-height 成对;--font-scale 全局可调)—— */
   --font-scale: 1;
-  --text-micro: calc(11px * var(--font-scale));
-  --text-micro--line-height: calc(15px * var(--font-scale));   /* 计数/时间戳 */
+  /* 2026-12-07:删掉 micro(11px)一档 —— 屏上最小的字就是 caption 12px。中文在 11px
+     (尤其中文等宽)已经读不清;此前 micro 定义了却零处使用,各处直接手写 10px / 11px。 */
   --text-caption: calc(12px * var(--font-scale));
-  --text-caption--line-height: calc(16px * var(--font-scale)); /* 徽标/提示 */
+  --text-caption--line-height: calc(16px * var(--font-scale)); /* 徽标/提示/计数/时间戳 */
   --text-label: calc(13px * var(--font-scale));
   --text-label--line-height: calc(18px * var(--font-scale));   /* 元数据行/表头 */
   --text-body: calc(14px * var(--font-scale));

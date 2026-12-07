@@ -56,9 +56,9 @@ export function CostSummary({ load }: { load: UsageLoad }) {
                     <span
                       className="ss-body"
                       style={{ color: "var(--bone)" }}
-                      title={`${total.toLocaleString()} token(输入 ${b.input.toLocaleString()} / 输出 ${b.output.toLocaleString()}),${b.turns} 个有花费的回合`}
+                      title={`${total.toLocaleString()} token(输入 ${b.input.toLocaleString()} / 输出 ${b.output.toLocaleString()}),${b.turns} 轮有花费`}
                     >
-                      {fmtTokens(total)} token · {b.turns} 回合
+                      {fmtTokens(total)} token · {b.turns} 轮
                     </span>
                   </div>
                 );
@@ -112,7 +112,7 @@ export function CostBreakdown({ load }: { load: UsageLoad }) {
                           {a.agentName}
                         </span>
                         <span className="ss-meta ml-auto">
-                          {fmtTokens(a.input + a.output)} token · {a.turns} 回合
+                          {fmtTokens(a.input + a.output)} token · {a.turns} 轮
                         </span>
                       </div>
                     ))}
@@ -134,7 +134,7 @@ export function CostBreakdown({ load }: { load: UsageLoad }) {
                           {a.agentName} · {a.model ?? "未知"}
                         </span>
                         <span className="ss-meta ml-auto">
-                          {fmtTokens(a.input + a.output)} token · {a.turns} 回合
+                          {fmtTokens(a.input + a.output)} token · {a.turns} 轮
                         </span>
                       </div>
                     ))}
@@ -147,10 +147,10 @@ export function CostBreakdown({ load }: { load: UsageLoad }) {
                     {u.byWork.map((w) => (
                       <div key={w.workId ?? "__platform__"} className="flex items-center gap-2">
                         <span className="ss-body" style={{ color: "var(--bone-dim)" }}>
-                          {w.workTitle ?? (w.workId === null ? "平台回合(不挂工作项)" : w.workId)}
+                          {w.workTitle ?? (w.workId === null ? "不挂工作项的花费" : w.workId)}
                         </span>
                         <span className="ss-meta ml-auto">
-                          {fmtTokens(w.input + w.output)} token · {w.turns} 回合
+                          {fmtTokens(w.input + w.output)} token · {w.turns} 轮
                         </span>
                       </div>
                     ))}

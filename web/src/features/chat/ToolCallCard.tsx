@@ -66,13 +66,13 @@ export function ToolCallCard({ block }: Props) {
       <button
         onClick={() => setOpen((v) => !v)}
         className="w-full flex items-center gap-2 px-3 py-1.5 text-left"
-        style={{ fontSize: 12 }}
+        style={{ fontSize: "var(--text-caption)" }}
       >
         <span style={{ color: isError ? "var(--cinnabar)" : "var(--bone-dim)" }}>{glyph}</span>
         <span style={{ color: isError ? "var(--cinnabar)" : "var(--bone)" }}>{tool.name}</span>
         <span
           className="ml-auto font-mono"
-          style={{ fontSize: 10, color: "var(--bone-mute)" }}
+          style={{ fontSize: "var(--text-caption)", color: "var(--bone-mute)" }}
         >
           {duration}
         </span>
@@ -80,7 +80,7 @@ export function ToolCallCard({ block }: Props) {
           <span
             className="font-mono"
             style={{
-              fontSize: 10,
+              fontSize: "var(--text-caption)",
               color: isError ? "var(--cinnabar)" : "var(--bamboo)",
               marginLeft: 6,
             }}
@@ -94,7 +94,7 @@ export function ToolCallCard({ block }: Props) {
         {tool.result === undefined && (
           <span
             className="font-mono animate-pulse-soft"
-            style={{ fontSize: 10, color: "var(--bone-mute)", marginLeft: 6 }}
+            style={{ fontSize: "var(--text-caption)", color: "var(--bone-mute)", marginLeft: 6 }}
           >
             ⏳
           </span>
@@ -103,7 +103,7 @@ export function ToolCallCard({ block }: Props) {
       {open && (
         <div
           className="px-3 py-2"
-          style={{ borderTop: "1px solid var(--ink-3)", fontSize: 12 }}
+          style={{ borderTop: "1px solid var(--ink-3)", fontSize: "var(--text-caption)" }}
         >
           {tool.args !== undefined && (
             <pre

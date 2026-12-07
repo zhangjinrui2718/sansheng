@@ -29,7 +29,7 @@
  * length。关联目标只显示 id —— 契约里只有 id,不编一个标题出来。
  */
 import { useCallback, useMemo, useState } from "react";
-import { Disclosure, EmptyState, Flag, Pill, Section } from "@/components/ui/primitives";
+import { Disclosure, EmptyState, Flag, Pill, Section, Seg } from "@/components/ui/primitives";
 import { DataState, remoteListOf, remoteOf } from "@/components/ui/DataState";
 import {
   useProjectAsks, useProjectChanges, useProjectLive, useProjectMessages,
@@ -57,9 +57,9 @@ import { CostBreakdown } from "./Cost";
  * (`platformNotices.ts` 的 `platformNoticeLabel`)—— 这里不重复名字,只解释后果。
  */
 const NOTICE_TITLE: Record<PlatformNoticeKind, string> = {
-  stop: "排空器异常停下(撞上单次回合上限 / 待办预算用尽)—— 平台到界不静默,这条是它的现场",
+  stop: "自动派工停下了(撞上单次轮数上限,或待办的尝试次数用尽)—— 平台到界不静默,这条是它的现场",
   compliance:
-    "平台叫醒的回合没留工作记录(未调 tell_client,正文也没有行首 [未播报])—— 「判断过」与「漏了」的分界",
+    "平台叫醒了一轮,但这一轮没留下工作记录 —— 分得清「判断过、没事」与「漏了没报」",
   other: "平台自己落的通知:作者不是任何角色,也不是甲方",
 };
 
@@ -132,7 +132,7 @@ function CopyPath({ text }: { text: string }) {
       <code
         style={{
           flex: 1,
-          fontSize: 12,
+          fontSize: "var(--text-caption)",
           padding: "4px 6px",
           background: "var(--ink-1)",
           border: "1px solid var(--ink-3)",
@@ -148,7 +148,7 @@ function CopyPath({ text }: { text: string }) {
       <button
         type="button"
         className="sansheng-button"
-        style={{ padding: "1px 8px", fontSize: 11 }}
+        style={{ padding: "1px 8px", fontSize: "var(--text-caption)" }}
         onClick={copy}
         title="复制这个绝对路径"
       >
@@ -246,27 +246,18 @@ export function ProjectRecords({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5 mb-2" data-role="record-filter">
-          {(
-            [
-              { key: "all", label: "全部" },
-              { key: "attention", label: "需要你动作" },
-              { key: "log", label: "记录" },
-            ] as const
-          ).map((f) => (
-            <button
-              key={f.key}
-              type="button"
-              aria-pressed={recordFilter === f.key}
-              onClick={() => setRecordFilter(f.key)}
-              className="ss-pill"
-              data-tone={recordFilter === f.key ? "jade" : "bone"}
-              style={{ cursor: "pointer" }}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+        <Seg
+          ariaLabel="平台记录的筛选"
+          mark="record-filter"
+          className="mb-2"
+          value={recordFilter}
+          onChange={setRecordFilter}
+          items={[
+            { key: "all", label: "全部" },
+            { key: "attention", label: "需要你动作" },
+            { key: "log", label: "记录" },
+          ]}
+        />
         <DataState
           what="平台记录"
           state={remoteListOf(shownRecords, noticesLoading, noticesError)}
@@ -592,7 +583,7 @@ export function ProjectRecords({
                                 <Pill tone={e.kind === "dir" ? "mute" : "bone"}>
                                   {e.kind === "dir" ? "目录" : "文件"}
                                 </Pill>
-                                <code style={{ fontSize: 12, color: "var(--bone)", wordBreak: "break-all" }}>
+                                <code style={{ fontSize: "var(--text-caption)", color: "var(--bone)", wordBreak: "break-all" }}>
                                   {e.path}
                                 </code>
                                 {e.indexed && (
@@ -622,7 +613,7 @@ export function ProjectRecords({
                               style={{ borderLeft: "2px solid var(--cinnabar)" }}
                               title={m.path}
                             >
-                              <code style={{ fontSize: 12, color: "var(--bone)", wordBreak: "break-all" }}>
+                              <code style={{ fontSize: "var(--text-caption)", color: "var(--bone)", wordBreak: "break-all" }}>
                                 {m.path}
                               </code>
                               <span className="ss-meta ml-auto">

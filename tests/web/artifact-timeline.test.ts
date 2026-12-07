@@ -266,13 +266,13 @@ describe("① 工件 = 点:20 件恰好 20 个,6 件不挂环节的也在图上"
     const html = renderTimeline();
     const ids = tagsWith(html, "data-mark-id").map((t) => attrOf(t, "data-mark-id")!);
     for (const d of DECISION_IDS) expect(ids, `决策 ${d} 没被画出来`).toContain(d);
-    // 而且它们的话要说对:不挂在任何环节上 ≠ 还没归位
-    expect(html).toContain("不挂在任何环节上");
+    // 而且它们的话要说对:不挂在任何工作项上 ≠ 还没归位
+    expect(html).toContain("不挂在任何工作项上");
     expect(html).not.toContain("还没归位");
   });
 
   it("⚠️ 页面不许再说「无环节的工件没画在图上」(那是 DAG 时代的旧话)", () => {
-    // 这条来自用户的追问:「不挂在任何环节上的工件 6 —— 这些工件是不是已经在图上面了?」
+    // 这条来自用户的追问:「不挂在任何工作项上的工件 6 —— 这些工件是不是已经在图上面了?」
     // 在换成时间轴之前,那句话是**对的**(旧 DAG 只画挂上环节的工件);换图之后
     // 它变成了**假话**,而它偏偏写在页面正文里(正是本项目最忌的那种「屏幕上说着
     // 与事实相反的话,而看起来完全正常」)。所以钉成一条负样本。
@@ -348,8 +348,8 @@ describe("② 工作项 = 跨度条:5 条,终态封口 / 未终态开口", () =>
 
   it("端点的话照实说:「收口(最后一次变更…)」/「未收口(还在推进…)」", () => {
     const html = renderTimeline();
-    expect(html).toContain("收口(最后一次变更,不是精确完成时刻)");
-    expect(html).toContain("未收口(还在推进,右端 = 此刻)");
+    expect(html).toContain("已完成(取最后一次变更的时刻)");
+    expect(html).toContain("还在推进(右端是此刻)");
     // 不许编一个精确完成时刻
     expect(html).not.toContain("完成时刻:");
   });
@@ -511,7 +511,7 @@ describe("⑨ 工件关系图(S-D:切到「工件关系」视图)", () => {
     // 旧图用 `ss-dag-node` 标节点 —— relations 视图里不该有它(那是依赖视图的事)。
     expect(countOf(html, /class="ss-dag-node"/g), "工件关系图里混进了工作项 DAG 节点").toBe(0);
     const start = html.indexOf(">工件关系图<");
-    const end = html.indexOf(">选中的环节<");
+    const end = html.indexOf(">选中的工作项<");
     expect(start, "工件关系图那一段不见了").toBeGreaterThan(-1);
     expect(end, "找不到选中的环节面板").toBeGreaterThan(start);
     const block = html.slice(start, end);
@@ -564,12 +564,12 @@ describe("⑩ 选中联动:① 或 ② 上选中的那条 = ③ 面板显示的�
   /**
    * ③ 面板那一段(`>选中的环节<` → ④ 的标题)。
    *
-   * ⚠️ 端点的锚必须带 `>` / `<`:② 的 tooltip 里逐字写着「产出环节:不挂在任何环节上」,
-   * 只按那句话切会把切片起点切到 ② 里去(`>不挂在任何环节上的工件<` 才是 ④ 的标题)。
+   * ⚠️ 端点的锚必须带 `>` / `<`:② 的 tooltip 里逐字写着「产出环节:不挂在任何工作项上」,
+   * 只按那句话切会把切片起点切到 ② 里去(`>不挂在任何工作项上的工件<` 才是 ④ 的标题)。
    */
   function panelSection(html: string): string {
-    const from = html.indexOf(">选中的环节<");
-    const to = html.indexOf(">不挂在任何环节上的工件<");
+    const from = html.indexOf(">选中的工作项<");
+    const to = html.indexOf(">不挂在任何工作项上的工件<");
     expect(from, "③ 面板不见了").toBeGreaterThan(-1);
     expect(to, "④ 那一块不见了(夹具里 6 件决策,应该一直在)").toBeGreaterThan(from);
     return html.slice(from, to);
@@ -615,7 +615,7 @@ describe("⑩ 选中联动:① 或 ② 上选中的那条 = ③ 面板显示的�
 
   it("`picked === null`(用户明确取消)⇒ 面板收起,只剩名称式提示(文案裁决 2026-11-17)", () => {
     const html = renderScreen({ picked: null, view: "timeline" });
-    expect(html).toContain("未选环节");
+    expect(html).toContain("选一条工作项查看详情");
     expect(tagById(html, "data-span-id", "w-a")).toContain('data-selected="false"');
   });
 });

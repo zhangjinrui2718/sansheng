@@ -48,10 +48,10 @@ CASES = [
         ["tests/web/entity-meta.test.ts", "tests/web/entity-spine-wiring.test.ts"],
     ),
     (
-        "M5 顶层环节谎称有父项",
+        "M5 顶层工作项谎称有父项",
         "web/src/lib/entityMeta.ts",
-        '      ? { label: "父项", value: "顶层环节", title: "没有父工作项 —— 这是一条顶层环节" }',
-        '      ? { label: "父项", value: "无", title: "没有父工作项 —— 这是一条顶层环节" }',
+        '      ? { label: "父项", value: "顶层工作项", title: "没有父工作项 —— 这是一条顶层工作项" }',
+        '      ? { label: "父项", value: "无", title: "没有父工作项 —— 这是一条顶层工作项" }',
         ["tests/web/entity-meta.test.ts"],
     ),
     (

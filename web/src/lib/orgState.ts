@@ -92,8 +92,8 @@ export function stopState(input: StopStateInput): StopState {
       key: "resumed",
       label: "正在接回",
       why:
-        `此刻${running > 0 ? `有 ${running} 个回合在跑` : "正在排空"}` +
-        (turnsAfter > 0 ? `;这条之后已经落了 ${turnsAfter} 个回合` : ""),
+        `此刻${running > 0 ? `有 ${running} 轮在跑` : "正在处理待办"}` +
+        (turnsAfter > 0 ? `;这条之后已经跑完 ${turnsAfter} 轮` : ""),
       action: "不需要你动作",
     };
   }
@@ -101,7 +101,7 @@ export function stopState(input: StopStateInput): StopState {
     return {
       key: "resumed",
       label: "已接回",
-      why: `这条之后又有 ${turnsAfter} 个回合落库`,
+      why: `这条之后又跑完了 ${turnsAfter} 轮`,
       action: "不需要你动作",
     };
   }
@@ -114,7 +114,7 @@ export function stopState(input: StopStateInput): StopState {
       key: "will_resume",
       label: "会被接回",
       why:
-        `还有 ${pending} 条可执行待办;兜底每 ${seconds(live.dispatch.intervalMs)} 重查一次` +
+        `还有 ${pending} 条可执行待办;每 ${seconds(live.dispatch.intervalMs)} 自动重查一次` +
         (live.dispatch.lastRunAgeMs !== null
           ? `(上次 ${seconds(live.dispatch.lastRunAgeMs)} 前)`
           : "(本进程还没触发过)"),
@@ -125,7 +125,7 @@ export function stopState(input: StopStateInput): StopState {
     return {
       key: "waiting_client",
       label: "在等你",
-      why: `此刻没有可执行待办,但有 ${live.pendingQuestions} 个问题等你回答`,
+      why: `此刻没有可执行待办,但有 ${live.pendingQuestions} 个问题待你回答`,
       // 「待办」页签已删(2026-10-06)—— 待答现在住在对话页右栏,指引跟着搬。
       action: "到对话页右栏「待答」回答",
     };
@@ -142,7 +142,7 @@ export function stopState(input: StopStateInput): StopState {
   if (live.openWorks === 0) {
     return {
       key: "done",
-      label: "已收口",
+      label: "已结项",
       why: "未终态工作项 0 · 可执行待办 0 —— 之后没有新的活",
       action: "不需要你动作",
     };
@@ -166,12 +166,12 @@ export function liveHeadline(live: ProjectLiveView | null): string {
   const pending = runnableTodos(live);
   const exhausted = exhaustedTodos(live);
   return [
-    `此刻:${live.runningTurns} 个回合在跑`,
+    `此刻:${live.runningTurns} 轮在跑`,
     `未终态工作项 ${live.openWorks}`,
     `可执行待办 ${pending} 条`,
     ...(exhausted > 0 ? [`预算用尽 ${exhausted} 条`] : []),
-    ...(live.pendingQuestions > 0 ? [`等你回答 ${live.pendingQuestions} 条`] : []),
-    `兜底每 ${seconds(live.dispatch.intervalMs)}${
+    ...(live.pendingQuestions > 0 ? [`待你回答 ${live.pendingQuestions} 条`] : []),
+    `每 ${seconds(live.dispatch.intervalMs)} 自动检查一次${
       live.dispatch.lastRunAgeMs !== null ? `(上次 ${seconds(live.dispatch.lastRunAgeMs)} 前)` : ""
     }`,
   ].join(" · ");

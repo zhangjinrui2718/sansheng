@@ -30,7 +30,7 @@
  */
 import { useMemo } from "react";
 import { DataState, remoteOf } from "@/components/ui/DataState";
-import { EmptyState, StatStrip } from "@/components/ui/primitives";
+import { EmptyState, Seg, StatStrip } from "@/components/ui/primitives";
 import { Help } from "@/components/ui/Help";
 import { EntityInspector } from "@/components/shell/EntityInspector";
 import { DeliveryVerdictActions } from "@/components/deliverable/DeliveryVerdictActions";
@@ -102,21 +102,17 @@ export function DeliverableBoard(props: {
         {data && <StatStrip items={headlineItems(data)} />}
       </div>
 
-      <div className="flex items-center gap-2" data-role="deliverables-view" style={{ marginBottom: 12 }}>
-        {FILTERS.map((f) => (
-          <button
-            key={f}
-            type="button"
-            aria-pressed={view === f}
-            className="ss-pill"
-            data-tone={view === f ? "jade" : "bone"}
-            style={{ cursor: "pointer" }}
-            onClick={() => pickView(f)}
-          >
-            {data ? deliverablesFilterLabel(f, data.counts) : f === "awaiting" ? "待你验收" : "全部"}
-          </button>
-        ))}
-      </div>
+      <Seg
+        ariaLabel="交付物的筛选"
+        mark="deliverables-view"
+        className="mb-3"
+        value={view}
+        onChange={pickView}
+        items={FILTERS.map((f) => ({
+          key: f,
+          label: data ? deliverablesFilterLabel(f, data.counts) : f === "awaiting" ? "待你验收" : "全部",
+        }))}
+      />
 
       {/* 飞书不通:**停住**要说得出来 —— 否则甲方只看到项目不动了。
           「读不到」不在这里出现:那属于下面的四态。 */}
@@ -137,7 +133,7 @@ export function DeliverableBoard(props: {
           rows.length === 0 ? (
             <EmptyState>
               {view === "awaiting"
-                ? "没有等你验收的交付物。"
+                ? "没有待你验收的交付物。"
                 : "这个项目还没有交付物 —— 组织交出成品时会出现在这里。"}
             </EmptyState>
           ) : (
@@ -255,7 +251,7 @@ function DeliverableCard(props: {
         <button
           type="button"
           className="sansheng-button"
-          style={{ padding: "2px 10px", fontSize: 11 }}
+          style={{ padding: "2px 10px", fontSize: "var(--text-caption)" }}
           onClick={() => props.onOpen(row.artifact.id)}
         >
           查看正文

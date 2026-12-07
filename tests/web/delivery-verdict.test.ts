@@ -7,7 +7,7 @@
  * (「已完成 / 未完成」):
  *
  *   · 还没交付      → **等业务经理**(他还没把货交出去)⇒ 不显示任何验收动作;
- *   · 已交付没表态  → **等甲方**(球在他那边)⇒ 这才是「等你验收」;
+ *   · 已交付没表态  → **等甲方**(球在他那边)⇒ 这才是「待你验收」;
  *   · 已裁决        → 显示裁决本身(可改判)。
  *
  * 把第一种渲染成第二种 = 让甲方去验收一份**没交到他手上**的东西(后端也会拒:
@@ -15,7 +15,7 @@
  * —— 真机第一条 `client_question` 就是这么被漏掉的。
  *
  * ⚠️ 还有一条只属于本页的纪律:**「还没表态」不许渲染成任何一种裁决**。
- * `verdict === null` 时必须出现「等你验收」,而**不许**出现「已接受」。
+ * `verdict === null` 时必须出现「待你验收」,而**不许**出现「已接受」。
  * 那正是这次改动要治的那句假话(`status='accepted'` 从前的语义)。
  */
 import { describe, expect, it } from "vitest";
@@ -53,16 +53,16 @@ describe("① 还没交付 ⇒ 说明等谁,且**不给**验收动作", () => {
     expect(html).not.toContain(">要改<");
   });
 
-  it("负样本:也不许说「等你验收」(那是另一种状态)", () => {
-    expect(html).not.toContain("等你验收");
+  it("负样本:也不许说「待你验收」(那是另一种状态)", () => {
+    expect(html).not.toContain("待你验收");
   });
 });
 
-describe("② 已交付、甲方没表态 ⇒ 「等你验收」+ 两个动作", () => {
+describe("② 已交付、甲方没表态 ⇒ 「待你验收」+ 两个动作", () => {
   const html = render(open({ handedOver: true }));
 
-  it("出现「等你验收」与两个按钮", () => {
-    expect(html).toContain("等你验收");
+  it("出现「待你验收」与两个按钮", () => {
+    expect(html).toContain("待你验收");
     expect(html).toContain(">接受<");
     expect(html).toContain(">要改<");
     expect(html).toContain("收不收由你说");
@@ -86,7 +86,7 @@ describe("③ 已裁决 ⇒ 显示那一条,并且保留改判入口", () => {
     const html = render(open({ handedOver: true, verdict: "accept", at: 1_700_000_000_000 }));
     expect(html).toContain("已接受");
     expect(html).toContain("可以改判");
-    expect(html).not.toContain("等你验收");
+    expect(html).not.toContain("待你验收");
   });
 
   it("要改:**理由原样显示**(那是作者唯一的输入,平台不许改写它)", () => {
@@ -118,9 +118,9 @@ describe("④ 自检:上面那几条断言真的在测不同状态(不是恒真)
 describe("⑤ 项目已收口 ⇒ **不给按钮**,而是说清这是历史事实", () => {
   const html = render(open({ handedOver: true, projectClosed: true }));
 
-  it("写「已交付 · 未被验收」,并说明收口不可逆", () => {
+  it("写「已交付 · 未被验收」,并说明结项不可撤销", () => {
     expect(html).toContain("已交付 · 未被验收");
-    expect(html).toContain("收口不可逆");
+    expect(html).toContain("结项不可撤销");
     // 去角色化措辞:「让业务经理开下一个版本」→「要接着做就再开一个版本」
     expect(html).toContain("再开一个版本");
   });
@@ -128,7 +128,7 @@ describe("⑤ 项目已收口 ⇒ **不给按钮**,而是说清这是历史事�
   it("**牙**:一个按钮都不许有(后端对收口项目一律 409 —— 兑现不了的按钮不是按钮)", () => {
     expect(html).not.toContain(">接受<");
     expect(html).not.toContain(">要改<");
-    expect(html).not.toContain("等你验收");
+    expect(html).not.toContain("待你验收");
   });
 
   it("已经裁决过的收口项目:显示那条裁决,并说明不再可改", () => {

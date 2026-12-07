@@ -195,7 +195,7 @@ describe("① 入口:成员页 harness 卡有真 <a href>,带当前角色参数"
     // ⚠️ 断言**标记形状**而不是裸词:状态行里也可能出现「Harness 管理」这样的字,
     // 裸 toContain 抓不住「入口丢了但文字还在」的退化(与 interrupt-stop 的教训同一格)。
     expect(html).toMatch(/<a[^>]*href="#\/harness\?role=research_worker"/);
-    expect(visible(html)).toContain("打开 Harness 管理");
+    expect(visible(html)).toContain("打开角色配置");
     // 地址指向真的路由(不是拼错的半个地址)
     expect(parseHash("#/harness?role=research_worker").route).toBe("harness");
   });
@@ -307,7 +307,7 @@ describe("⑤ 右列三段:单元 / 工具面 / 常量(事实全部来自共享�
     const html = renderToStaticMarkup(createElement(RoleDetailPane, detailProps()));
     const text = visible(html);
     expect(text).toContain("提示词单元");
-    expect(text).toContain("工具面");
+    expect(text).toContain("可用工具");
     expect(text).toContain("代码内常量");
     // 单元行:状态词与数字都是 PromptUnitEditor 画的(共享件),这一页只是摆
     expect(text).toContain("已加载");
@@ -353,7 +353,7 @@ describe("⑤ 右列三段:单元 / 工具面 / 常量(事实全部来自共享�
   it("页面骨架(SSR):四态壳存在,取数失败的话是「读不到」不是「没有角色」", () => {
     const html = renderToStaticMarkup(createElement(HarnessManagePage));
     // SSR 下 useEffect 不跑 ⇒ 停在 loading;这一条钉的是「页面用的是 DataState」
-    expect(html).toContain("正在读取 harness 视图");
+    expect(html).toContain("正在读取角色配置");
     // 正样本自检:同一组件喂一份 error,ReadError 的前缀必须在
     expect(html).not.toContain("这个角色没有声明任何提示词单元");
   });

@@ -163,7 +163,7 @@ describe("实体身份:邻居有地址", () => {
       route: "projects",
       params: { project: "p_1", section: "works", work: "w_0" },
     });
-    expect(cell(workMeta(work()), "父项")?.value).toBe("顶层环节");
+    expect(cell(workMeta(work()), "父项")?.value).toBe("顶层工作项");
   });
 
   it("D7:待质检(work reviewState = pending)出现「质检」格;其余状态不出现", () => {

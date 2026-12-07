@@ -48,7 +48,7 @@ export function corpusStatus(v: KnowledgeOverviewView): CorpusStatus {
       label: "索引与行不一致",
       detail:
         `语料行 ${v.chunks} 条 ≠ 索引 ${v.ftsRows} 条 —— 索引损坏(不是「没数据」);` +
-        "重启或下一回合边界重建即可收回一致。",
+        "重启或下一轮结束时重建即可收回一致。",
     };
   }
   if (v.chunks === 0) {
@@ -56,7 +56,7 @@ export function corpusStatus(v: KnowledgeOverviewView): CorpusStatus {
       level: "empty",
       label: "还没有语料",
       detail:
-        "还没有可索引的来源(工件 / 对话正文),或宿主刚起来还没扫;" +
+        "还没有可索引的来源(工件 / 对话正文),或服务刚启动、还没扫到;" +
         "索引由平台自动做,不用手动触发。",
     };
   }
@@ -68,7 +68,7 @@ export function corpusStatus(v: KnowledgeOverviewView): CorpusStatus {
       label: pending > 0 ? `${pending} 条来源还没进语料` : "语料落后于来源",
       detail:
         `上次索引 ${v.lastIndexedAt === null ? "未知" : fmtSpan(v.at - v.lastIndexedAt)}前` +
-        `(落后 ${lag})—— 不是故障,下一回合边界或重启会补上;持续不降才是机制没在跑。`,
+        `(落后 ${lag})—— 不是故障,下一轮结束时或重启后会补上;持续不降才是机制没在跑。`,
     };
   }
   return {

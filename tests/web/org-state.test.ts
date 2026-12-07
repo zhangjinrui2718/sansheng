@@ -94,7 +94,7 @@ describe("stopState · 停止推进的五档判据", () => {
   it("这条之后又落了回合 ⇒ 已接回(判据是**回合**,不是任何消息)", () => {
     const s = stopState({ ...base, live: live({ openWorks: 1 }), turnsAfter: 3 });
     expect(s.key).toBe("resumed");
-    expect(s.why).toContain("又有 3 个回合");
+    expect(s.why).toContain("又跑完了 3 轮");
   });
 
   it("还有可执行待办 ⇒ **会被接回**(兜底定时器每 10 s 重查),且判据里带上心跳", () => {
@@ -180,7 +180,7 @@ describe("orgRuntime · 两类记录分组 + 接回判据只认回合", () => {
     const r = orgRuntime({ messages: rows, live: live({ runningTurns: 0, openWorks: 1 }) });
     expect(r.stops).toHaveLength(1);
     expect(r.stops[0]!.state.key).toBe("resumed");
-    expect(r.stops[0]!.state.why).toContain("又有 1 个回合");
+    expect(r.stops[0]!.state.why).toContain("又跑完了 1 轮");
   });
 
   it("⚠️ 合规告警**不带状态**:它原样分组,不做任何派生", () => {
@@ -218,19 +218,19 @@ describe("liveHeadline · 「此刻」那一行", () => {
   it("⚠️ 读不到时明写读不到(不许渲染成空闲)", () => {
     const t = liveHeadline(null);
     expect(t).toContain("读不到");
-    expect(t).not.toContain("0 个回合在跑");
+    expect(t).not.toContain("0 轮在跑");
   });
 
   it("读得到时给齐四件事实,预算用尽/等你答只在真有时才出现", () => {
     const t = liveHeadline(live({ runningTurns: 1, openWorks: 2, pendingQuestions: 0 }));
-    expect(t).toContain("1 个回合在跑");
+    expect(t).toContain("1 轮在跑");
     expect(t).toContain("未终态工作项 2");
-    expect(t).toContain("兜底每 10s");
+    expect(t).toContain("每 10s 自动检查");
     expect(t).not.toContain("预算用尽");
-    expect(t).not.toContain("等你回答");
+    expect(t).not.toContain("待你回答");
 
     const t2 = liveHeadline(live({ agents: [agent({ exhaustedTodos: 2 })], pendingQuestions: 1 }));
     expect(t2).toContain("预算用尽 2 条");
-    expect(t2).toContain("等你回答 1 条");
+    expect(t2).toContain("待你回答 1 条");
   });
 });

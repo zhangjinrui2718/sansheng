@@ -211,8 +211,10 @@ describe("③ 页面:导航、路由、飞书链接", () => {
 
   it("⚠️ 详情页的分段页签上有「交付物 · N」(只有待验收非零时),页签是真链接", () => {
     const s = source("features/projects/ProjectDetailPage.tsx");
-    expect(s).toMatch(/\{s === "deliverables" && awaiting > 0 && \(\s*<span data-role="section-badge"> \{awaiting\}<\/span>/);
-    expect(s).toContain('href={toHash(toProjectSection(projectId, s))}');
+    // 2026-12-07:页签改用分段控件 `Seg`。角标与「只有非零才给」的条件绑在一起写进 items ——
+    // 只查 "awaiting" 会命中别处,角标被摘掉也照样绿。渲染层的行为在 tests/web/ui-floor.test.ts ④。
+    expect(s).toMatch(/badge: s === "deliverables" && awaiting > 0 \? awaiting : undefined/);
+    expect(s).toContain('hrefOf={(s) => toHash(toProjectSection(projectId, s))}');
     expect(s).toContain("{section === \"deliverables\" && <DeliverablesSection projectId={projectId} />}".replace(/\\"/g, '"'));
   });
 
@@ -291,7 +293,7 @@ describe("③ 页面:导航、路由、飞书链接", () => {
 
 // ── ④ 裁决态那一行:一份判据,两页同调(2026-12-07 评审补)────────────────
 //
-// 评审实测(已收口的真机库副本):「交付物」页写「未验收 · 项目已收口」、不给按钮;
+// 评审实测(已收口的真机库副本):「交付物」页写「未验收 · 项目已结项」、不给按钮;
 // 「工件」页对**同一份东西**写「待你验收」并给「验收」,点开是「接受 / 要改」的表单 ——
 // 而服务端计数是 0、点了必回 409。根因:两页只共用了 `deliverableStateOf`(它不看
 // `projectClosed`),「给不给按钮」各写各的。⇒ 那一行说什么 / 什么颜色 / 能不能表态收成一份。
@@ -301,10 +303,10 @@ describe("④ 裁决态那一行:说什么 / 什么颜色 / 能不能表态,只�
     acceptance: { handedOver: true, verdict: null, note: null, at: null, projectClosed: true },
   });
 
-  it("已收口 + 没验收 ⇒ 如实说「未验收 · 项目已收口」、中性色、不能表态(不是「待你验收」)", () => {
+  it("已收口 + 没验收 ⇒ 如实说「未验收 · 项目已结项」、中性色、不能表态(不是「待你验收」)", () => {
     const v = deliverableVerdictOf(closedAwaiting);
     expect(v).not.toBeNull();
-    expect(v!.label).toBe("未验收 · 项目已收口");
+    expect(v!.label).toBe("未验收 · 项目已结项");
     expect(v!.color).toBe("var(--text-3)");
     expect(v!.open, "验收接口在收口项目上一律 409 ⇒ 入口必须是关的").toBe(false);
   });
@@ -349,9 +351,9 @@ describe("④ 裁决态那一行:说什么 / 什么颜色 / 能不能表态,只�
     expect(flow).toContain("verdict !== null && verdict.open && (");
     expect(flow).not.toContain('label === "待你验收"');
     // 那句话只许有一处定义(判据层):页面里再写一遍就是第二份说法。
-    expect(flow).not.toContain("未验收 · 项目已收口");
-    expect(board).not.toContain("未验收 · 项目已收口");
-    expect(source("entities/deliverables.ts")).toContain('label: "未验收 · 项目已收口"');
+    expect(flow).not.toContain("未验收 · 项目已结项");
+    expect(board).not.toContain("未验收 · 项目已结项");
+    expect(source("entities/deliverables.ts")).toContain('label: "未验收 · 项目已结项"');
     // 颜色也读这一份(已收口那一档不是「等你做的事」,不该用等验收的品牌色)。
     expect(board).toContain('verdict?.color ?? "var(--text-3)"');
   });
@@ -362,8 +364,8 @@ describe("④ 裁决态那一行:说什么 / 什么颜色 / 能不能表态,只�
     // 已收口 ⇒ 不说「等你验收」,给的是中性标签(标签文字来自判据层,这里不另写一遍)。
     expect(works).toContain("closedAwaiting ? (");
     expect(works).toContain("{closedVerdict}");
-    expect(works).not.toContain("未验收 · 项目已收口");
+    expect(works).not.toContain("未验收 · 项目已结项");
     // 「等你验收」那一支必须排在 closedAwaiting 之后(否则已收口的项目照旧说「等你验收」)。
-    expect(works.indexOf("closedAwaiting ? (")).toBeLessThan(works.indexOf('"等你验收" : "未交付"'));
+    expect(works.indexOf("closedAwaiting ? (")).toBeLessThan(works.indexOf('"待你验收" : "未交付"'));
   });
 });

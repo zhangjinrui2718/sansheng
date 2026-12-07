@@ -106,16 +106,16 @@ export function MemberCard({
           ⚠️ 实时点**不在这里**:状态行(TurnStatus)紧贴其下,点在那一份 ——
           同一个事实两处画,迟早一处漂(运行/读不到的三态由它唯一承担)。 */}
       <div className="flex items-center gap-1.5 flex-wrap">
-        <span style={{ fontSize: 13, color: "var(--bone)", fontWeight: 500 }}>
+        <span style={{ fontSize: "var(--text-label)", color: "var(--bone)", fontWeight: 500 }}>
           {ROLE_LABEL[member.role]}
         </span>
         {debt > 0 && (
-          <Pill tone="cinnabar" title={`欠 ${debt} 件:在做的活 + 排空器要叫醒的待办(两来源有重叠)`}>
+          <Pill tone="cinnabar" title={`欠 ${debt} 件:手上在做的活 + 等它接手的待办(两处有重叠)`}>
             {debt}
           </Pill>
         )}
         {issues > 0 && (
-          <Pill tone="cinnabar" title={`harness 有 ${issues} 处要注意(配置问题,不是它手上的活)`}>
+          <Pill tone="cinnabar" title={`角色配置有 ${issues} 处要注意(不是它手上的活)`}>
             {issues}
           </Pill>
         )}
@@ -123,7 +123,7 @@ export function MemberCard({
       </div>
 
       {/* ── 状态行:三态判据的唯一落点(TurnStatus,与面板共用)────── */}
-      <div className="flex items-center gap-1.5 flex-wrap" style={{ fontSize: 12 }}>
+      <div className="flex items-center gap-1.5 flex-wrap" style={{ fontSize: "var(--text-caption)" }}>
         <TurnStatus runtime={runtime} activity={activity} age={age} />
         {running !== null && (
           <span className="ss-meta">· {triggerText(running.trigger)}</span>
@@ -144,7 +144,7 @@ export function MemberCard({
       {activity !== null && activity.currentWorks.length > 0 && (
         <div className="flex flex-col gap-0.5">
           {activity.currentWorks.map((w) => (
-            <div key={w.id} className="flex items-baseline gap-2 flex-wrap" style={{ fontSize: 12 }}>
+            <div key={w.id} className="flex items-baseline gap-2 flex-wrap" style={{ fontSize: "var(--text-caption)" }}>
               <Pill tone={w.status === "in_progress" ? "jade" : undefined} title={w.id}>
                 {w.status === "in_progress" ? "在做" : w.status}
               </Pill>
@@ -159,7 +159,7 @@ export function MemberCard({
       {/* ── 欠什么 / 待办 / 最后动作(只有非零与非空才占版面)───────── */}
       {facts.length > 0 && <div className="ss-meta">{facts.join(" · ")}</div>}
       {activity !== null && todoCount > 0 && (
-        <div className="ss-meta">排空器要叫醒 {todoCount} 件待办</div>
+        <div className="ss-meta">还有 {todoCount} 件待办等它接手</div>
       )}
       {exhausted > 0 && (
         <div className="ss-meta" title="预算用尽的条目不在 runnable 里 —— 这是「卡住」,不是「欠着」">

@@ -26,8 +26,9 @@ MUTATIONS = [
      '? "说说你想做什么 —— 业务经理会和你对齐"'),
     # M2b:人格漏回左栏项目列表的标题(左栏是工作台里单列的那一个文件)
     ("web/src/components/shell/HistoryRail.tsx",
-     '<span style={{ fontSize: 12, color: "var(--bone-dim)" }}>项目</span>',
-     '<span style={{ fontSize: 12, color: "var(--bone-dim)" }}>业务经理的项目</span>'),
+     # (2026-12-07 随迁锚点:字号 12 → var(--text-caption),字号下限抬到 12px 那一批)
+     '<span style={{ fontSize: "var(--text-caption)", color: "var(--bone-dim)" }}>项目</span>',
+     '<span style={{ fontSize: "var(--text-caption)", color: "var(--bone-dim)" }}>业务经理的项目</span>'),
     # M3:工作记录悬停漏回
     ("web/src/features/chat/MessageList.tsx",
      'title="决定「不值得打扰你」时留下的现场"',

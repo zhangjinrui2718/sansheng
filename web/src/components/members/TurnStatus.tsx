@@ -65,8 +65,8 @@ export function TurnStatus({
     );
   }
   return (
-    <span className="ss-meta" title="没有回合在跑 ≠ 它没事 · 看手上的活与待办">
-      此刻没有回合在跑
+    <span className="ss-meta" title="没在跑 ≠ 手上没活 · 看它欠着什么">
+      此刻没在跑
     </span>
   );
 }

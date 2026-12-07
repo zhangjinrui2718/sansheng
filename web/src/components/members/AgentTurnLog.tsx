@@ -84,14 +84,14 @@ export function AgentTurnLogBody({
       {(rows) =>
         rows.length === 0 ? (
           <div className="ss-note">
-            {`${agentName}还没有留下过执行轨迹(只有发生过工具调用、故障或超时标记的回合才会有一行)。`}
+            {`${agentName}还没有留下记录(只有调用过工具、出过故障或超时的轮次才会有一行)。`}
           </div>
         ) : (
           <details className="ss-disclosure">
             {/* 默认收起(与「已说完的」同一条理由):面板一屏还有别的块,
                 铺开会把结构淹掉;**计数永远可见**(点开之前就知道有几回合)。 */}
             <summary>
-              {`展开看轨迹 · ${rows.length} 个回合 / ${toolTotal} 次工具` +
+              {`展开看记录 · ${rows.length} 轮 / ${toolTotal} 次工具调用` +
                 (failedTotal > 0 ? ` / ${failedTotal} 次失败` : "") +
                 (openTotal > 0 ? ` / ${openTotal} 个未结束` : "")}
             </summary>
@@ -115,7 +115,7 @@ function TurnEventCard({ turn }: { turn: AgentTurnView }) {
   const failed = turn.events.filter((e) => e.kind === "tool" && e.isError).length;
   return (
     <article className="sansheng-card p-2.5" style={{ borderColor: "var(--ink-3)" }}>
-      <div className="flex items-baseline gap-2 flex-wrap" style={{ fontSize: 12 }}>
+      <div className="flex items-baseline gap-2 flex-wrap" style={{ fontSize: "var(--text-caption)" }}>
         <span className="ss-meta font-mono">{fmtTime(turn.createdAt)}</span>
         <Pill tone={failed > 0 ? "cinnabar" : "mute"}>
           {`${turn.events.filter((e) => e.kind === "tool").length} 次工具` +
@@ -133,7 +133,7 @@ function TurnEventCard({ turn }: { turn: AgentTurnView }) {
       )}
       <div
         className="flex flex-col gap-0.5"
-        style={{ marginTop: 6, fontSize: 12, lineHeight: 1.7 }}
+        style={{ marginTop: 6, fontSize: "var(--text-caption)", lineHeight: 1.7 }}
       >
         {turn.events.map((e) => (
           <TurnEventLine key={e.seq} event={e} />

@@ -50,7 +50,7 @@ export function HistoryRail(props: {
         className="flex items-center justify-between px-3 py-2 flex-none"
         style={{ borderBottom: "1px solid var(--ink-3)" }}
       >
-        <span style={{ fontSize: 12, color: "var(--bone-dim)" }}>项目</span>
+        <span style={{ fontSize: "var(--text-caption)", color: "var(--bone-dim)" }}>项目</span>
       </div>
 
       <div className="flex-1 overflow-y-auto p-1.5 flex flex-col gap-1">
@@ -67,7 +67,7 @@ export function HistoryRail(props: {
               background: "var(--ink-2)",
               border: "1px solid var(--cinnabar)",
               color: "var(--cinnabar)",
-              fontSize: 11,
+              fontSize: "var(--text-caption)",
             }}
           >
             加载失败: {error.message}
@@ -80,7 +80,7 @@ export function HistoryRail(props: {
           <div key={group.key}>
             <div
               className="px-2 pt-2 pb-0.5 flex items-baseline gap-1.5"
-              style={{ fontSize: 11, color: "var(--bone-mute)" }}
+              style={{ fontSize: "var(--text-caption)", color: "var(--bone-mute)" }}
               data-rail-group={group.key}
             >
               {group.label}
@@ -139,7 +139,7 @@ function ProjectNode(props: {
           <div className="flex items-center justify-between gap-2">
             <span
               className="font-serif truncate"
-              style={{ fontSize: 13, color: "var(--bone)", letterSpacing: ".04em" }}
+              style={{ fontSize: "var(--text-label)", color: "var(--bone)", letterSpacing: ".04em" }}
             >
               {p.name}
             </span>
@@ -156,7 +156,7 @@ function ProjectNode(props: {
                 }}
               />
               {pending > 0 && (
-                <Pill tone="amber" title={`${p.name} 有 ${pending} 个问题等你回答`}>
+                <Pill tone="amber" title={`${p.name} 有 ${pending} 个问题待你回答`}>
                   待答 {pending}
                 </Pill>
               )}

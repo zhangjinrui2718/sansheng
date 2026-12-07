@@ -277,7 +277,7 @@ export function sessionOfEvent(e: { sessionId?: unknown }): string {
   if (typeof e.sessionId === "string" && e.sessionId !== "") return e.sessionId;
   throw new Error(
     "事件缺 sessionId:契约里消息类事件的 sessionId 必填(shared/types/platform.ts 的 ServerEvent)。" +
-      "夹具漏填或版本错配 —— 当成「同一条对话」会让按对话收口的判据全空,所以这里不降级。",
+      "夹具漏填或版本错配 —— 当成「同一条对话」会让按对话归并的判据全空,所以这里不降级。",
   );
 }
 

@@ -183,7 +183,7 @@ export function AgentConversationBody({
     <div className="flex flex-col gap-2">
       {/* ── 进行中:WS 在飞轮 ─────────────────────────────────────── */}
       <div className="flex flex-col gap-1">
-        <div className="ss-section" style={{ fontSize: 12 }}>
+        <div className="ss-section" style={{ fontSize: "var(--text-caption)" }}>
           正在说什么
           <span className="ss-meta" style={{ marginLeft: 6 }}>
             {live.length === 0 ? "此刻没有正在流的回复" : `${live.length} 轮正在流`}
@@ -204,7 +204,7 @@ export function AgentConversationBody({
 
       {/* ── 已说完的:库里那个回合的正文 ─────────────────────────── */}
       <div className="flex flex-col gap-1">
-        <div className="ss-section" style={{ fontSize: 12 }}>
+        <div className="ss-section" style={{ fontSize: "var(--text-caption)" }}>
           已说完的
           <span className="ss-meta" style={{ marginLeft: 6 }}>
             {convState.kind === "error"
@@ -248,7 +248,7 @@ export function AgentConversationBody({
                           onClick={() => onSelectSession(l.sessionId)}
                           style={{
                             padding: "2px 8px",
-                            fontSize: 12,
+                            fontSize: "var(--text-caption)",
                             cursor: "pointer",
                             borderColor: on ? "var(--jade)" : "var(--ink-3)",
                           }}
@@ -285,7 +285,7 @@ export function AgentConversationBody({
                         className="sansheng-card p-2.5"
                         style={{ borderColor: "var(--ink-3)" }}
                       >
-                        <div className="flex items-baseline gap-2 flex-wrap" style={{ fontSize: 12 }}>
+                        <div className="flex items-baseline gap-2 flex-wrap" style={{ fontSize: "var(--text-caption)" }}>
                           <span className="ss-meta font-mono">{fmtTime(m.createdAt)}</span>
                           <Pill tone={m.agentId === null ? "mute" : "jade"}>
                             {m.agentId === null ? MESSAGE_KIND_LABEL.user : MESSAGE_KIND_LABEL.assistant}
@@ -322,13 +322,13 @@ function LiveTurn({ turn, lines }: { turn: Turn; lines: readonly AgentConversati
   const line = lines.find((l) => l.sessionId === turn.sessionId) ?? null;
   return (
     <article className="sansheng-card p-2.5" style={{ borderColor: "var(--jade)" }}>
-      <div className="flex items-baseline gap-2 flex-wrap" style={{ fontSize: 12 }}>
+      <div className="flex items-baseline gap-2 flex-wrap" style={{ fontSize: "var(--text-caption)" }}>
         <Pill tone="jade">正在说</Pill>
         <span className="ss-meta font-mono">{fmtTime(turn.startedAt)}</span>
         <span className="ss-meta">
           {line !== null
             ? `在「${lineLabel(line)}」那条线上`
-            : "这一轮还没落库(回合结束后会出现在下面「已说完的」里)"}
+            : "这一轮还没保存下来(结束后会出现在下面「已说完的」里)"}
         </span>
       </div>
       {text.trim() === "" ? (

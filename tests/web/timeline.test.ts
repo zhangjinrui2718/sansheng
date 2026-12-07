@@ -450,7 +450,8 @@ describe("⑥ 泳道名截断与时间域密度(2026-10-06 看真机渲染图后
     // 逐字符求和 ⇒ 混合串 = 两段之和 + 那个空格(`textWidthPx` 是可加的,这条
     // 钉的是「两部分都真的被算进去了」而不是「算了其中一段」)
     expect(mixed).toBeGreaterThan(parts);
-    expect(mixed).toBeLessThan(parts + 7);
+    // 那个空格按 7px 计(2026-12-07 字号下限抬到 12px,估算是 12 / 7;此前 11 / 6.5)
+    expect(mixed).toBeLessThan(parts + 8);
   });
 
   it("真机跨度(31 分钟)**不许**被撑成 1 小时(那会左右各空掉四分之一)", () => {

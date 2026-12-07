@@ -278,7 +278,7 @@ export function workMeta(
       title: "负责人 id:" + w.assigneeAgentId,
     },
     w.parentWorkId === null
-      ? { label: "父项", value: "顶层环节", title: "没有父工作项 —— 这是一条顶层环节" }
+      ? { label: "父项", value: "顶层工作项", title: "没有父工作项 —— 这是一条顶层工作项" }
       : {
           label: "父项",
           links: [

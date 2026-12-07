@@ -70,12 +70,12 @@ describe("① 板渲染全部成员,与选中无关(本波的灵魂判据)", () 
     expect((html.match(/aria-expanded="false"/g) ?? []).length).toBe(2);
   });
 
-  it("在跑的成员卡带「在跑 · 已跑」;没跑的说「此刻没有回合在跑」(不是「空闲」)", () => {
+  it("在跑的成员卡带「在跑 · 已跑」;没跑的说「此刻没在跑」(不是「空闲」)", () => {
     const acts = (id: string) =>
       id === WK.id ? activity(id, { turn: { elapsedMs: 65_000, trigger: { kind: "user" } } }) : activity(id);
     const html = board([BM, WK], null, acts);
     expect(html).toContain("在跑 · 已跑");
-    expect(html).toContain("此刻没有回合在跑");
+    expect(html).toContain("此刻没在跑");
     expect(html).not.toContain("空闲");
   });
 });
@@ -93,7 +93,7 @@ describe("② 卡上的三态纪律(与面板同一份 TurnStatus)", () => {
   it("还没拿到快照 ⇒ 「正在读取运行态…」(连「读不到」都还不能断言)", () => {
     const html = board([WK], null, () => null, "host");
     expect(html).toContain("正在读取运行态…");
-    expect(html).not.toContain("此刻没有回合在跑");
+    expect(html).not.toContain("此刻没在跑");
   });
 });
 

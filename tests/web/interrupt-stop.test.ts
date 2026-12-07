@@ -254,7 +254,7 @@ describe("ChatComposer · 停止按钮", () => {
       }),
     );
     expect(html).not.toContain("就绪");
-    expect(html).toContain("有回合在跑");
+    expect(html).toContain("还在处理");
   });
 });
 

@@ -44,7 +44,7 @@ export function ClientQuestionCard({
     const ok = await answerQuestion(q.id, value);
     setBusy(false);
     if (ok) setDone(true);
-    else setFailed("没能提交答案 —— 答案没有落库,请重试。");
+    else setFailed("没能提交答案 —— 答案没有保存下来,请重试。");
   }
 
   // ── D6:收口提议卡(intent="close")──────────────────────────────
@@ -61,8 +61,8 @@ export function ClientQuestionCard({
               {q.projectName}
             </Pill>
           )}
-          <Pill tone="amber" title="收口不可逆 —— 同意必须来自你点的那一下">
-            收口提议
+          <Pill tone="amber" title="结项不可撤销 —— 同意必须来自你点的那一下">
+            结项提议
           </Pill>
           {/* v5 去角色化(2026-11-20):甲方对话面只有一个声音,提问者名字不进卡
               (它是哪位内部角色,成员页看得到;原始字段里保留 askedByAgentId)。 */}
@@ -76,7 +76,7 @@ export function ClientQuestionCard({
 
         {done ? (
           <div className="mt-2">
-            <Pill tone="bamboo">已表态 · 已落成决策工件</Pill>
+            <Pill tone="bamboo">已表态 · 已记录</Pill>
           </div>
         ) : (
           <div className="mt-2 flex flex-col gap-1.5">
@@ -84,7 +84,7 @@ export function ClientQuestionCard({
               <button
                 type="button"
                 className="sansheng-button-primary"
-                style={{ padding: "4px 12px", fontSize: 12 }}
+                style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true);
@@ -95,19 +95,19 @@ export function ClientQuestionCard({
                     // 左栏分组 / 项目页计数靠 projectsRevision 重拉(同意后收口门放行)。
                     void useProjectsStore.getState().loadProjects();
                   } catch {
-                    setFailed("没能提交表态 —— 没有落库,请重试。");
+                    setFailed("没能提交表态 —— 表态没有保存下来,请重试。");
                   } finally {
                     setBusy(false);
                   }
                 }}
-                title="同意后这个项目可以收口(project_close 放行)"
+                title="同意后项目才会结项;结项不可撤销"
               >
-                同意收口
+                同意结项
               </button>
               <button
                 type="button"
                 className="sansheng-button"
-                style={{ padding: "4px 12px", fontSize: 12 }}
+                style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true);
@@ -117,14 +117,14 @@ export function ClientQuestionCard({
                     setDone(true);
                     void useProjectsStore.getState().loadProjects();
                   } catch {
-                    setFailed("没能提交表态 —— 没有落库,请重试。");
+                    setFailed("没能提交表态 —— 表态没有保存下来,请重试。");
                   } finally {
                     setBusy(false);
                   }
                 }}
-                title="先不收:项目继续,哪里不满意直接在对话里说"
+                title="先不结项:项目继续,哪里不满意直接在对话里说"
               >
-                先不收
+                先不结项
               </button>
             </div>
             {failed !== null && <RedMeta>{failed}</RedMeta>}
@@ -177,7 +177,7 @@ export function ClientQuestionCard({
               key={opt}
               type="button"
               className="sansheng-button"
-              style={{ padding: "2px 8px", fontSize: 11 }}
+              style={{ padding: "2px 8px", fontSize: "var(--text-caption)" }}
               title="填进下面的输入框,可以再补充说明"
               onClick={() => setText(opt)}
             >
@@ -204,7 +204,7 @@ export function ClientQuestionCard({
               border: "1px solid var(--ink-3)",
               borderRadius: 6,
               padding: "6px 8px",
-              fontSize: 13,
+              fontSize: "var(--text-label)",
               color: "var(--bone)",
               outline: "none",
               resize: "vertical",
@@ -214,7 +214,7 @@ export function ClientQuestionCard({
           <div className="flex items-center gap-2">
             <button
               className="sansheng-button-primary"
-              style={{ padding: "4px 12px", fontSize: 12 }}
+              style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
               disabled={busy || text.trim().length === 0}
               onClick={() => void submit()}
             >

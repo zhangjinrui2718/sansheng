@@ -185,7 +185,7 @@ export function ProjectOverview({
                     client-question.closed:终态项目被待答队列排除,但工件原样在)。 */}
                 {(detail.status === "done" || detail.status === "abandoned") && (
                   <div className="ss-meta">
-                    项目已收口 · 提问不再等答复
+                    项目已结项 · 提问不再等答复
                     <Help id="client-question.closed" />
                   </div>
                 )}

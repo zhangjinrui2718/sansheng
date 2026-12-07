@@ -339,7 +339,7 @@ export function ChatSurface(props: {
           {/* 这条对话的标题(项目对话 = 项目名 / 交付对话 = 交付物标题 / 其余 = 第一句话)。 */}
           <span
             className="truncate"
-            style={{ fontSize: 13, color: "var(--bone)" }}
+            style={{ fontSize: "var(--text-label)", color: "var(--bone)" }}
             data-role="conversation-title"
           >
             {heading}
@@ -350,7 +350,7 @@ export function ChatSurface(props: {
               href={projectHref}
               title="项目详情:最要紧的事 / 工作项 / 工件 / 交付物 / 成员 / 记录"
               style={{
-                fontSize: 11, color: "var(--cyan)",
+                fontSize: "var(--text-caption)", color: "var(--cyan)",
                 textDecoration: "underline dotted", flex: "none",
               }}
               data-role="conversation-project-link"
@@ -374,7 +374,7 @@ export function ChatSurface(props: {
           {interruptible && (
             <button
               className="sansheng-button"
-              style={{ padding: "2px 8px", fontSize: 11 }}
+              style={{ padding: "2px 8px", fontSize: "var(--text-caption)" }}
               onClick={sendInterrupt}
               title={
                 liveCount > 0
@@ -397,7 +397,7 @@ export function ChatSurface(props: {
             gap: "2px 8px",
             borderBottom: "1px solid var(--ink-3)",
             background: "var(--ink-2)",
-            fontSize: 12,
+            fontSize: "var(--text-caption)",
           }}
           data-role="project-now"
         >
@@ -442,7 +442,7 @@ export function ChatSurface(props: {
         <div
           className="flex-none"
           style={{
-            padding: "6px 16px", fontSize: 11, lineHeight: "1.6",
+            padding: "6px 16px", fontSize: "var(--text-caption)", lineHeight: "1.6",
             color: "var(--bone-dim)",
             background: "var(--ink-1)",
             borderBottom: "1px solid var(--ink-3)",
@@ -474,7 +474,7 @@ export function ChatSurface(props: {
         <RedNote
           className="flex-none"
           style={{
-            padding: "6px 16px", fontSize: 11, lineHeight: "1.6",
+            padding: "6px 16px", fontSize: "var(--text-caption)", lineHeight: "1.6",
             background: "var(--ink-1)", borderBottom: "1px solid var(--ink-3)",
           }}
         >
@@ -495,7 +495,7 @@ export function ChatSurface(props: {
           <RedNote
             className="flex-none"
             style={{
-              padding: "6px 16px", fontSize: 11, lineHeight: "1.6",
+              padding: "6px 16px", fontSize: "var(--text-caption)", lineHeight: "1.6",
               background: "var(--ink-1)", borderBottom: "1px solid var(--ink-3)",
             }}
             data-role="send-failed"
@@ -514,7 +514,7 @@ export function ChatSurface(props: {
         <div
           className="flex-none"
           style={{
-            padding: "4px 16px", fontSize: 11, lineHeight: "1.6",
+            padding: "4px 16px", fontSize: "var(--text-caption)", lineHeight: "1.6",
             color: "var(--bone-dim)",
             borderTop: "1px solid var(--ink-3)",
           }}
@@ -532,7 +532,7 @@ export function ChatSurface(props: {
         <div
           className="flex-none"
           style={{
-            padding: "4px 16px", fontSize: 11, lineHeight: "1.6",
+            padding: "4px 16px", fontSize: "var(--text-caption)", lineHeight: "1.6",
             color: "var(--bone-dim)",
             borderTop: "1px solid var(--ink-3)",
           }}
@@ -658,7 +658,7 @@ function ElapsedSince({ streaming }: { streaming: boolean }) {
   const sec = Math.max(0, Math.round((now - since) / 1000));
   const text = sec < 60 ? `${sec} 秒` : `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
   return (
-    <span className="sansheng-text-mute" style={{ fontSize: 10 }} title="这一轮已经跑了多久">
+    <span className="sansheng-text-mute" style={{ fontSize: "var(--text-caption)" }} title="这一轮已经跑了多久">
       {text}
     </span>
   );

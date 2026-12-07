@@ -38,7 +38,7 @@ export function ArtifactTextBody({ artifactId }: { artifactId: string }) {
   }
   return (
     <>
-      <div className="ss-section" style={{ fontSize: 12 }}>
+      <div className="ss-section" style={{ fontSize: "var(--text-caption)" }}>
         正文
       </div>
       {/* 索引漂移:一行提示(不是错误、不阻止阅读)—— 见 ContentDriftNote.tsx */}
@@ -53,7 +53,7 @@ export function ArtifactTextBody({ artifactId }: { artifactId: string }) {
           background: "var(--ink-1)",
           border: "1px solid var(--ink-3)",
           borderRadius: 6,
-          fontSize: 13,
+          fontSize: "var(--text-label)",
         }}
       >
         <Markdown text={data.content} />

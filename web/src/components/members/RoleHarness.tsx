@@ -292,7 +292,7 @@ export function HarnessRolePane({
 
       {/* ③ 提示词单元:这一块才是用户在找的东西,所以它排在常量前面 */}
       <div className="flex flex-col">
-        <div className="ss-section" style={{ fontSize: 12 }}>
+        <div className="ss-section" style={{ fontSize: "var(--text-caption)" }}>
           提示词单元 · 可编辑
         </div>
         {role.promptUnits.length === 0 ? (
@@ -314,7 +314,7 @@ export function HarnessRolePane({
 
       {/* ④ 改不了的东西折起来 —— 它们重要,但不该占首屏。
           两段共用 `harness/Blocks.tsx`:管理页把它们**摊开**成两节,这里**折起来**。 */}
-      <Disclosure summary={`工具面与代码内常量(改不了)· 能力 ${role.ceiling.length} 项`}>
+      <Disclosure summary={`可用工具与内置常量(改不了)· 能力 ${role.ceiling.length} 项`}>
         <RoleConstants role={role} />
         <ToolSurface role={role} />
       </Disclosure>
@@ -416,19 +416,19 @@ export function RoleHarnessDisclosure({
    */
   const unknownSummary =
     error !== null
-      ? "状态摘要读不到(harness 视图加载失败)"
+      ? "配置状态读不到(加载失败)"
       : loading && view === null
-        ? "正在读取 harness 视图…"
+        ? "正在读取角色配置…"
         : view === null
-          ? "读不到 harness 视图"
-          : `这一份 harness 视图里没有角色 ${role}`;
+          ? "读不到角色配置"
+          : `角色配置里没有${ROLE_LABEL[role]}`;
 
   return (
     <Section
       // 卡片头一行 = **标题 + 角色名 + 告警 Pill**。角标数字来自 `roleIssueCount`,
       // **只在 > 0 时**带上 —— 0 处时写一个「0 处需要注意」等于把「没问题」也刷成
       // 一条要读的字。
-      title="角色 harness"
+      title="角色配置"
       hint={ROLE_LABEL[role]}
       // 「未来角色的 harness 配置就放在这里」这件事写在悬停里(用户原话),
       // 连「什么能改、什么改不了」一起说清 —— 否则用户会去找一个不存在的开关。
@@ -438,7 +438,7 @@ export function RoleHarnessDisclosure({
           {issues > 0 && (
             <Pill
               tone="cinnabar"
-              title={`harness 有 ${issues} 处要注意 —— 与成员页签角标同源`}
+              title={`角色配置有 ${issues} 处要注意 —— 与成员卡角标是同一个数`}
             >
               {issues} 处需要注意
             </Pill>
@@ -448,10 +448,10 @@ export function RoleHarnessDisclosure({
               全靠它;带当前角色参数,过去就落在这个角色上。 */}
           <a
             className="sansheng-button"
-            style={{ padding: "3px 8px", fontSize: 11 }}
+            style={{ padding: "3px 8px", fontSize: "var(--text-caption)" }}
             href={toHash(toRoute("harness", { role }))}
           >
-            打开 Harness 管理 →
+            打开角色配置
           </a>
         </div>
       }
@@ -478,7 +478,7 @@ export function RoleHarnessDisclosure({
         </div>
 
         {/* 可编辑的配置**默认折叠**:提示词单元编辑器 / 工具集合文件 / 常量。 */}
-        <Disclosure summary="展开配置(提示词单元 · 工具面 · 常量)" defaultOpen={defaultOpen}>
+        <Disclosure summary="展开配置(提示词 · 可用工具 · 常量)" defaultOpen={defaultOpen}>
           {/*
             ⚠️ 三种「不知道」必须与「真的没有」分得开:`getHarness` 失败是**读不到**,
             不能说成「这个角色没有单元」。
@@ -487,13 +487,13 @@ export function RoleHarnessDisclosure({
             ⇒ `variant="inline"` 就是为这种场合留的。
           */}
           <DataState
-            what="harness 视图"
+            what="角色配置"
             state={remoteOf(view, error, loading && view === null)}
             variant="inline"
             errorLabel="加载失败"
-            errorNote=" —— 这是「读不到 harness 视图」,不是「这个角色没有提示词单元」。"
-            loadingLabel="正在读取 harness 视图…"
-            unavailable="读不到 harness 视图。"
+            errorNote=" —— 这是「读不到角色配置」,不是「这个角色没有提示词」。"
+            loadingLabel="正在读取角色配置…"
+            unavailable="读不到角色配置。"
           >
             {(view) => (
               found === null ? (

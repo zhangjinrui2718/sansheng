@@ -41,7 +41,7 @@ const TODO_KIND_LABEL: Record<TriggerTodoKind, string> = {
   wakeup_due: "处理到点的定时唤醒",
   // 039:职责到点 —— 开工(列功课)或收工(写自省),同一条待办的两种形态。
   duty_due: "职责到点:开工列功课 / 收工写自省",
-  close_project: "判断项目是否收口",
+  close_project: "判断项目能否结项",
   escalate_stalled_work: "处置平台已经不再叫醒的待办",
   review_undelivered_project: "判断项目为什么没有交付物",
 };
@@ -55,7 +55,7 @@ export function todoKindLabel(kind: string | undefined): string {
 /** 「这一轮为什么存在」。判据与契约 `TurnTrigger` 一致,只有两半。 */
 export function triggerText(trigger: TurnTrigger): string {
   if (trigger.kind === "user") return "你亲口发起";
-  return `排空器按待办叫醒(${todoKindLabel(trigger.todoKind)})`;
+  return `按待办叫醒:${todoKindLabel(trigger.todoKind)}`;
 }
 
 /**

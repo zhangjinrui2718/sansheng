@@ -23,7 +23,7 @@
  *   · `headCommit` = **交付那一刻**的仓库现场(模型照抄 `git rev-parse HEAD`,
  *     这项核对不变);
  *   · `deliverableCommit` = 最后触及 `servicePath` 的提交 = **这版交付物是什么**。
- *     平台每回合都写工件正文并提交 ⇒ HEAD 一直在动,而交付物根本没变。
+ *     平台每一轮都写工件正文并提交 ⇒ HEAD 一直在动,而交付物根本没变。
  *     所以「这版交付物」必须读后者 —— 拿 HEAD 冒充它,屏幕上就会写着与事实
  *     相反的话(平台提交一次工件,交付版本就假动一次)。
  *
@@ -80,7 +80,7 @@ function Row({
   hint?: string;
 }) {
   return (
-    <div className="flex items-baseline gap-2" style={{ fontSize: 12, lineHeight: 1.7 }} title={hint}>
+    <div className="flex items-baseline gap-2" style={{ fontSize: "var(--text-caption)", lineHeight: 1.7 }} title={hint}>
       <span className="ss-meta" style={{ flex: "0 0 88px" }}>
         {label}
       </span>
@@ -119,7 +119,7 @@ function Command({ text }: { text: string }) {
       <code
         style={{
           flex: 1,
-          fontSize: 12,
+          fontSize: "var(--text-caption)",
           padding: "4px 6px",
           background: "var(--ink-1)",
           border: "1px solid var(--ink-3)",
@@ -134,7 +134,7 @@ function Command({ text }: { text: string }) {
       <button
         type="button"
         className="sansheng-button"
-        style={{ padding: "1px 8px", fontSize: 11 }}
+        style={{ padding: "1px 8px", fontSize: "var(--text-caption)" }}
         onClick={copy}
         title="复制这条命令"
       >
@@ -212,7 +212,7 @@ function CommitList({ artifactId }: { artifactId: string }) {
   return (
     <div className="flex flex-col gap-0.5">
       {commits.map((c) => (
-        <div key={c.sha} className="flex items-baseline gap-2" style={{ fontSize: 12, lineHeight: 1.7 }}>
+        <div key={c.sha} className="flex items-baseline gap-2" style={{ fontSize: "var(--text-caption)", lineHeight: 1.7 }}>
           <code style={{ color: "var(--bone)", flex: "0 0 auto" }}>{c.shortSha}</code>
           <span className="ss-body" style={{ color: "var(--bone-dim)", wordBreak: "break-word" }}>
             {c.subject || "(无标题提交)"}
@@ -270,7 +270,7 @@ function ServiceBody({ artifactId, at }: { artifactId: string; at?: string }) {
           background: "var(--ink-1)",
           border: "1px solid var(--ink-3)",
           borderRadius: 6,
-          fontSize: 13,
+          fontSize: "var(--text-label)",
         }}
       >
         <Markdown text={data.content} />
@@ -324,7 +324,7 @@ export function FileTreeView({
             className="flex items-baseline gap-2 text-left"
             style={{
               paddingLeft: 12 + depth * 14,
-              fontSize: 12,
+              fontSize: "var(--text-caption)",
               lineHeight: 1.8,
               color: selected === f ? "var(--bone)" : "var(--bone-dim)",
               background: selected === f ? "var(--ink-2)" : undefined,
@@ -380,7 +380,7 @@ function FileContent({ artifactId, path }: { artifactId: string; path: string })
       style={{
         whiteSpace: "pre-wrap",
         wordBreak: "break-word",
-        fontSize: 12,
+        fontSize: "var(--text-caption)",
         lineHeight: 1.6,
         margin: 0,
         padding: "6px 8px",
@@ -431,7 +431,7 @@ export const CodeService = memo(function CodeService({ artifactId, at, service }
 
   return (
     <div className="flex flex-col gap-2" data-deliverable-type="code_service">
-      <div className="ss-section" style={{ fontSize: 12 }}>
+      <div className="ss-section" style={{ fontSize: "var(--text-caption)" }}>
         代码服务
       </div>
 
@@ -479,7 +479,7 @@ export const CodeService = memo(function CodeService({ artifactId, at, service }
       */}
       <div className="ss-note">
         「交付版本」= 最后触及服务目录的提交(这版交付物是什么);「HEAD」= 交付那一刻的
-        仓库现场。两者不同是正常的 —— 平台每回合都写工件正文并提交,HEAD 一直在动。
+        仓库现场。两者不同是正常的 —— 平台每一轮都写工件正文并提交,HEAD 一直在动。
       </div>
 
       {/*
@@ -498,7 +498,7 @@ export const CodeService = memo(function CodeService({ artifactId, at, service }
           <Help id="code-service.ignored" />
           <div
             className="ss-body"
-            style={{ fontSize: 12, color: "var(--bone-dim)", wordBreak: "break-all", marginTop: 2 }}
+            style={{ fontSize: "var(--text-caption)", color: "var(--bone-dim)", wordBreak: "break-all", marginTop: 2 }}
           >
             {meta.ignoredFiles.join(" · ")}
           </div>
@@ -533,7 +533,7 @@ export const CodeService = memo(function CodeService({ artifactId, at, service }
           但屏上只渲染树这一份 —— 同一个事实两处说必然漂。 */}
       <FileTree artifactId={artifactId} />
 
-      <div className="ss-section" style={{ fontSize: 12 }}>
+      <div className="ss-section" style={{ fontSize: "var(--text-caption)" }}>
         说明
       </div>
       <ServiceBody artifactId={artifactId} at={at} />

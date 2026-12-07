@@ -141,7 +141,7 @@ export function PromptUnitEditor({
           </Pill>
         )}
         {edited && <Pill tone="amber" title="编辑框里的内容和盘上的不一致">未保存</Pill>}
-        <span className="ss-meta ml-auto" title="盘上正文的字符数(GET /api/harness 报的)">
+        <span className="ss-meta ml-auto" title="正文的字符数">
           {unit.chars} 字符
         </span>
         <span
@@ -168,7 +168,7 @@ export function PromptUnitEditor({
             whiteSpace: "pre-wrap",
             overflowWrap: "anywhere",
             fontFamily: "monospace",
-            fontSize: 11,
+            fontSize: "var(--text-caption)",
             lineHeight: 1.6,
             color: "var(--bone-dim)",
           }}
@@ -190,7 +190,7 @@ export function PromptUnitEditor({
           <button
             type="button"
             className="sansheng-button"
-            style={{ padding: "2px 10px", fontSize: 11 }}
+            style={{ padding: "2px 10px", fontSize: "var(--text-caption)" }}
             title={
               expanded
                 ? `收起到前 ${UNIT_PREVIEW_CHARS} 个字`
@@ -204,7 +204,7 @@ export function PromptUnitEditor({
         <button
           type="button"
           className="sansheng-button"
-          style={{ padding: "2px 10px", fontSize: 11 }}
+          style={{ padding: "2px 10px", fontSize: "var(--text-caption)" }}
           title={
             editing
               ? "收起编辑区(改动会留在上面)"
@@ -307,7 +307,7 @@ export function PromptUnitEditForm({
           borderRadius: 6,
           padding: "6px 8px",
           fontFamily: "monospace",
-          fontSize: 11,
+          fontSize: "var(--text-caption)",
           lineHeight: 1.6,
           color: "var(--bone)",
           outline: "none",
@@ -321,7 +321,7 @@ export function PromptUnitEditForm({
         <button
           type="button"
           className="sansheng-button-primary"
-          style={{ padding: "4px 12px", fontSize: 12 }}
+          style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
           disabled={busy || !edited}
           title={edited ? "写盘(改前自动备份;保存后显示后端回读的正文)" : "内容与盘上一致,无需保存"}
           onClick={onSave}
@@ -334,7 +334,7 @@ export function PromptUnitEditForm({
             <button
               type="button"
               className="sansheng-button"
-              style={{ padding: "4px 12px", fontSize: 12, color: "var(--cinnabar)", borderColor: "var(--cinnabar)" }}
+              style={{ padding: "4px 12px", fontSize: "var(--text-caption)", color: "var(--cinnabar)", borderColor: "var(--cinnabar)" }}
               disabled={busy}
               onClick={onReset}
             >
@@ -343,7 +343,7 @@ export function PromptUnitEditForm({
             <button
               type="button"
               className="sansheng-button"
-              style={{ padding: "4px 12px", fontSize: 12 }}
+              style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
               disabled={busy}
               onClick={onCancelConfirm}
             >
@@ -355,7 +355,7 @@ export function PromptUnitEditForm({
           <button
             type="button"
             className="sansheng-button"
-            style={{ padding: "4px 12px", fontSize: 12 }}
+            style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
             disabled={busy}
             title="写回出厂副本 · 不是删文件(删了单元会「未装载」)"
             onClick={onConfirmReset}
@@ -368,7 +368,7 @@ export function PromptUnitEditForm({
           <button
             type="button"
             className="sansheng-button"
-            style={{ padding: "4px 12px", fontSize: 12 }}
+            style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
             disabled={busy}
             onClick={onDiscard}
           >

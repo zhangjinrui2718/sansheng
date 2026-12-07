@@ -40,17 +40,17 @@ const ACTION_META: Record<
   confirm: { label: "确认开工", verb: "确认", color: "var(--status-wait-confirm)" },
   question: { label: "答问", verb: "回答", color: "var(--status-wait-question)" },
   acceptance: { label: "验收", verb: "验收", color: "var(--status-wait-acceptance)" },
-  close: { label: "收口", verb: "表态", color: "var(--status-wait-close)" },
+  close: { label: "结项", verb: "表态", color: "var(--status-wait-close)" },
 };
 
 function summaryOf(item: ActionItem): string {
   switch (item.type) {
     case "confirm":
-      return `${item.count} 条工作项等你确认后才动工`;
+      return `${item.count} 条工作项待你确认,确认后才动工`;
     case "question":
       return excerpt(item.q.question, 26);
     case "close":
-      return "组织提议收口,等你表态";
+      return excerpt(item.q.question, 26);
     case "acceptance":
       return excerpt(item.a.title || item.a.artifactId, 26);
   }

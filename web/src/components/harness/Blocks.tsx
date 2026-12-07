@@ -93,7 +93,7 @@ export function ToolSurface({ role }: { role: RoleHarnessView }) {
       <KV
         label="集合文件"
         value={toolSetStateDetail(role)}
-        title="只有 ok 会真的收窄工具面;其余按 ceiling 全集求解"
+        title="配置文件正常时按它收窄可用工具;读不出来时按出厂上限给全"
       />
       <KV label="路径" value={<span className="ss-meta font-mono">{role.toolSet.path}</span>} />
       {/* 集合文件本批无写面:用户直接编辑文件,界面只读呈现(出处见 harness.toolset)。 */}
@@ -209,7 +209,7 @@ export function ToolSetEditor({
     saveToolSet(role, [...checked].sort())
       .then(() => {
         setBusy(null);
-        setNote("已保存,下一回合建立时生效。");
+        setNote("已保存,下一轮开始时生效。");
         onSaved();
       })
       .catch((e: unknown) => {
@@ -237,7 +237,7 @@ export function ToolSetEditor({
   return (
     <div className="flex flex-col gap-1.5">
       <div className="ss-note">
-        勾选 = 在工具面里;未勾 = 收窄掉(效果在「实得工具」里立即可见)。
+        勾选 = 这个工具可用;不勾 = 收回(「实得工具」里立即可见)。
         出厂全集 {factoryTools.length} 个 · 当前勾选 {checked.size} 个。
       </div>
       <div className="grid gap-1" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
@@ -260,7 +260,7 @@ export function ToolSetEditor({
           onClick={save}
           disabled={busy !== null}
         >
-          {busy === "save" ? "保存中…" : "保存工具面"}
+          {busy === "save" ? "保存中…" : "保存工具选择"}
         </button>
         <button
           type="button"

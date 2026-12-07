@@ -12,7 +12,7 @@
  * 于是「工件」与「工作项」这两个 tab 之间没有信息边界,只有一条人为的缝:同一批
  * 工作项,一页画时间、一页列表格。合并之后入口只剩一个,三件事各有落点:
  *   ① **推进图**答「什么时候发生的」;
- *   ② **选中的环节**(`WorkNodePanel`)答用户要的那一句 ——
+ *   ② **选中的工作项**(`WorkNodePanel`)答用户要的那一句 ——
  *      **点一条工作项(绿色条)⇒ 下面显示它挂着的工件**(它是谁的、在等谁、留下了什么);
  *   ③ 下区两道答「工件长在哪条泳道上」(含不挂任何工作项的决策 / 会议 / 变更 / 甲方问答)。
  *
@@ -49,7 +49,7 @@
  * ── 五块各答什么问题(顺序即重要性)────────────────────────────
  *
  * ⚠️ **这一版的顺序是用户定的**(2026-10-07 原话:「工作项中,依赖关系图不要默认
- * 收起,放在最上面,这个页面的信息依次是:依赖关系图、推进图、选中的环节详情」)。
+ * 收起,放在最上面,这个页面的信息依次是:依赖关系图、推进图、选中的工作项详情」)。
  * 照做的依据:依赖关系回答的是「**谁在等谁**」—— 读这一页的第一问就是「现在卡在
  * 哪一步、谁在等谁交东西」,不知道这个,时间轴上的先后只是「发生了些什么」;
  * 而它此前默认折叠,等于把第一问藏在一个标题行后面。折叠是**可见性**问题,
@@ -62,12 +62,12 @@
  *      下区一种工件 kind 一道(点 = 一件工件,**含 `workId === null` 的**决策 /
  *      会议 / 变更 / 甲方问答 —— 这正是用户要的「没在 dag 上的也放进来」);
  *      另有「此刻」竖线与「在跑」的呼吸点。
- *   ③ **选中的环节**(`WorkNodePanel`)—— 这一步是谁的、在等谁、要什么、留下了什么。
+ *   ③ **选中的工作项**(`WorkNodePanel`)—— 这一步是谁的、在等谁、要什么、留下了什么。
  *      **点一条工作项(绿色条)⇒ 下面显示它挂着的工件**:推进图、依赖图与这块联动,
  *      共用一个选中态(`resolveSelectedWorkId`),这就是用户要的那条交互。
- *   ④ **不挂在任何环节上的工件** —— `workId === null` 的那批(它们本来就不由某条
+ *   ④ **不挂在任何工作项上的工件** —— `workId === null` 的那批(它们本来就不由某条
  *      工作项产出,不是「还没归位」)。
- *   ⑤ **环节读不到的工件** —— `workId` 指向一条本次没加载到的工作项(读面容错)。
+ *   ⑤ **工作项读不到的工件** —— `workId` 指向一条本次没加载到的工作项(读面容错)。
  *
  * ── 三条「不许说假话」的落点 ────────────────────────────────────
  *
@@ -83,7 +83,7 @@
  *  3. **终态 ≠ 精确完成时刻**:工作项条右端在终态时取 `updatedAt`,而
  *     `markWorkReviewed` 也会碰这一列(`repo/works.ts`)⇒ tooltip 只敢写
  *     「收口(最后一次变更,不是精确完成时刻)」;未终态画成**开口端**并写
- *     「未收口(还在推进,右端 = 此刻)」。排不出先后的环节也不许丢、不许静默
+ *     「未收口(还在推进,右端 = 此刻)」。排不出先后的工作项也不许丢、不许静默
  *     (`workGraph` 的 `unlayeredIds` 在 ① 里照旧说明)。
  *
  * ── 可访问性(为什么 SVG 里不用 `<button>`)──────────────────────
@@ -104,7 +104,7 @@
  * `RoleHarnessDisclosure` / `HarnessRolePane` 同一处置:`renderToStaticMarkup` +
  * 夹具就能钉住判据,不起服务、不 stub fetch。
  * `WorksPage` 自己只做三件事:取数(`useWorks` / `useArtifacts` /
- * `useProjectLive`)、持有两个交互态(选中的环节、展开了详情的那条工件)、
+ * `useProjectLive`)、持有两个交互态(选中的工作项、展开了详情的那条工件)、
  * 项目切换时重置它们。
  * (2026-12-05:`WorksPage` 改名 `WorksSection` —— 它是项目详情里的一个分段,
  * 范围由外壳给;「换项目时重置交互态」改由地址构造承担,见 `app/router.ts`。)
@@ -126,6 +126,7 @@ import {
   Pill,
   RedNote,
   Section,
+  Seg,
   StatStrip,
   toneColor,
 } from "@/components/ui/primitives";
@@ -284,7 +285,7 @@ export function ProgressTimeline({
   live: DagLive | null;
   /** 页面这一刻的本地时钟(「此刻」线的位置与未收口的右端都用它) */
   now: number;
-  /** 当前选中的环节 id —— 与 ③ 是**同一个**(由 `resolveSelectedWorkId` 解析三态后传入) */
+  /** 当前选中的工作项 id —— 与 ③ 是**同一个**(由 `resolveSelectedWorkId` 解析三态后传入) */
   selectedId: string | null;
   /** 点条:选中它;再点一次同一个 ⇒ `null`(与旧 DAG 节点同一手势) */
   onSelectWork: (workId: string | null) => void;
@@ -329,10 +330,10 @@ export function ProgressTimeline({
     };
 
   if (layout.lanes.length === 0) {
-    // 没有环节也没有工件 ⇒ 不画一张空的坐标系(空轴会被读成「有一条时间线,只是没数据」)
+    // 没有工作项也没有工件 ⇒ 不画一张空的坐标系(空轴会被读成「有一条时间线,只是没数据」)
     return (
       <div>
-        <EmptyState>暂无环节与工件</EmptyState>
+        <EmptyState>还没有工作项和工件</EmptyState>
         <TimelineLegend runtimeUnknown={unknown} />
       </div>
     );
@@ -355,7 +356,7 @@ export function ProgressTimeline({
             aria-label="推进图:横轴是距项目起点的耗时;上区每条工作项一道,下区每种工件一道"
           >
             {/* ── 左侧泳道名栏(x < TL_GUTTER)──
-                右对齐;工作项那道在**固定左边距**加一个 3×10 的竖条当「环节」标记
+                右对齐;工作项那道在**固定左边距**加一个 3×10 的竖条当「工作项」标记
                 (与工作项条同形,工件道没有)。标记不紧贴文字:SSR 里量不到文字宽度,
                 固定位置才与「同一份数据两次渲染一致」相容。 */}
             {layout.lanes.map((lane) => {
@@ -367,12 +368,12 @@ export function ProgressTimeline({
                 <g key={`lane:${lane.key}`}>
                   <title>
                     {kindKey === null
-                      ? `工作项(环节):${label}`
+                      ? `工作项:${label}`
                       : `工件类型:${label}(${kindKey})`}
                   </title>
                   {kindKey === null && (
                     <g>
-                      <title>环节</title>
+                      <title>工作项</title>
                       <rect x={6} y={cy - 5} width={3} height={10} rx={1} fill={toneColor("jade")} />
                     </g>
                   )}
@@ -381,7 +382,7 @@ export function ProgressTimeline({
                     y={cy}
                     textAnchor="end"
                     dominantBaseline="middle"
-                    fontSize={11}
+                    fontSize={12}
                     fill="var(--bone-dim)"
                   >
                     {/* ⚠️ **必须截到栏宽以内**(2026-10-06 看真机渲染图才补的):
@@ -433,7 +434,7 @@ export function ProgressTimeline({
                         ? "end"
                         : "middle"
                   }
-                  fontSize={10}
+                  fontSize={12}
                   fill="var(--bone-mute)"
                 >
                   {t.label}
@@ -467,14 +468,14 @@ export function ProgressTimeline({
                 `${span.title}\n` +
                 `状态:${workStatusLabel(span.status)}(${span.status})\n` +
                 `负责人:${span.assigneeName}\n` +
-                `创建:${formatClock(span.createdAt, true)} → ${span.open ? "此刻" : "收口"}:` +
+                `创建:${formatClock(span.createdAt, true)} → ${span.open ? "此刻" : "完成"}:` +
                 `${formatClock(span.endedAt, true)}\n` +
                 (span.open
-                  ? "未收口(还在推进,右端 = 此刻)\n"
-                  : "收口(最后一次变更,不是精确完成时刻)\n") +
-                `本环节产出 ${span.milestones.length} 件` +
-                (span.running ? "\n此刻有回合在跑" : "") +
-                (span.unknown ? "\n运行态读不到:这一刻有没有回合在它身上跑,读不到" : "");
+                  ? "还在推进(右端是此刻)\n"
+                  : "已完成(取最后一次变更的时刻)\n") +
+                `本工作项产出 ${span.milestones.length} 件` +
+                (span.running ? "\n此刻正在跑" : "") +
+                (span.unknown ? "\n运行态读不到:这一刻它有没有在跑,读不到" : "");
               const toggle = (): void => onSelectWork(selected ? null : span.id);
               return (
                 <g
@@ -484,7 +485,7 @@ export function ProgressTimeline({
                   aria-pressed={selected}
                   aria-label={
                     `${span.title}(${workStatusLabel(span.status)}` +
-                    `${span.running ? ",此刻有回合在跑" : ""})—— 按回车选中这个环节`
+                    `${span.running ? ",此刻正在跑" : ""})—— 按回车选中这条工作项`
                   }
                   style={{ cursor: "pointer" }}
                   onClick={toggle}
@@ -513,11 +514,11 @@ export function ProgressTimeline({
                     stroke={selected ? "var(--bone)" : undefined}
                     strokeWidth={selected ? 1.5 : undefined}
                   />
-                  {/* 产出刻度:短竖线,颜色按工件 kind。刻度数 = 这条环节的工件数 */}
+                  {/* 产出刻度:短竖线,颜色按工件 kind。刻度数 = 这条工作项的工件数 */}
                   {span.milestones.map((ms) => (
                     <g key={ms.id} data-milestone-id={ms.id} data-milestone-span={span.id}>
                       <title>
-                        {`本环节产出的工件:${titleById.get(ms.id) ?? ms.id}` +
+                        {`本工作项产出的工件:${titleById.get(ms.id) ?? ms.id}` +
                           `(${artifactKindLabel(ms.kind)})`}
                       </title>
                       <line
@@ -534,7 +535,7 @@ export function ProgressTimeline({
                   {span.open ? (
                     <g>
                       <title>
-                        {`未收口(还在推进,右端 = 此刻)${span.unknown ? " · 运行态读不到" : ""}`}
+                        {`还在推进(右端是此刻)${span.unknown ? " · 运行态读不到" : ""}`}
                       </title>
                       <line
                         x1={span.x2}
@@ -549,7 +550,7 @@ export function ProgressTimeline({
                   ) : (
                     <g>
                       <title>
-                        {`收口(最后一次变更,不是精确完成时刻)${span.unknown ? " · 运行态读不到" : ""}`}
+                        {`已完成(取最后一次变更的时刻)${span.unknown ? " · 运行态读不到" : ""}`}
                       </title>
                       <circle cx={span.x2} cy={cy} r={3} fill={endColor} />
                     </g>
@@ -563,19 +564,19 @@ export function ProgressTimeline({
               const resolved = mark.status !== "open";
               const workLabel =
                 mark.workId === null
-                  ? "不挂在任何环节上"
-                  : mark.workTitle ?? `环节读不到(${mark.workId})`;
+                  ? "不挂在任何工作项上"
+                  : mark.workTitle ?? `工作项读不到(${mark.workId})`;
               const tip =
                 `${artifactKindLabel(mark.kind)}(${mark.kind})\n` +
                 `状态:${artifactStatusLabel(mark.status)}(${mark.status})\n` +
                 `标题:${mark.title || "(无标题)"}\n` +
                 `作者:${mark.authorName}\n` +
                 `时刻:${formatClock(mark.createdAt, true)}\n` +
-                `产出环节:${workLabel}`;
+                `所属工作项:${workLabel}`;
               const openDetail = (): void => {
                 onOpenArtifact(mark.id);
-                // 挂在哪条环节上就选它(③ 跟着切);`workId === null` 的工件**不动**
-                // 选中态 —— 它本来就不属于任何环节,顺手把别人的选中清掉才是撒谎。
+                // 挂在哪条工作项上就选它(③ 跟着切);`workId === null` 的工件**不动**
+                // 选中态 —— 它本来就不属于任何工作项,顺手把别人的选中清掉才是撒谎。
                 if (mark.workId !== null) onSelectWork(mark.workId);
               };
               return (
@@ -629,7 +630,7 @@ export function ProgressTimeline({
                   x={layout.nowX}
                   y={plotTop + 9}
                   textAnchor="middle"
-                  fontSize={10}
+                  fontSize={12}
                   fill="var(--jade)"
                 >
                   此刻
@@ -646,7 +647,7 @@ export function ProgressTimeline({
               <span
                 key={`running:${s.id}`}
                 className="ss-live-dot"
-                title={`${s.title}:此刻有回合在跑`}
+                title={`${s.title}:此刻正在跑`}
                 style={{ position: "absolute", left: s.x2 - 3, top: s.y + s.height / 2 - 3 }}
               />
             ))}
@@ -669,7 +670,7 @@ export function ProgressTimeline({
  * 环没有意见,而这正是 DAG 必须如实报出来的那件事)。
  *
  * ⚠️ **2026-10-07 改动**(用户原话:「工作项中,依赖关系图不要默认收起,放在最上面,
- * 这个页面的信息依次是:依赖关系图、推进图、选中的环节详情」):
+ * 这个页面的信息依次是:依赖关系图、推进图、选中的工作项详情」):
  *  · 原来它包在 `<Disclosure>` 里、排在 ②③④ 之后(当时编号 ⑤);
  *  · 现在整块提出来做成导出的 `DependencyGraph`,**去掉 `<Disclosure>` 直接渲染**、
  *    由 `ArtifactsScreen` 排在最前。
@@ -695,12 +696,12 @@ export function WorkDagCanvas({
   live: DagLive | null;
   /** 当前选中的工作项 id(null = 没选) */
   selectedId: string | null;
-  /** 点节点:选它;再点一次同一个 ⇒ null(回到「点一个环节看它的产出」) */
+  /** 点节点:选它;再点一次同一个 ⇒ null(回到「点一个工作项看它的产出」) */
   onSelect: (workId: string | null) => void;
 }) {
   return (
     // `maxHeight`:横向溢出必须能滚(用户要求),但纵向也要有个上限 —— 一条层里排上
-    // 二十个环节时,画布会长到把 ②③④ 全部推出一屏。滚动条本身就是「还有内容」的
+    // 二十个工作项时,画布会长到把 ②③④ 全部推出一屏。滚动条本身就是「还有内容」的
     // 可见信号,不会让人以为图就这么多。
     <div className="ss-dag" style={{ maxHeight: 560 }}>
       {/* 内层定尺容器:`.ss-dag` 自己是滚动容器,绝对定位的节点要有它才能定出
@@ -728,7 +729,7 @@ export function WorkDagCanvas({
           // 「在跑」只有在**真的知道**时才敢点亮:读不到运行态时,库里的
           // in_progress 仍由第一行的 Pill 如实显示,但它不该冒充「此刻」。
           const lit = run.running && !run.unknown;
-          // 没有工件的环节不是「产出工件的环节」—— 让它明显安静(降不透明度),
+          // 没有工件的工作项不是「产出工件的工作项」—— 让它明显安静(降不透明度),
           // 而不是给它编一个别的状态。
           const quiet = n.artifactCount === 0;
           const selected = n.work.id === selectedId;
@@ -751,7 +752,7 @@ export function WorkDagCanvas({
                 `负责人:${n.work.assigneeName}\n` +
                 `状态:${workStatusLabel(n.work.status)}(${n.work.status})\n` +
                 `挂着的工件:${n.artifactCount}` +
-                (n.unlayered ? "\n⚠️ 先后算不出来 —— 这条环节在依赖环上或环的下游" : "")
+                (n.unlayered ? "\n⚠️ 先后算不出来 —— 这条工作项在依赖环上或环的下游" : "")
               }
               onClick={() => onSelect(selected ? null : n.work.id)}
             >
@@ -768,8 +769,8 @@ export function WorkDagCanvas({
                     data-state={run.unknown ? "unknown" : undefined}
                     title={
                       run.unknown
-                        ? "运行态读不到:这条工作项在库里还标着「进行中」,但这一刻没有可信的回合快照"
-                        : "此刻有回合在跑"
+                        ? "运行态读不到:这条工作项还标着「进行中」,但这一刻没有可信的运行状态"
+                        : "此刻正在跑"
                     }
                   />
                 )}
@@ -790,7 +791,7 @@ export function WorkDagCanvas({
               </span>
               <span
                 className="ss-body truncate"
-                style={{ fontSize: 11, lineHeight: "14px", color: "var(--bone)" }}
+                style={{ fontSize: "var(--text-caption)", lineHeight: "var(--text-caption--line-height)", color: "var(--bone)" }}
               >
                 {n.work.title || "(无标题)"}
               </span>
@@ -800,7 +801,7 @@ export function WorkDagCanvas({
                 </span>
                 <span aria-hidden="true">·</span>
                 <span
-                  title="挂在这条环节上的工件数 · 质检挂在它上面的也算"
+                  title="挂在这条工作项上的工件数 · 质检记录挂在它上面的也算"
                   style={{ whiteSpace: "nowrap" }}
                 >
                   工件{" "}
@@ -861,7 +862,7 @@ export function WorkDag({
         <div className="ss-note" style={{ marginTop: 4, color: "var(--amber)" }}>
           {layout.mutualPairs.length > 0 && (
             <div>
-              {`⚠️ 先后算不出来:这 ${layout.mutualPairs.length} 对环节互相咬住 —— `}
+              {`⚠️ 先后算不出来:这 ${layout.mutualPairs.length} 对工作项互相依赖 —— `}
               {layout.mutualPairs
                 .map((p) => {
                   const name = (id: string): string =>
@@ -875,7 +876,7 @@ export function WorkDag({
                 .join(";")}
             </div>
           )}
-          有 {unlayered.length} 个环节的先后算不出来(在依赖环上或环的下游):
+          有 {unlayered.length} 条工作项的先后算不出来(在依赖环上或环的下游):
           {unlayered.map((n) => n.work.title || n.work.id).join(" · ")}
           {" —— "}
           {"它们被统一排在最后一列,别按左右位置读先后。" +
@@ -884,7 +885,7 @@ export function WorkDag({
       )}
       {layout.droppedEdges > 0 && (
         <div className="ss-note" style={{ marginTop: 4 }}>
-          另有 {layout.droppedEdges} 条边没有画出来(重复、自环,或指向本次没读到的环节)。
+          另有 {layout.droppedEdges} 条边没有画出来(重复、自环,或指向本次没读到的工作项)。
         </div>
       )}
     </div>
@@ -921,7 +922,7 @@ function edgePath(fromX: number, fromY: number, toX: number, toY: number): strin
  * 它**取代**了原先那块工作项依赖关系图(2026-10-06 用户裁决:「我之前说的 dag,
  * 其实是想要工件的 dag」)。为什么旧的那块非换不可 —— 真机库那一版最能说明:
  * 美股项目 39 件工件里,**8 条 `decision` + 3 条 `client_question` 没有
- * `work_id`**,在「节点 = 环节」的图上**一个节点都没有**。甲方视角里最重要的
+ * `work_id`**,在「节点 = 工作项」的图上**一个节点都没有**。甲方视角里最重要的
  * 那一半(拍板与问答)在旧图上完全不可见。
  *
  * 交互:点一个工件节点 ⇒ 展开它的详情,与推进图上「点一个圆点」走**同一条**通路
@@ -1102,7 +1103,7 @@ export function DependencyGraph({
   works: readonly WorkView[];
   artifacts: readonly ArtifactView[];
   live: DagLive | null;
-  /** 用户选中的环节(三态:见 `resolveSelectedWorkId`)—— 与 ②③ 同一个来源 */
+  /** 用户选中的工作项(三态:见 `resolveSelectedWorkId`)—— 与 ②③ 同一个来源 */
   picked: string | null | undefined;
   onPick: (workId: string | null) => void;
 }) {
@@ -1208,15 +1209,15 @@ export function ArtifactRow({
             // 已收口的项目上不说「等你验收」(那时点了必回 409)—— 与交付物页 / 工件页同一份判据
             // (`deliverableVerdictOf`,2026-12-07 评审:这里是同一个状态的第三处说法)。
             closedAwaiting ? (
-              <Pill tone="mute" title="项目已收口,这一版没被验收过">
+              <Pill tone="mute" title="项目已结项,这一版没被验收过">
                 {closedVerdict}
               </Pill>
             ) : (
             <Pill
               tone={a.acceptance.handedOver ? "amber" : "mute"}
-              title={a.acceptance.handedOver ? "已交付,等你表态" : "还没交付给你"}
+              title={a.acceptance.handedOver ? "已交付,待你验收" : "还没交付给你"}
             >
-              {a.acceptance.handedOver ? "等你验收" : "未交付"}
+              {a.acceptance.handedOver ? "待你验收" : "未交付"}
             </Pill>
             )
           ) : (
@@ -1234,7 +1235,7 @@ export function ArtifactRow({
         <button
           type="button"
           className="sansheng-button"
-          style={{ padding: "1px 8px", fontSize: 11 }}
+          style={{ padding: "1px 8px", fontSize: "var(--text-caption)" }}
           title="展开正文与关联"
           onClick={onToggle}
         >
@@ -1245,7 +1246,7 @@ export function ArtifactRow({
         身份条(`lib/entityMeta.ts` 的**一份**判据)。⚠️ 卡片上**不再自己**
         印「类型 / 状态 / 作者 / 时间」—— 那些格子都在这条带子里,
         而「作者」「产出于」两格是**地址**:从一份工件能一步走到产出它的
-        那个环节、再走到负责人。
+        那个工作项、再走到负责人。
       */}
       <MetadataStrip items={artifactMeta(a, { workTitle })} className="mt-1" />
       {isHtmlReport ? (
@@ -1367,12 +1368,12 @@ export function ArtifactGroups({
   );
 }
 
-// ── ③ 选中的环节 ────────────────────────────────────────────────
+// ── ③ 选中的工作项 ────────────────────────────────────────────────
 
 /**
- * 一个环节的面板:**这一条工作项是谁的、在等谁、要什么,以及它留下了什么**。
+ * 一个工作项的面板:**这一条工作项是谁的、在等谁、要什么,以及它留下了什么**。
  *
- * `artifacts` 是**只有这个环节的**那几条(调用方用 `splitArtifactsByWork().byWork`
+ * `artifacts` 是**只有这个工作项的**那几条(调用方用 `splitArtifactsByWork().byWork`
  * 取),不是整个项目的工件 —— 把全项目的工件铺进每个节点是这一版最要防的那种错。
  *
  * 选中来源有两个(② 推进图上的条 / ① 依赖关系图上的节点),但组件只认一个
@@ -1389,7 +1390,7 @@ export function WorkNodePanel({
   work: WorkView;
   /** 本项目全部工作项 —— 只用来把 dependsOn 的 id 翻成标题 */
   works: readonly WorkView[];
-  /** **这个环节**挂着的工件(已按 workId 分好) */
+  /** **这个工作项**挂着的工件(已按 workId 分好) */
   artifacts: readonly ArtifactView[];
   /** 关系上下文(算「一圈邻居」用,见 `lib/relations.ts`)。 */
   relations: RelationContext;
@@ -1398,7 +1399,7 @@ export function WorkNodePanel({
 }) {
   return (
     <Section
-      title="选中的环节"
+      title="选中的工作项"
       count={artifacts.length}
       // ⚠️ 「点条选中,再点取消」删了(2026-10-26):**动作说明不是事实** ——
       // 选中/取消是页面上最直白的交互(条本身可点),再写一行是把读者当初学者。
@@ -1451,10 +1452,10 @@ export function WorkNodePanel({
         */}
         {(work.acceptanceCriteria ?? []).length > 0 ? (
           <div>
-            <div className="ss-section" style={{ fontSize: 12 }}>
+            <div className="ss-section" style={{ fontSize: "var(--text-caption)" }}>
               验收判据({(work.acceptanceCriteria ?? []).length} 条)
             </div>
-            <div className="flex flex-col" style={{ gap: 2, fontSize: 12 }}>
+            <div className="flex flex-col" style={{ gap: 2, fontSize: "var(--text-caption)" }}>
               {(work.acceptanceCriteria ?? []).map((c, i) => (
                 <div key={i} className="ss-body">
                   {`${i + 1}. ${c}`}
@@ -1467,7 +1468,7 @@ export function WorkNodePanel({
         )}
 
         <div>
-          <div className="ss-section" style={{ fontSize: 12 }}>
+          <div className="ss-section" style={{ fontSize: "var(--text-caption)" }}>
             它挂着的工件({artifacts.length})
             <Help id="work.artifacts" />
           </div>
@@ -1488,7 +1489,7 @@ export function WorkNodePanel({
   );
 }
 
-// ── ④ 不挂在任何环节上的工件 ────────────────────────────────────
+// ── ④ 不挂在任何工作项上的工件 ────────────────────────────────────
 
 /**
  * `workId === null` 的工件:决策 / 会议记录 / 变更记录 / 甲方问答。
@@ -1510,7 +1511,7 @@ export function UnattachedArtifacts({
 }) {
   return (
     <Section
-      title="不挂在任何环节上的工件"
+      title="不挂在任何工作项上的工件"
       count={artifacts.length}
       // 「已在图上(按 kind 落在自己那一行)」删了 —— 下面那段正文里说了同一件事,
       // 而且说得更清楚(它还要解释「为什么默认收起」)。**一句话只说一遍**。
@@ -1535,12 +1536,12 @@ export function UnattachedArtifacts({
   );
 }
 
-// ── ⑤ 环节读不到的工件 ──────────────────────────────────────────
+// ── ⑤ 工作项读不到的工件 ──────────────────────────────────────────
 
 /**
  * `workId` 指向一条**本次没加载到**的工作项。理论上被外键挡住,但读面必须容错:
  * 直接丢掉它们等于让几条工件无声消失(「见不到的现场等于没有现场」)。
- * 按 workId 分组列出,并写明是**环节读不到**,不是工件没有环节。
+ * 按 workId 分组列出,并写明是**工作项读不到**,不是工件没有工作项。
  */
 export function DanglingArtifacts({
   dangling,
@@ -1557,7 +1558,7 @@ export function DanglingArtifacts({
   const total = entries.reduce((n, [, rows]) => n + rows.length, 0);
   return (
     <Section
-      title="环节读不到的工件"
+      title="工作项读不到的工件"
       count={total}
       helpId="artifact.dangling"
     >
@@ -1583,18 +1584,18 @@ export function DanglingArtifacts({
 // ── ③④⑤ 的组织(纯 props,测试直接渲染它)──────────────────────
 
 /**
- * 选中的环节 id(三态 → 一个 id)。**① 依赖关系图、② 推进图、③ 面板共用的唯一一处判据**:
+ * 选中的工作项 id(三态 → 一个 id)。**① 依赖关系图、② 推进图、③ 面板共用的唯一一处判据**:
  * 两处各写一份必然漂(一个高亮 A、另一个显示 B,页面上看起来只是「有点怪」)。
  *
  * `picked` 的三态:
- *   - `undefined` —— 用户还没点过任何东西 ⇒ 用**默认选中的环节**;
+ *   - `undefined` —— 用户还没点过任何东西 ⇒ 用**默认选中的工作项**;
  *   - `string`    —— 用户点了它;它已经不在本次列表里(项目换了 / 工作项被删)⇒
  *     退回默认,不留一个指向空气的选择;
  *   - `null`      —— 用户明确取消(再点一次选中项),这时只显示图 + 一句提示。
  *
- * 默认选中的是**布局里第一个有功件的环节**(从左到右、从上到下第一个)—— 它最可能
+ * 默认选中的是**布局里第一个有功件的工作项**(从左到右、从上到下第一个)—— 它最可能
  * 就是读者想先看的那一步(流程的起点附近),而且「有没有工件」是这一页的分界线:
- * 没有工件的环节给的是一句「还没有产出工件」,先看它没有信息量。
+ * 没有工件的工作项给的是一句「还没有产出工件」,先看它没有信息量。
  * (这段判据是**照搬**上一版 `ArtifactsBody` 里那段,只把它从闭包里提出来。)
  */
 export function resolveSelectedWorkId(
@@ -1612,7 +1613,7 @@ export function resolveSelectedWorkId(
  * 于是「默认选谁」这件事可以在测试里被钉住,而不是散在 hook 之间。
  *
  * ①(依赖关系图)与 ②(推进图)不在这里 —— 它们由 `ArtifactsScreen` 排在这一块**前面**。
- * 这样切分的好处是这一块的判据(面板只挂自己的工件 / 无环节工件单独列 / 环节读不到)
+ * 这样切分的好处是这一块的判据(面板只挂自己的工件 / 无工作项工件单独列 / 工作项读不到)
  * 与两张图的判据(节点计数、点数、条数、端点语义)可以**分开**钉,互不干扰。
  *
  * ⚠️ **2026-10-07 起这一块不再渲染 DAG**(用户要求它展开并排在最上面,整块搬进
@@ -1620,7 +1621,7 @@ export function resolveSelectedWorkId(
  * 读运行态(「读不到运行态」那两行小字属于 ①)。留一个没人读的参数等于给下一个人
  * 一个错误的暗示(「这块也看 live」)。
  *
- * ⚠️ **块内的 DOM 顺序是 ③ → ④ → ⑤**;阅读顺序是「先看选中的环节,再看两个边角清单」。
+ * ⚠️ **块内的 DOM 顺序是 ③ → ④ → ⑤**;阅读顺序是「先看选中的工作项,再看两个边角清单」。
  * 位置有一条硬约束:`tests/web/artifact-dag.test.ts` 的 `nodeButton()` 用**工作项标题的
  * 第一次出现**来定位节点卡片(`html.indexOf(title)` + `lastIndexOf("<button", …)`),
  * 而 ③ 面板里也会出现同一条标题(它不是 `<button>`)—— 所以 ① 的节点标记必须排在
@@ -1653,7 +1654,7 @@ export function ArtifactsBody({
     <div className="grid gap-4">
       {works.length > 0 &&
         (selectedWork === null ? (
-          <EmptyState>未选环节</EmptyState>
+          <EmptyState>选一条工作项查看详情</EmptyState>
         ) : (
           <WorkNodePanel
             work={selectedWork}
@@ -1693,7 +1694,7 @@ export function ArtifactsBody({
  * ⚠️ **S-D(2026-11-17 减法):三张图收成**一个画布 + 视图切换**。**
  *
  * v2 之前本页把「工件关系图 + 推进图」**上下叠放**(2026-10-07 用户定的顺序:
- * 「依赖关系图不默认收起、放最上面」),`DependencyGraph`(节点=环节的依赖图)则
+ * 「依赖关系图不默认收起、放最上面」),`DependencyGraph`(节点=工作项的依赖图)则
  * 是一个**没有页面读者**的导出。v3 的裁决是「切换是**替换**,不是叠放」:
  * 默认视图 = **推进**;依赖图与工件关系图一次只出现一张。
  * ⇒ 2026-10-07 的顺序判据随之退场(见 `tests/web/artifact-timeline.test.ts` 头部)。
@@ -1757,21 +1758,13 @@ export function ArtifactsScreen({
   const inspected = openId !== null ? artifacts.find((a) => a.id === openId) ?? null : null;
   return (
     <div className="grid gap-4">
-      <div className="flex items-center gap-2" data-role="works-view">
-        {WORKS_VIEWS.map((v) => (
-          <button
-            key={v.key}
-            type="button"
-            aria-pressed={current === v.key}
-            onClick={() => onViewChange?.(v.key)}
-            className="ss-pill"
-            data-tone={current === v.key ? "jade" : "bone"}
-            style={{ cursor: "pointer" }}
-          >
-            {v.label}
-          </button>
-        ))}
-      </div>
+      <Seg
+        ariaLabel="工作项的视图"
+        mark="works-view"
+        value={current}
+        onChange={(key) => onViewChange?.(key)}
+        items={WORKS_VIEWS}
+      />
 
       {current === "timeline" && (
         <Section
@@ -1961,13 +1954,13 @@ export function WorksSection({ projectId }: { projectId: string }) {
       <div className="flex items-center justify-end gap-1.5 flex-wrap" style={{ marginBottom: 12 }}>
         <StatStrip
           items={[
-            { label: "环节", value: works.length, title: "本项目的工作项数(GET /works)" },
-            { label: "工件", value: artifacts.length, title: "本项目的工件数(GET /artifacts)" },
+            { label: "工作项", value: works.length, title: "本项目的工作项数" },
+            { label: "工件", value: artifacts.length, title: "本项目的工件数" },
             {
-              label: "无环节",
+              label: "不挂工作项",
               value: unattachedCount,
               title:
-                "workId 为 null 的工件数 —— 它们不由某条工作项产出,但已经画在图上" +
+                "不由任何工作项产出的工件数 —— 它们也画在图上" +
                 "(按 kind 落在自己那一行)。页面下方那一块只是同一批工件的清单(可逐条看详情)。",
             },
           ]}
@@ -1982,7 +1975,7 @@ export function WorksSection({ projectId }: { projectId: string }) {
       >
         {() =>
           nothingYet ? (
-            <EmptyState>暂无环节与工件</EmptyState>
+            <EmptyState>还没有工作项和工件</EmptyState>
           ) : (
             <ArtifactsScreen
           works={works}
@@ -2073,7 +2066,7 @@ function ArtifactBodySection({ id }: { id: string }) {
 
           {bodyMode(artifact) === "html_report" ? (
             <>
-              <div className="ss-section" style={{ fontSize: 12 }}>
+              <div className="ss-section" style={{ fontSize: "var(--text-caption)" }}>
                 报告
               </div>
               {/*
@@ -2110,7 +2103,7 @@ function ArtifactBodySection({ id }: { id: string }) {
               <span>status:{artifact.status}</span>
               <span>作者 id:{artifact.authorAgentId}</span>
               <span>作者名(authorName):{artifact.authorName}</span>
-              <span>产出它的环节(workId):{artifact.workId ?? "null(不由工作项产出)"}</span>
+              <span>产出它的工作项:{artifact.workId ?? "不由工作项产出"}</span>
               {/* 正文的**落点**,不是内容(2026-10-08):内容由上面的正文区现读。 */}
               <span>
                 正文落点(bodyPath):{artifact.bodyPath}

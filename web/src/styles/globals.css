@@ -25,6 +25,18 @@
   * {
     -webkit-tap-highlight-color: transparent;
   }
+
+  /* ── 点击目标下限(2026-12-07)────────────────────────────────────
+     全站走查实测:分段页签 16px、「归档」20px、「?」14px,都低于 24px。
+     这里给**所有按钮**兜一道底:不管各处怎么写 padding,可点的高度不低于 24px
+     (`--button-height-xs`);更宽松的档位(28 / 32 / 36)由各自的类给,见 `.ss-seg-tab`。
+     `<a>` 不在此列:正文里的行内链接靠下划线表达,给它设最小高度没有意义。
+     读者:tests/web/ui-floor.test.ts(量这里的数值,不靠人记)。 */
+  button,
+  summary,
+  [role="button"] {
+    min-height: var(--button-height-xs);
+  }
 }
 
 @layer components {
@@ -214,13 +226,13 @@
 
   .ss-meta {
     font-family: theme('fontFamily.mono');
-    font-size: 10px;
+    font-size: var(--text-caption);
     line-height: 16px;
     color: var(--bone-mute);
   }
 
   .ss-note {
-    font-size: 11px;
+    font-size: var(--text-caption);
     line-height: 1.6;
     color: var(--bone-mute);
   }
@@ -231,7 +243,7 @@
     align-items: center;
     gap: 4px;
     font-family: theme('fontFamily.mono');
-    font-size: 10px;
+    font-size: var(--text-caption);
     line-height: 16px;
     padding: 0 6px;
     border-radius: 4px;
@@ -248,6 +260,68 @@
   .ss-pill[data-tone="mute"] { background: var(--ink-3); color: var(--bone-mute); }
   .ss-pill[data-tone="ochre"] { background: rgba(199, 107, 74, 0.16); color: var(--ochre); }
   .ss-pill[data-tone="bone"] { background: var(--ink-3); color: var(--bone-dim); }
+
+  /* ── 分段控件(页签 / 视图切换 / 过滤片)──────────────────────────
+     一个互斥的小集合,全站只有这一个写法(`ui/primitives.tsx` 的 `Seg`)。
+     2026-12-07 之前这六处都是拿状态标签(`.ss-pill`:16px 高、10px 字)当按钮用 ——
+     既是全站最小的点击目标,也让「标签」与「可点」长得一样。 */
+  .ss-seg {
+    display: inline-flex;
+    /* 页面容器是纵向 flex(默认拉伸):不收住的话分段控件会横向撑满整行。 */
+    align-self: flex-start;
+    align-items: center;
+    gap: 2px;
+    max-width: 100%;
+    padding: 2px;
+    overflow-x: auto;
+    background: var(--ui-seg-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-l);
+  }
+  .ss-seg-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    min-height: var(--button-height-sm);
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--radius-m);
+    background: transparent;
+    color: var(--ui-nav-item-color);
+    font-size: var(--text-label);
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background var(--duration-160) var(--ease-out),
+      color var(--duration-160) var(--ease-out);
+  }
+  .ss-seg-tab:hover {
+    background: var(--ui-nav-item-hover);
+    color: var(--ui-nav-item-active-color);
+  }
+  .ss-seg-tab[aria-selected="true"],
+  .ss-seg-tab[aria-current="page"] {
+    background: var(--ui-nav-item-active);
+    color: var(--ui-nav-item-active-color);
+  }
+  .ss-seg-tab:focus-visible {
+    outline: 1px solid var(--brand);
+    outline-offset: -1px;
+  }
+  /* 角标:这一段里有几件在等你(待你验收 N)—— 等待色,与行动区的状态点同源。 */
+  .ss-seg-badge {
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--warn-soft);
+    color: var(--warn);
+    font-family: theme('fontFamily.mono');
+    font-size: var(--text-caption);
+    line-height: 16px;
+    text-align: center;
+  }
 
   /* ── 工具面表格(Harness 面板):类型 / 名称 / 作用 ────────────────
    *
@@ -382,7 +456,7 @@
   }
   .ss-worklog-label {
     font-family: theme('fontFamily.mono');
-    font-size: 10px;
+    font-size: var(--text-caption);
     line-height: 16px;
     letter-spacing: 0.08em;
     color: var(--bone-mute);
@@ -402,7 +476,8 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 11px;
+    min-height: 24px;
+    font-size: var(--text-caption);
     line-height: 18px;
     color: var(--bone-mute);
     user-select: none;
@@ -424,38 +499,50 @@
     display: inline-flex;
     flex: 0 0 auto;
   }
+  /* 2026-12-07:按钮本体 24×24(点击目标下限),看得见的那一圈 18px 用伪元素画 ——
+     视觉上还是一个小问号,手指 / 鼠标却点得中(此前 14×14,是全站最小的目标)。 */
   .ss-help-btn {
     all: unset;
+    position: relative;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 14px;
-    height: 14px;
-    font-size: 10px;
-    line-height: 14px;
-    border-radius: 999px;
-    border: 1px solid var(--ink-4);
-    color: var(--bone-mute);
+    width: 24px;
+    height: 24px;
+    font-size: var(--text-caption);
+    line-height: 1;
+    color: var(--text-3);
     user-select: none;
+  }
+  .ss-help-btn::before {
+    content: "";
+    position: absolute;
+    inset: 3px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    transition: border-color var(--duration-160) var(--ease-out);
   }
   .ss-help-btn:hover,
   .ss-help-btn[aria-expanded="true"] {
-    color: var(--bone);
-    border-color: var(--bone-mute);
+    color: var(--text-1);
+  }
+  .ss-help-btn:hover::before,
+  .ss-help-btn[aria-expanded="true"]::before {
+    border-color: var(--text-3);
   }
   .ss-help-btn:focus-visible { outline: 1px solid var(--jade); outline-offset: 1px; }
   .ss-help-body {
     position: absolute;
     z-index: 20;
-    top: 18px;
-    left: 0;
+    top: 26px;
+    left: -4px;
     width: 320px;
     max-width: 70vw;
     display: grid;
     gap: 4px;
     padding: 8px 10px;
-    font-size: 11px;
+    font-size: var(--text-caption);
     line-height: 1.6;
     color: var(--bone-dim);
     background: var(--ink-1);
@@ -515,7 +602,7 @@
   }
   .ss-relations-title {
     color: var(--bone-mute);
-    font-size: 11px;
+    font-size: var(--text-caption);
     letter-spacing: 0.08em;
     margin-bottom: 2px;
   }
@@ -578,7 +665,7 @@
     font-variant-numeric: tabular-nums;
   }
   .ss-dashboard-card-label {
-    font-size: 11px;
+    font-size: var(--text-caption);
     color: var(--bone-mute);
   }
   .ss-dashboard-next {
@@ -599,7 +686,7 @@
     border-left-color: var(--amber);
   }
   .ss-dashboard-next-label {
-    font-size: 11px;
+    font-size: var(--text-caption);
     letter-spacing: 0.08em;
     color: var(--bone-mute);
   }
@@ -893,7 +980,7 @@
     border-radius: 9px;
     background: var(--brand);
     color: #fff;
-    font-size: 11px;
+    font-size: var(--text-caption);
     line-height: 18px;
     text-align: center;
   }
@@ -932,7 +1019,7 @@
     border: none;
     background: none;
     color: var(--text-3);
-    font-size: 11px;
+    font-size: var(--text-caption);
     cursor: pointer;
   }
   .ss-sidebar-collapse:hover {
@@ -1010,7 +1097,7 @@
   }
   .ss-action-verb {
     flex: none;
-    font-size: 11px;
+    font-size: var(--text-caption);
     color: var(--brand);
   }
   .ss-action-form {
@@ -1019,7 +1106,7 @@
   }
   .ss-action-unavailable {
     padding: 6px 10px;
-    font-size: 11px;
+    font-size: var(--text-caption);
     color: var(--text-3);
   }
   /* 跨项目(2026-12-05):一行 = [项目名] [状态点 类型词 · 摘要 动词] */
@@ -1035,7 +1122,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     padding: 0 8px;
-    font-size: 11px;
+    font-size: var(--text-caption);
     color: var(--text-2);
     text-decoration: none;
     border-left: 2px solid var(--brand);
@@ -1050,7 +1137,7 @@
     border: 1px solid var(--surface-border);
     border-radius: var(--radius-s);
     padding: 3px 12px;
-    font-size: 11px;
+    font-size: var(--text-caption);
     color: var(--text-3);
     cursor: pointer;
   }
@@ -1065,7 +1152,7 @@
   /* 「发给谁」 */
   .ss-bm-target-select {
     max-width: 320px;
-    font-size: 11px;
+    font-size: var(--text-caption);
     color: var(--text-1);
     background: var(--surface);
     border: 1px solid var(--surface-border);
@@ -1110,7 +1197,7 @@
   }
   .ss-artifact-kind {
     flex: none;
-    font-size: 11px;
+    font-size: var(--text-caption);
     color: var(--text-2);
     min-width: 4.5em;
   }
@@ -1126,7 +1213,7 @@
   }
   .ss-artifact-meta {
     flex: none;
-    font-size: 11px;
+    font-size: var(--text-caption);
     color: var(--text-3);
   }
   .ss-artifact-verdict {
@@ -1140,7 +1227,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 11px;
+    font-size: var(--text-caption);
     color: var(--jade);
   }
 }
