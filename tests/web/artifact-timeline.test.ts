@@ -556,6 +556,15 @@ describe("⑨ 工件关系图(S-D:切到「工件关系」视图)", () => {
       "<details",
     );
   });
+
+  it("P8 · 推进图工件点命中圆达到 24px(r=12),选中工作项编号收进「技术细节」折叠(2026-12-08)", () => {
+    const tl = renderScreen({ view: "timeline" });
+    expect(tl).toContain('r="12" fill="transparent"');
+    const deps = renderScreen({ view: "deps" });
+    expect(deps).toContain("技术细节");
+    expect(deps).toContain("工作项编号:");
+    expect(deps).not.toContain('title="工作项 id"');
+  });
 });
 
 // ── 判据 10:选中联动(① 或 ② 上选的,就是 ③ 面板显示的那个)──────────

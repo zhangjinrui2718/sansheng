@@ -717,3 +717,67 @@ describe("界面底线 · ⑥ 用到的样式变量都有定义(2026-12-08)", ()
     expect(undefinedStyleVars([{ rel: "c.tsx", text: "// var(--panel) 旧写法\n<div />" }])).toEqual([]);
   });
 });
+
+/** 扫单个 TSX 文件里「交互控件里套交互控件」的情况(如 `<button>` 里套 `<span role="button">` / `<a>` / `<button>`)。 */
+function findNestedInteractive(rel: string, src: string): string[] {
+  const sf = ts.createSourceFile(rel, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const INTERACTIVE = new Set(["button", "a", "input", "select", "textarea", "summary"]);
+  const tagOf = (node: ts.JsxOpeningElement | ts.JsxSelfClosingElement): string | null => {
+    const tag = node.tagName.getText(sf);
+    if (INTERACTIVE.has(tag)) return tag;
+    for (const a of node.attributes.properties) {
+      if (ts.isJsxAttribute(a) && a.name.getText(sf) === "role" && a.initializer) {
+        const val = a.initializer.getText(sf).replace(/^["']|["']$/g, "");
+        if (val === "button" || val === "link") return `${tag}[role=${val}]`;
+      }
+    }
+    return null;
+  };
+  const hits: string[] = [];
+  const stack: string[] = [];
+  const visit = (n: ts.Node): void => {
+    if (ts.isJsxElement(n)) {
+      const hit = tagOf(n.openingElement);
+      if (hit !== null && stack.length > 0) {
+        const line = sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+        hits.push(`${rel}:${line}  <${hit}> 嵌在 <${stack[stack.length - 1]}> 里`);
+      }
+      if (hit !== null) stack.push(hit);
+      ts.forEachChild(n, visit);
+      if (hit !== null) stack.pop();
+      return;
+    }
+    if (ts.isJsxSelfClosingElement(n)) {
+      const hit = tagOf(n);
+      if (hit !== null && stack.length > 0) {
+        const line = sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+        hits.push(`${rel}:${line}  <${hit}> 嵌在 <${stack[stack.length - 1]}> 里`);
+      }
+      return;
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return hits;
+}
+
+describe("界面底线 · ⑦ 控件里不许嵌控件(2026-12-08 P8)", () => {
+  it("全仓 TSX 不出现交互控件嵌套(按钮里套按钮 / 链接 / role=button;此前成员卡与工件行各踩过一次)", () => {
+    const offenders = FILES.filter((f) => f.rel.endsWith(".tsx")).flatMap((f) =>
+      findNestedInteractive(f.rel, readFileSync(f.abs, "utf8")),
+    );
+    expect(offenders, offenders.join("\n")).toEqual([]);
+  });
+
+  it("仪器自检:按钮套按钮、按钮套 role=button、链接套输入框都能抓到;同级并列不算", () => {
+    expect(
+      findNestedInteractive("x.tsx", '<button><span role="button">验收</span></button>'),
+    ).toEqual(["x.tsx:1  <span[role=button]> 嵌在 <button> 里"]);
+    expect(
+      findNestedInteractive("x.tsx", '<a href="#/x"><input type="checkbox" /></a>'),
+    ).toEqual(["x.tsx:1  <input> 嵌在 <a> 里"]);
+    expect(
+      findNestedInteractive("x.tsx", '<div><button>看详情</button><button>验收</button></div>'),
+    ).toEqual([]);
+  });
+});

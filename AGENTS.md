@@ -200,10 +200,9 @@
   (把旧写法喂回去,它当场变红)。这是本项目第 3 类静默失败(坏掉的检查返回了看起来正常的答案)的一次复发。
 - 日志只走 stdout:`~/.sansheng/logs/sansheng.log` 恒为 0 字节,别去 tail 它。
 
-> ⚠️ **上面那条基线是收尾批的。2026-12-08 企业级打磨 P7b(角色配置页)提交时:3925 passed / 4 failed / 214 test files**
-> (比 P7a 多 41 条,**逐文件比**出来的 —— P7a 提交 `30a3346` 自己就是基线:
-> 新文件 `disclosure-lazy` 6、`harness-by-role` 42 → 56、`harness-manage` 24 → 31、新文件 `harness-unsaved` 14,
-> 其余文件条数不变;4 条红相同 —— 见文末那一节)。
+> ⚠️ **上面那条基线是收尾批的。2026-12-08 企业级打磨 P8(工作项 + 工件)提交时:3928 passed / 4 failed / 214 test files**
+> (比 P7b 多 3 条,**逐文件比**出来的 —— P7b 提交 `f498b2f` 自己就是基线:
+> `artifact-timeline` 32 → 33、`ui-floor` 31 → 33,其余文件条数不变;4 条红相同 —— 见文末那一节)。
 > 分支 `feat/enterprise-polish`,见文末「企业级打磨」一节 —— 那一节每批会更新这个数。
 > 变异脚本现在 **50 份**(P1–P6 各多一份:`mutation-ui-vocabulary.py`、`mutation-p2-read-faces.py`、
 > `mutation-p3-about.py`、`mutation-p4-settings.py`、`mutation-p5-rail.py`、`mutation-p6-projects.py`;
@@ -4616,5 +4615,16 @@ web 侧 89 文件 **1475** 条全绿;文字预算总量 13,843 → **13,748**。
 留给用户决定要不要动);角色配置页与成员页的离开提示条刻意不给「一键全部保存」(各份提示词与各角色工具清单各自独立保存);
 成员面板「他产出了什么工件」里的裸工件编号归 P8;`MembersSection.tsx` 仍是一个文件;`event.durationMs` 的「ms」不动;
 走查词表扫到的 `harness`×1 / `business_manager`×1 来自文件位置路径、`语料`×4 来自工具说明原文,属有意保留的技术事实。
+
+### P8 · 工作项 + 工件:推进图点击目标达标、分段条不撑满、工件行不再控件套控件(2026-12-08)
+
+- **推进图 25 个过小目标归零**(`WorksSection.tsx`):每个工件点的透明命中圆从 `r={TL_DOT_R + 3}`(15×15)扩成 `r={12}`(24×24,点击目标下线),视觉圆点大小不变。
+- **分段条不撑满整行**(`globals.css`):`.ss-seg` 补 `justify-self: start`,在工作项页的 `.grid` 容器里收紧到内容宽度。
+- **「选中的工作项」裸编号收进「技术细节」**(`WorksSection.tsx`):右上角的裸 `wk_…` 移进卡片底部的 `<Disclosure summary="技术细节">`(与成员页 / 角色配置页一致);「未给验收判据 —— 质检只能对照上面的目标散文判断」改普通话「没有写验收标准 —— 质检会对照上面的目标判断」。
+- **工件行不再控件套控件**(`ArtifactFlow.tsx` + `globals.css`):`<button className="ss-artifact-row">` 里原先嵌着 `<span role="button">验收</span>`。整行改为 `<div className="ss-artifact-row">`,左半是打开详情的 `<button className="ss-artifact-row-main">`,右半是同级独立 `<button className="sansheng-button sansheng-button-sm">`。
+- **源码级 AST 哨兵**(`tests/web/ui-floor.test.ts` ⑦):全仓 TSX 不许出现交互控件嵌套(`button` / `a` / `input` / `select` / `textarea` / `summary` / `role="button|link"`),含自检样本。
+- **走查**(评审实例 2790):`06-works-progress` 过小目标 **25 → 0**(全站 18 页里除 P9 语料页 10 个外其余 17 页全 0);小字全站 0。
+- **基线(P8 提交时)**:**3928 passed / 4 failed / 214 test files**(比 P7b 多 3 条:`artifact-timeline` 32 → 33、`ui-floor` 31 → 33)。
+
 
 

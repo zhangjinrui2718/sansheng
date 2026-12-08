@@ -595,10 +595,9 @@ export function ProgressTimeline({
                   onKeyDown={activate(openDetail)}
                 >
                   <title>{tip}</title>
-                  {/* 命中层:半径 `TL_DOT_R` 的圆太小,一层 r = 7.5 的透明圆把它撑到
-                      15px。仍低于 44px 的无障碍建议值,所以键盘可达性是真兜底
-                      (`tabIndex` + Enter/Space) */}
-                  <circle cx={mark.x} cy={mark.y} r={TL_DOT_R + 3} fill="transparent" />
+                  {/* 命中层:半径 `TL_DOT_R` 的圆太小,一层 r = 12 的透明圆把它撑到
+                      24×24(点击目标下线),视觉圆点大小不变;键盘可达性(`tabIndex` + Enter/Space)一并兜底。 */}
+                  <circle cx={mark.x} cy={mark.y} r={12} fill="transparent" />
                   <circle
                     data-mark-id={mark.id}
                     cx={mark.x}
@@ -1401,11 +1400,6 @@ export function WorkNodePanel({
       // 工作项现在**只住在工作项页**,而「状态取值是契约的闭合集合」这句话
       // 正是这一页要说的。(它在项目页曾经是「工作项」那一段的 `?`。)
       helpId="work.status"
-      aside={
-        <span className="ss-meta font-mono" title="工作项 id">
-          {work.id}
-        </span>
-      }
     >
       <article className="sansheng-card p-3 flex flex-col gap-2">
         <div className="flex items-center gap-2 flex-wrap">
@@ -1461,7 +1455,7 @@ export function WorkNodePanel({
             </div>
           </div>
         ) : (
-          <div className="ss-note">未给验收判据 —— 质检只能对照上面的目标散文判断。</div>
+          <div className="ss-note">没有写验收标准 —— 质检会对照上面的目标判断。</div>
         )}
 
         <div>
@@ -1481,6 +1475,11 @@ export function WorkNodePanel({
             />
           )}
         </div>
+
+        {/* 内部编号收进折叠(与成员页 / 角色配置页一致):不放在卡片头抢位置。 */}
+        <Disclosure summary="技术细节">
+          <div className="ss-meta font-mono">工作项编号:{work.id}</div>
+        </Disclosure>
       </article>
     </Section>
   );

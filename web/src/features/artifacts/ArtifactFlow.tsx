@@ -133,72 +133,67 @@ export function ArtifactFlowSection({
                     className="ss-artifact-item"
                     data-superseded={superseded ? "true" : undefined}
                   >
-                    <button
-                      type="button"
+                    <div
                       className="ss-artifact-row"
                       data-deliverable={isDeliverable ? "true" : undefined}
-                      onClick={() => setOpenId(a.id)}
                     >
-                      <span className="ss-artifact-kind">
-                        {isDeliverable
-                          ? deliverableTypeLabel(a.deliverableType!)
-                          : artifactKindLabel(a.kind)}
-                      </span>
-                      <span className="ss-artifact-title">{a.title || a.id}</span>
-                      {/* 过程信息收进来:作者与时刻是小字元数据,不再是独立页面的主角 */}
-                      <span className="ss-artifact-meta">
-                        {a.authorName} · {fmtTime(a.createdAt)}
-                      </span>
-                      {/* 「在跑」= 产出它的环节此刻在跑 —— 与工作项分段同一个判据
-                          (`workRunningState`:live 回合 + 库里 in_progress)。
-                          读不到 ⇒ 灰点,不点亮、不冒充「空闲」。 */}
-                      {run !== null && run.running && (
-                        <span
-                          className="ss-artifact-run"
-                          title={
-                            run.unknown
-                              ? "此刻的状态读不到:产出它的工作项还标着「进行中」,但这一刻没有可信的运行状态"
-                              : "产出这条工件的工作项此刻正在跑,它可能正在被更新"
-                          }
-                        >
+                      <button
+                        type="button"
+                        className="ss-artifact-row-main"
+                        onClick={() => setOpenId(a.id)}
+                      >
+                        <span className="ss-artifact-kind">
+                          {isDeliverable
+                            ? deliverableTypeLabel(a.deliverableType!)
+                            : artifactKindLabel(a.kind)}
+                        </span>
+                        <span className="ss-artifact-title">{a.title || a.id}</span>
+                        {/* 过程信息收进来:作者与时刻是小字元数据,不再是独立页面的主角 */}
+                        <span className="ss-artifact-meta">
+                          {a.authorName} · {fmtTime(a.createdAt)}
+                        </span>
+                        {/* 「在跑」= 产出它的环节此刻在跑 —— 与工作项分段同一个判据
+                            (`workRunningState`:live 回合 + 库里 in_progress)。
+                            读不到 ⇒ 灰点,不点亮、不冒充「空闲」。 */}
+                        {run !== null && run.running && (
                           <span
-                            className="ss-live-dot"
-                            data-state={run.unknown ? "unknown" : undefined}
-                          />
-                          {!run.unknown && "在跑"}
-                        </span>
-                      )}
-                      {verdict !== null ? (
-                        <span className="ss-artifact-verdict" style={{ color: verdict.color }}>
-                          {verdict.label}
-                        </span>
-                      ) : (
-                        <span className="ss-artifact-verdict" style={{ color: "var(--text-3)" }}>
-                          {artifactStatusLabel(a.status)}
-                        </span>
-                      )}
-                      {/* 待验收 ⇒ 行内直达验收(一等公民:验收发生在工件上,
-                          不用切回对话页找行动区)。项目已收口 ⇒ 不给:那时点了必回 409。 */}
-                      {verdict !== null && verdict.open && (
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          className="ss-artifact-accept"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setAcceptingId(accepting ? null : a.id);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.stopPropagation();
-                              setAcceptingId(accepting ? null : a.id);
+                            className="ss-artifact-run"
+                            title={
+                              run.unknown
+                                ? "此刻的状态读不到:产出它的工作项还标着「进行中」,但这一刻没有可信的运行状态"
+                                : "产出这条工件的工作项此刻正在跑,它可能正在被更新"
                             }
-                          }}
+                          >
+                            <span
+                              className="ss-live-dot"
+                              data-state={run.unknown ? "unknown" : undefined}
+                            />
+                            {!run.unknown && "在跑"}
+                          </span>
+                        )}
+                        {verdict !== null ? (
+                          <span className="ss-artifact-verdict" style={{ color: verdict.color }}>
+                            {verdict.label}
+                          </span>
+                        ) : (
+                          <span className="ss-artifact-verdict" style={{ color: "var(--text-3)" }}>
+                            {artifactStatusLabel(a.status)}
+                          </span>
+                        )}
+                      </button>
+                      {/* 待验收 ⇒ 行内直达验收(一等公民:验收发生在工件上,
+                          不用切回对话页找行动区)。项目已收口 ⇒ 不给:那时点了必回 409。
+                          2026-12-08 P8:改为与打开详情按钮同级的独立 <button>,不再嵌在 <button> 里。 */}
+                      {verdict !== null && verdict.open && (
+                        <button
+                          type="button"
+                          className="sansheng-button sansheng-button-sm"
+                          onClick={() => setAcceptingId(accepting ? null : a.id)}
                         >
                           {accepting ? "收起" : "验收"}
-                        </span>
+                        </button>
                       )}
-                    </button>
+                    </div>
                     {accepting && (
                       <div className="ss-artifact-accept-form">
                         <AcceptancePanel artifactId={a.id} title={a.title} docUrl={a.doc?.url ?? null} />

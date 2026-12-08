@@ -471,7 +471,8 @@ const BASELINE: Record<string, number> = {
   // (「按 id 拉 GET /api/artifacts/:id…」)换成一句人话(−5)。
   // 2026-12-07(企业级打磨 · 基础规矩):1223 → 1229(+6)—— 无障碍标签「工作项的视图」。
   // 2026-12-08(企业级打磨 P7):1247 → 1257(+10)—— 六处「运行态读不到」换成「此刻的状态读不到」(与项目页 / 成员页同一句)
-  "features/works/WorksSection.tsx": 1257,
+  // 2026-12-08(企业级打磨 P8):1257 → 1261(+4)—— 「选中的工作项」裸工作项 id 挪进「技术细节」折叠,「未给验收判据」换普通话
+  "features/works/WorksSection.tsx": 1261,
   // routes/Deliverables.tsx(0)于 2026-12-05(领域模型重构批 1)删除:交付物成为项目详情的
   // 一个分段,分段入口(DeliverablesSection)在 features/deliverables/DeliverableBoard.tsx。
   // 2026-12-05(业务经理那条流,批 1.2):111 → 134(+23,只有一句 —— 回执超时那句
