@@ -199,7 +199,7 @@ describe("地址:语料的来源是**真地址**", () => {
 
   it("页面把来源渲染成真 `<a href>`", () => {
     const body = stripComments(memory);
-    expect(body).toContain("<a href={toHash(sourceTo)}>");
+    expect(body).toContain('<a className="ss-link" href={toHash(sourceTo)}');
     // ⚠️ 不许用 onClick 改 hash —— 右键复制 / 中键 / 后退三件全靠真 href。
     expect(body).not.toMatch(/onClick=[^>]*sourceTo/);
   });

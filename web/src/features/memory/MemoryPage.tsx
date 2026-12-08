@@ -54,6 +54,7 @@ import { toConversation, toHash } from "@/app/router";
 import { fmtTime } from "@/lib/vocab";
 import { DataState, ReadError, remoteListOf, remoteOf } from "@/components/ui/DataState";
 import { RedNote } from "@/components/ui/primitives";
+import { Markdown } from "@/features/chat/Markdown";
 
 const KIND_ORDER = ["fact", "preference", "project", "context", "summary"] as const;
 type FragmentKind = (typeof KIND_ORDER)[number];
@@ -425,7 +426,7 @@ export function MemoryPage() {
                     title: "库里有、语料里还没有的来源数。它给 0 才说明索引跟得上。",
                   },
                   {
-                    label: "FTS 索引",
+                    label: "全文索引",
                     value: knowledge.ftsRows,
                     tone: knowledge.ftsRows === knowledge.chunks ? "jade" : "cinnabar",
                     title: "与「语料块」必须相等;不等 = 索引损坏",
@@ -531,14 +532,18 @@ export function MemoryPage() {
                      * 不带项目坐标的地址是**半个地址**(点得动、跳得过去、就是找不到)。
                      */
                     const sourceTo = chunkSourceLocation(c);
+                    const sourceTitle = chunkSourceLabel(c);
+                    const linkLabel = c.sourceKind === "message" ? "查看对应对话" : sourceTitle;
                     return (
                     <div key={c.id} className="sansheng-card p-2 grid gap-1">
-                      <div className="ss-meta truncate" title={`${c.id} · ${c.sourceId}`}>
+                      <div className="ss-meta flex items-center gap-1 flex-wrap" title={`${c.id} · ${sourceTitle}`}>
                         [{c.sourceKind === "artifact" ? "工件" : "消息"}]{" "}
                         {sourceTo === null ? (
-                          chunkSourceLabel(c)
+                          linkLabel
                         ) : (
-                          <a href={toHash(sourceTo)}>{chunkSourceLabel(c)}</a>
+                          <a className="ss-link" href={toHash(sourceTo)} title={sourceTitle}>
+                            {linkLabel}
+                          </a>
                         )}
                         {c.projectName !== null ? ` · ${c.projectName}` : ""}
                         {c.bodyPath !== null
@@ -551,14 +556,18 @@ export function MemoryPage() {
                         <RedNote>
                           {c.state === "unavailable"
                             ? "读不到正文"
-                            : "索引记的那一段与来源现在的内容不一致(drifted)"}
+                            : "索引记的那一段与来源现在的内容不一致"}
                           :{c.problem}
                         </RedNote>
                       ) : null}
                       {c.state === "unavailable" ? null : (
                         <>
-                          <Clamp lines={3}>{c.excerpt}</Clamp>
-                          <Disclosure summary="全文">{c.text}</Disclosure>
+                          <Clamp lines={3}>
+                            <Markdown text={c.excerpt} />
+                          </Clamp>
+                          <Disclosure summary="全文">
+                            <Markdown text={c.text} />
+                          </Disclosure>
                         </>
                       )}
                     </div>

@@ -158,7 +158,7 @@ MUTATIONS = [
      T_PROJ, ["分组与组内顺序走判据层"]),
     # ── X · 样式:点击区域与悬停 ──
     ("X1", CSS,
-     "  a.ss-link {\n    padding-top: 4px;\n    padding-bottom: 4px;\n",
+     "  a.ss-link {\n    padding-top: 5px;\n    padding-bottom: 5px;\n",
      "  a.ss-link {\n",
      T_FLOOR, ["文字链接的可点区域"]),
     ("X2", CSS,

@@ -996,10 +996,10 @@
      垫了内边距之后 `border-bottom` 会离字 4px,所以下划线改由 `text-decoration` 画(它跟着字走)。
      只垫 `<a>`:`button.ss-link`(读面的「重试」、角色配置页的几个)走按钮的基线规则,自带 24px。 */
   a.ss-link {
-    padding-top: 4px;
-    padding-bottom: 4px;
-    margin-top: -4px;
-    margin-bottom: -4px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+    margin-top: -5px;
+    margin-bottom: -5px;
     border-bottom: none;
     text-decoration-line: underline;
     text-decoration-style: dotted;

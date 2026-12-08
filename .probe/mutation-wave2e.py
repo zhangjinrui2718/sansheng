@@ -37,8 +37,8 @@ CASES = [
     (
         "M6", "语料来源渲染成纯文本 ⇒ 没有地址",
         "web/src/features/memory/MemoryPage.tsx",
-        "                          <a href={toHash(sourceTo)}>{chunkSourceLabel(c)}</a>",
-        "                          {chunkSourceLabel(c)}",
+        '                          <a className="ss-link" href={toHash(sourceTo)} title={sourceTitle}>\n                            {linkLabel}\n                          </a>',
+        "                          {linkLabel}",
         "页面把来源渲染成真",
     ),
 ]

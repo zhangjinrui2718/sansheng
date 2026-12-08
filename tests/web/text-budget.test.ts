@@ -455,7 +455,8 @@ const BASELINE: Record<string, number> = {
   // 2026-11-17(S-F):358 → 364(+6,分段控件的三个标签「画像/碎片/语料」——
   // 三段收成分段控件后,标签是新 UI 的必需字;总量靠 S-A/S-C 的删减净下降)。
   // 2026-12-07(企业级打磨 · 基础规矩):352 → 357(+5)—— 无障碍标签「记忆的三段」。
-  "features/memory/MemoryPage.tsx": 418,
+  // 2026-12-08(企业级打磨 P9):418 → 426(+8)—— 「FTS 索引」→「全文索引」,消息来源「查看对应对话」(不印裸 m_… 编号)
+  "features/memory/MemoryPage.tsx": 426,
   // routes/ProjectDetail.tsx(666)于 2026-12-05(领域模型重构批 1)拆成
   // features/projects/ProjectOverview.tsx + ProjectRecords.tsx(见那一节)。
   // 2026-11-17(S-D):1527 → 1535(+8,视图切换的三个标签「推进/依赖/工件关系」——

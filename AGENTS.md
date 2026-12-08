@@ -4626,5 +4626,15 @@ web 侧 89 文件 **1475** 条全绿;文字预算总量 13,843 → **13,748**。
 - **走查**(评审实例 2790):`06-works-progress` 过小目标 **25 → 0**(全站 18 页里除 P9 语料页 10 个外其余 17 页全 0);小字全站 0。
 - **基线(P8 提交时)**:**3928 passed / 4 failed / 214 test files**(比 P7b 多 3 条:`artifact-timeline` 32 → 33、`ui-floor` 31 → 33)。
 
+### P9 · 知识(语料)页:全站 18 页过小点击目标归零、不印裸 `m_…` 编号、正文走 Markdown(2026-12-08)
+
+- **10 个过小目标归零**(`MemoryPage.tsx` + `globals.css`):语料块来源链接补 `className="ss-link"`,`a.ss-link` 上下垫高 4px → 5px(12px 字号下 14+10=24px),外层去掉 `truncate` 裁剪改为 `flex items-center gap-1 flex-wrap`。
+- **不印裸 `m_…` 编号与内部词**(`MemoryPage.tsx`):消息类来源链接文字改为「查看对应对话」(原编号留在 `title`),「FTS 索引」→「全文索引」,去掉 `(drifted)`。
+- **语料摘要与全文走 `<Markdown>`**(`MemoryPage.tsx`):不再直接露 `**` / `###` 裸符号。
+- **走查**(评审实例 2790):`15-memory-corpus` 过小目标 **10/33 → 0/33** —— **全站 18 页小字 0、过小点击目标 0**。
+- **变异**:`wave2e` M6 与 `p5-rail` X1 锚点随迁;`wave2e` 实测全红复原绿。
+- **基线(P9 提交时)**:**3928 passed / 4 failed / 214 test files**(条数不变)。
+
+
 
 

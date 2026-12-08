@@ -451,11 +451,11 @@ describe("界面底线 · ② 24px 是最小的点击目标", () => {
     expect(decl(globals, ".ss-crumb", "margin-bottom")).toBe("-4px");
   });
 
-  it("文字链接的可点区域至少 24px:上下各垫 4px 再用负外边距抵掉(行高不变);下划线跟着字走(2026-12-08)", () => {
-    expect(decl(globals, "a.ss-link", "padding-top")).toBe("4px");
-    expect(decl(globals, "a.ss-link", "padding-bottom")).toBe("4px");
-    expect(decl(globals, "a.ss-link", "margin-top")).toBe("-4px");
-    expect(decl(globals, "a.ss-link", "margin-bottom")).toBe("-4px");
+  it("文字链接的可点区域至少 24px:上下各垫 5px 再用负外边距抵掉(行高不变,12px 字号下 14+10=24px);下划线跟着字走(2026-12-08)", () => {
+    expect(decl(globals, "a.ss-link", "padding-top")).toBe("5px");
+    expect(decl(globals, "a.ss-link", "padding-bottom")).toBe("5px");
+    expect(decl(globals, "a.ss-link", "margin-top")).toBe("-5px");
+    expect(decl(globals, "a.ss-link", "margin-bottom")).toBe("-5px");
     expect(decl(globals, "a.ss-link", "text-underline-offset")).toBe("3px");
     // 只垫 `<a>`:按钮形态的链接(`button.ss-link`)走按钮的基线规则,自带 24px
     expect(decl(globals, ".ss-link", "padding-top")).toBeNull();
