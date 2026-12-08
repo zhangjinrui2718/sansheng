@@ -150,10 +150,19 @@ describe("界面词表 · 规则表自身", () => {
       没做完的工作项: "未终态工作项 3",
       角色的配置: "读不到 harness 视图",
       角色可用的工具: "工具面",
+      工具清单: "集合文件无效",
+      工具的个数: "实得工具 3 个",
+      算不出来: "求解不了(组织未播种)",
+      权限上限: "代码内常量 · 架构上界 · 边界拒",
+      提示词: "提示词单元 · 可编辑",
+      回到旧版本: "回滚到此版",
+      与甲方对话的角色: "甲方接口",
       服务程序: "宿主内存",
       角色: "由 cw 负责",
       空态的说法: "暂无用户画像",
     };
+    // 反向:每条自检样本都要对应一条还在表里的规矩 —— 规矩被删掉时,它的样本不许变成没人读的孤儿。
+    expect(Object.keys(samples).sort()).toEqual(UI_TERM_RULES.map((r) => r.name).sort());
     for (const rule of UI_TERM_RULES) {
       const sample = samples[rule.name];
       expect(sample, `${rule.name}:没有自检样本`).toBeDefined();

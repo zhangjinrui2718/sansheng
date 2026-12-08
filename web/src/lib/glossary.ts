@@ -290,12 +290,12 @@ export const GLOSSARY: Record<GlossaryId, GlossaryEntry> = {
     detail: "角色能做的、在这个项目里允许的、这一次调用允许的;越权会被拒绝并记下来。",
     area: "成员",
   },
-  // 判据 transport/http.ts 的 harness 段:集合文件无写面;harness/toolSet.ts 读盘收窄;
-  // 来源 GET /api/harness 的 toolSet 与 strayToolSetFiles。
+  // 判据 harness/authorize.ts 的 solveToolset(出厂上限 ∩ 工具清单);写面 PUT /api/harness/tools/:role 与 …/reset
+  // (2026-11-15 起页面上可勾选 —— 此前这条还写着「去数据目录里手写文件」);来源 GET /api/harness 的 toolSet。
   "harness.toolset": {
     term: "可用工具",
     line: "每个角色能用哪些工具",
-    detail: "想收窄,可以在数据目录里给他写一份允许清单;想放宽只能改程序。",
+    detail: "想收窄,在「角色配置」页勾选;想放宽只能改程序。",
     area: "成员",
   },
   // 判据 storage/repo/clientQuestions.ts 的 listAllClientQuestions(终态项目被排除);

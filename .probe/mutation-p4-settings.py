@@ -5,7 +5,8 @@
 
   F · settingsForm.ts(纯函数)     —— 改没改是比出来的 / 新条目带 id / 发给服务端的那一份 / 保存前的拦阻
   M · ModelSection.tsx             —— 一条一行、默认是单选、展开才有字段、按角色指定两条以上才有、目录读不到
-  P · SettingsPanel.tsx            —— 保存条三种样子 / 离开守卫 / 表单的基准 / 飞书那一份原样带回
+  P · SaveBar.tsx + SettingsPanel —— 保存条三种样子 / 离开守卫的接线 / 表单的基准 / 飞书那一份原样带回
+       (2026-12-08 P7b:保存条挪到 components/ui/SaveBar.tsx;守卫的三段收进 app/leaveGuard.ts 的 useLeaveGuard)
   K · stores/settings.ts           —— 模型目录读到 / 读不到都算「查过了」
   R · app/router.ts · leaveGuard   —— 换页 / 改参数 / 前进后退三处先问守卫
   G · GeneralSection.tsx           —— 工作目录要重启才生效的那一行
@@ -36,6 +37,9 @@ TESTS = [T_PAGE, T_CWD, T_FLOOR, T_INFLIGHT]
 FORM = "web/src/components/settings/settingsForm.ts"
 MODEL = "web/src/components/settings/ModelSection.tsx"
 PANEL = "web/src/components/settings/SettingsPanel.tsx"
+# 2026-12-08 锚点随迁(企业级打磨 P7b):保存条挪成通用件 `components/ui/SaveBar.tsx` ——
+# 角色配置页与成员卡「没保存就走」也用它。P1–P6 钉的那几行原文不变,只是换了文件。
+BAR = "web/src/components/ui/SaveBar.tsx"
 GENERAL = "web/src/components/settings/GeneralSection.tsx"
 RESET = "web/src/components/settings/ResetSection.tsx"
 STORE = "web/src/stores/settings.ts"
@@ -119,15 +123,15 @@ MUTATIONS = [
     ("M9", MODEL, "      onRetry={props.onCatalogRetry}\n", "", True),
     ("M10", MODEL, "errorLabel={CATALOG_UNREAD}", 'errorLabel=""', True),
     # ── P · 外壳:保存条 / 离开守卫 / 表单的基准 ──
-    ("P1", PANEL, 'if (blocked) return { kind: "blocked", problem };\n', "", True),
-    ("P2", PANEL, 'if (state.kind === "hidden") return null;\n', "", True),
-    ("P3", PANEL, "disabled={state.problem !== null || props.saving}", "disabled={false}", True),
-    ("P4", PANEL, 'className="sansheng-button sansheng-button-primary"', 'className="sansheng-button"', True),
-    ("P5", PANEL,
+    ("P1", BAR, 'if (blocked) return { kind: "blocked", problem };\n', "", True),
+    ("P2", BAR, 'if (state.kind === "hidden") return null;\n', "", True),
+    ("P3", BAR, "disabled={state.problem !== null || props.saving}", "disabled={false}", True),
+    ("P4", BAR, 'className="sansheng-button sansheng-button-primary"', 'className="sansheng-button"', True),
+    ("P5", BAR,
      'const lead = state.kind === "blocked" ? "刚才没有跳转 —— 这里有未保存的修改" : "有未保存的修改";',
      'const lead = "有未保存的修改";', True),
-    ("P6", PANEL, "          没保存上:{props.error}\n", "", True),
-    ("P7", PANEL,
+    ("P6", BAR, "          没保存上:{props.error}\n", "", True),
+    ("P7", GUARD,
      "if (!dirty) {\n      setLeaveGuard(null);\n      setBlocked(false);",
      "if (true) {\n      setLeaveGuard(null);\n      setBlocked(false);", True),
     ("P8", PANEL, "baseRef.current = saved;\n", "", True),
@@ -141,8 +145,8 @@ MUTATIONS = [
     ("P11", PANEL,
      "remoteListOf(catalog, !providersLoaded, providersError)",
      "remoteOf(catalog, providersError, !providersLoaded)", True),
-    ("P12", PANEL, '    window.addEventListener("beforeunload", ask);\n', "", True),
-    ("P13", PANEL, 'if (target.route === "settings") return true;\n', "", True),
+    ("P12", GUARD, '    window.addEventListener("beforeunload", ask);\n', "", True),
+    ("P13", PANEL, 'inPage: (target) => target.route === "settings"', "inPage: () => true", True),
     ("P14", PANEL, "feishu: storeSettings?.feishu ?? FEISHU_FALLBACK,", "feishu: FEISHU_FALLBACK,", True),
     # ── K · 模型目录读到了 / 读不到 ──
     ("K1", STORE,

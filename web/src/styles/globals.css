@@ -472,6 +472,14 @@
   .ss-table .ss-table-purpose .ss-md { font-size: 12px; line-height: 1.55; }
   .ss-table .ss-table-purpose .ss-md p { margin: 0 0 4px; }
   .ss-table .ss-table-purpose .ss-md p:last-child { margin-bottom: 0; }
+  /* 勾选表(角色配置页「可用工具」的编辑器,2026-12-08 企业级打磨 P7b):最左一列是勾选框,
+     一个工具一行;收回的工具整行变暗 —— 哪些没勾要一眼看得出。作用那一列一行放不下就截断。 */
+  .ss-table .ss-table-check { width: 28px; padding-right: 0; }
+  .ss-table.ss-table-pick td { vertical-align: middle; }
+  .ss-table .ss-table-line { width: 100%; max-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ss-table .ss-table-name label { cursor: pointer; }
+  .ss-table tr.ss-row-off td { opacity: 0.5; }
+  .ss-table tr.ss-row-off td.ss-table-check { opacity: 1; }
 
   /* ── 成员板(2026-12-08,企业级打磨 P7):五张卡排成一行 ────────────────────────────
    *
@@ -947,6 +955,14 @@
   .ss-savebar > button {
     flex: 0 0 auto;
     white-space: nowrap;
+  }
+  /* 整页滚动的长页面(角色配置 / 成员)上的那一条(2026-12-08):它不是浮在撑满的页卡底边,
+     而是页面的**最后一个子元素**,贴着滚动容器的底边跟着走 —— 滚到头时落回正文末尾,不盖住任何东西。 */
+  .ss-savebar.ss-savebar-sticky {
+    position: sticky;
+    left: auto;
+    transform: none;
+    align-self: center;
   }
   .ss-receipt {
     padding: 8px 14px;

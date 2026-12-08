@@ -150,6 +150,8 @@ import { durationLabel } from "@/lib/duration";
 import { isProjectFinished } from "@/entities/projectGroups";
 import type { RelationContext } from "@/lib/relations";
 import { RoleHarnessSection, roleIssueCount } from "@/components/members/RoleHarness";
+import { useHarnessWorkspace } from "@/components/harness/useHarnessWorkspace";
+import { LeaveBar } from "@/components/ui/SaveBar";
 import { AgentConversations } from "@/components/members/AgentConversations";
 import { AgentTurnLog } from "@/components/members/AgentTurnLog";
 import { MemberBoard } from "@/components/members/MemberCard";
@@ -739,7 +741,7 @@ export function MembersSection({
    * 工件 / 工作项 / 邻居面板也才有东西可指(那是实体脊的前置条件)。
    * `null` = 地址里没写 ⇒ 不展开任何一个(2026-12-08 起;此前取第一个成员)。
    */
-  const { loc, setParam } = useAppLocation();
+  const { loc, setParam, navigate } = useAppLocation();
   const activeId = paramOf(loc, "member");
   const setActiveId = useCallback((id: string | null) => setParam("member", id), [setParam]);
 
@@ -807,6 +809,22 @@ export function MembersSection({
    * 点名的人不在成员表里(被移出了)⇒ 不展开,也不悄悄换成别人。
    */
   const selected = members.data.find((m) => m.id === activeId) ?? null;
+
+  /**
+   * 角色配置那张卡的工作台(整份配置 + 提示词草稿)。**住在这一层,不住在卡里**(2026-12-08,企业级打磨 P7b):
+   * 卡随着「点开了哪个成员」换角色,卡一卸载草稿就没了;草稿按 unit id 存在这里 ⇒
+   * 换成员、把成员收起来都不丢。改了没保存就去别的页 / 别的分段,在这里拦一下,提示条画在页面最末。
+   * 没点开任何成员时不取数(这一页上还没有它的读者)。
+   */
+  const harnessWs = useHarnessWorkspace({
+    enabled: selected !== null,
+    onApplied: () => setHarnessRevision((r) => r + 1),
+    inPage: (t) =>
+      t.route === "projects" &&
+      paramOf(t, "project") === projectId &&
+      paramOf(t, "section") === "members" &&
+      members.data.some((m) => m.id === paramOf(t, "member")),
+  });
 
   /**
    * 成员板上方那一行:左边是「成员 · N 位」,右边是本项目此刻的一句话
@@ -890,18 +908,18 @@ export function MembersSection({
                   finished={finished}
                 />
               }
-              // ── 角色 harness:**单独一张卡**,在成员面板**之下** ──────────
+              // ── 角色配置:**单独一张卡**,在成员面板**之下** ──────────
               // 用户原话:「成员中,角色 harness 单独放一个卡片出来,未来角色的
-              // harness 配置就放在这个地方」。它是**自足**的(自己取整份
-              // `GET /api/harness` —— 要整份才能算「共用于 N 个角色」,并自己持有
-              // 草稿与备份),所以这里不传数据、只传角色。
+              // harness 配置就放在这个地方」。数据与草稿不在这里建 —— 工作台是这一页持有的
+              // (`harnessWs`,见上),这张卡只负责画。
               // ⚠️ 页面上那一份 `harness` 只用来画**页签**上的告警角标;保存成功后
-              // `onHarnessSaved` 把 `harnessRevision` 推一格,让角标跟上(否则它会顶着旧数
+              // `onApplied` 把 `harnessRevision` 推一格,让角标跟上(否则它会顶着旧数
               // 说「N 处需要注意」—— 见 `lib/data.ts` 里 `revision` 的说明)。
               harness={
                 <RoleHarnessSection
                   role={selected.role}
-                  onHarnessSaved={() => setHarnessRevision((r) => r + 1)}
+                  ws={harnessWs}
+                  onOwnKitChanged={() => setHarnessRevision((r) => r + 1)}
                 />
               }
             />
@@ -946,6 +964,14 @@ export function MembersSection({
           </Disclosure>
         </Section>
       )}
+      {/* 角色配置那张卡里改了没保存就走:守卫拦下之后出这一条。它必须是这一页的最后一个子元素
+          (贴着底边跟着滚动);画在这里而不是卡里 —— 卡在页面很下面,被拦下的人未必看得见它。 */}
+      <LeaveBar
+        blocked={harnessWs.blocked}
+        stay={harnessWs.stay}
+        discard={harnessWs.discardAll}
+        discardAndLeave={() => harnessWs.discardAndLeave(navigate)}
+      />
     </div>
   );
 }

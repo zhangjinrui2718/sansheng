@@ -331,6 +331,15 @@ export const UI_TERM_RULES: readonly UiTermRule[] = [
   { name: "没做完的工作项", use: "没做完的工作项", never: /未终态/, scope: "any" },
   { name: "角色的配置", use: "角色配置", never: /[Hh]arness/, scope: "sentence" },
   { name: "角色可用的工具", use: "可用工具", never: /工具面/, scope: "any" },
+  // 2026-12-08(企业级打磨 P7b):角色配置页那一套内部叫法进词表 —— 文件名、工具名、能力编号是内部名称,
+  // 只许出现在「技术细节」与折叠块里,所以这一组都是 `sentence` 档(不含中文的代码串不算)。
+  { name: "工具清单", use: "工具清单", never: /集合文件|工具集文件/, scope: "sentence" },
+  { name: "工具的个数", use: "可用工具 N 个", never: /实得/, scope: "sentence" },
+  { name: "算不出来", use: "算不出来(组织还没建好)", never: /求解|播种/, scope: "sentence" },
+  { name: "权限上限", use: "权限上限 · 写死在程序里", never: /ceiling|架构上界|代码内常量|边界拒/i, scope: "sentence" },
+  { name: "提示词", use: "提示词(一份提示词)", never: /提示词单元/, scope: "sentence" },
+  { name: "回到旧版本", use: "恢复到这一版", never: /回滚/, scope: "sentence" },
+  { name: "与甲方对话的角色", use: "对接甲方", never: /甲方接口/, scope: "sentence" },
   { name: "服务程序", use: "服务", never: /宿主/, scope: "any" },
   // 空态说人话:「还没有 X —— 以后怎么才会有」,不说公文腔的「暂无」(2026-12-07 企业级打磨 P2)。
   { name: "空态的说法", use: "还没有 / 没有(说清是什么、以后怎么才会有)", never: /暂无/, scope: "any" },

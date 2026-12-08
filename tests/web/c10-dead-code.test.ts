@@ -142,11 +142,11 @@ describe("C10 追加 · 两处诚实接线不许被顺手删掉", () => {
         "显示旧的「N 处需要注意」,而用户刚把它修完",
     ).toBe(true);
     expect(
-      /onHarnessSaved=\{\(\)\s*=>\s*setHarnessRevision/.test(members),
-      "保存成功后的通知没有接上(setHarnessRevision)",
+      /onApplied:\s*\(\)\s*=>\s*setHarnessRevision/.test(members),
+      "保存成功后的通知没有接上(setHarnessRevision;2026-12-08 起接在页面持有的角色配置工作台上)",
     ).toBe(true);
     // 负样本自检:这两个模式都不是「随便什么串都能过」
     expect(/useHarnessRoles\(\{\s*revision:\s*harnessRevision\s*\}\)/.test("const h = useHarnessRoles();")).toBe(false);
-    expect(/onHarnessSaved=\{\(\)\s*=>\s*setHarnessRevision/.test("onHarnessSaved={noop}")).toBe(false);
+    expect(/onApplied:\s*\(\)\s*=>\s*setHarnessRevision/.test("onApplied={noop}")).toBe(false);
   });
 });

@@ -213,19 +213,35 @@ const BASELINE: Record<string, number> = {
   // 2026-11-14:1051 → 332。编辑器 / 纯判据 / 告警与工具面段落 / 有状态工作台
   // 搬去 `components/harness/`(那边逐文件登记),本文件只剩成员页那张卡的形状
   // 与入口链接 —— 是搬家,不是删文案。
-  "components/members/RoleHarness.tsx": 337,
-  "components/members/ToolTable.tsx": 84,
+  // 2026-12-08(企业级打磨 P7b):337 → 173(−164)—— 展开后那一行重复的状态摘要、只在测试里用的独立外壳,
+  // 以及「集合文件 / 越权」这些旧说法退场(状态摘要从此只在卡片头画一份)。
+  "components/members/RoleHarness.tsx": 173,
+  // 2026-12-08(企业级打磨 P7b):84 → 57(−27)—— 三处悬停改短(「系统自带:三生只决定给不给这个角色用」);
+  // 同批勾选编辑器并进这张表(`compact` 一行一个 + `picking` 最左一列勾选框):屏上多的只有「完整说明」四个字,记在 Blocks。
+  "components/members/ToolTable.tsx": 57,
   // ── 2026-11-14:「Harness 管理」(features/harness/HarnessManagePage.tsx)把可复用件抽成
   //    components/harness/ 四份 —— 逐文件登记:
   //    judgments 144(纯判据,大部分是从 RoleHarness 搬来的措辞)+ PromptUnitEditor
   //    395(编辑器,逐字搬来)+ Blocks 265(告警 / 工具面 / 常量,逐字搬来;
   //    净新增的是「路径 / allow / deny」三行与「直接编辑文件」一句 —— 旧版这些
   //    信息在悬停里,现在摆上看得见的地方)+ 工作台 0。
-  "components/harness/Blocks.tsx": 344,
-  "components/harness/HistoryPanel.tsx": 41,
-  "components/harness/PromptUnitEditor.tsx": 391,
-  "components/harness/judgments.ts": 144,
+  // 2026-12-08(企业级打磨 P7b · 角色配置页重排),逐个实测:
+  //    Blocks 344 → 228(−116):逐个工具的说明默认收起;一句不成立的「界面不提供写面」与一条哑告警删掉;
+  //      勾选编辑器并进工具表(此前是一排排英文工具名)之后多一个「完整说明」折叠块(+5);
+  //    HistoryPanel 41 → 65(+24):「恢复到这一版」要过一道确认(确认态的两个按钮 + 一句后果)、
+  //      空态与读不到各一句 —— 此前点一下就恢复,没有任何确认;
+  //    PromptUnitEditor 391 → 358(−33):提示词一行一份,正文与历史版本点了才出;
+  //    judgments 144 → 221(+77):措辞换成普通话(「读不出来,暂时按出厂默认」比「文件无效」长),
+  //      并收进了别处的句子(三句「出路」、文件名写错的那一句)—— 屏上的字是少了,这里变长是因为它替掉了别处的。
+  //    Blocks 228 → 239(+11,同批走查后):编辑器开头那一行说全「保存后下一轮开始时生效」(+11),
+  //      上面那一块跟着编辑器时不再另说一行(那句在 judgments,−16)—— 此前同一件事紧挨着说了两遍。
+  "components/harness/Blocks.tsx": 239,
+  "components/harness/HistoryPanel.tsx": 65,
+  "components/harness/PromptUnitEditor.tsx": 358,
+  "components/harness/judgments.ts": 221,
   "components/harness/useHarnessWorkspace.ts": 0,
+  // 2026-12-08(企业级打磨 P7b · 没保存的修改):「哪些修改还没保存」的纯判据(不上屏)。
+  "components/harness/unsaved.ts": 0,
   // 2026-11-28(自己的仓库与经验库,040):成员页角色 harness 卡的第二个折叠块 ——
   // 仓库位置、工具清单(在用 / 已停用 / 格式不对 + 原因)、停用 / 恢复两步确认、
   // 经验条目(检索 / 展开 / 删除两步确认)、两块读面各自的四态话。没有悬停。
@@ -233,7 +249,9 @@ const BASELINE: Record<string, number> = {
   "components/harness/useOwnKit.ts": 0,
   //    HarnessManage 139:新页面的屏上字数(段落标题 / 全局状态 / 左列与三段骨架;
   //    状态词全部来自共享判据,这里没有第二套)。四项合计 +245 = 总量基线的增量。
-  "features/harness/HarnessManagePage.tsx": 119,
+  // 2026-12-08(企业级打磨 P7b):119 → 143(+24)—— 页头多「对接甲方」标记;两种「没有」分开说
+  //    (「读到的配置里一个角色都没有」与「没有「X」这个角色」此前是同一句话)。
+  "features/harness/HarnessManagePage.tsx": 143,
   "components/relations/RelationsRail.tsx": 9,
   // 2026-11-13:供应商切换历史折叠段(343 → 397,+54,逐项斟酌过:摘要 9 +
   // 空态 17 + kind 标签 8 + `what` 4 + 「审计聚合,非结构化遥测」一句 16)。
@@ -248,7 +266,11 @@ const BASELINE: Record<string, number> = {
   // 2026-12-07(企业级打磨 P4 · 设置页分段 + 没保存的修改):424 → 88 —— 面板拆成分段外壳,其余各归各的文件(见下面七条)。
   // 外壳剩下的只有:四个分段的名字 + 保存条那几句(「有未保存的修改」/「刚才没有跳转」/ 三个按钮 /
   // 「没保存上」)+ 回执的两句 + 模型目录读不到的那句。
-  "components/settings/SettingsPanel.tsx": 88,
+  // 2026-12-08(企业级打磨 P7b):88 → 42(−46)—— 保存条挪成通用件 `components/ui/SaveBar.tsx`(原样记账 46):
+  // 角色配置页与成员卡「没保存就走」也用它。是搬家,不是删文案。
+  "components/settings/SettingsPanel.tsx": 42,
+  // 通用件(2026-12-08):保存条 —— 设置页的三种状态 + 「拦下才出现」的那一档(`LeaveBar`,整页滚动的长页面用)。
+  "components/ui/SaveBar.tsx": 46,
   // 同批:表单的判据(思考档的五个中文说法 + 保存之前拦阻的原因 + 列表行上兜底的两个词)。
   "components/settings/settingsForm.ts": 60,
   // 同批:「模型」那一段 —— 一条模型服务的六个标签(名字 / 供应商 / 模型 / 思考深度 / 密钥 / 接口地址)、
@@ -323,7 +345,9 @@ const BASELINE: Record<string, number> = {
   // 2026-12-07(企业级打磨 P4):1,965 → 2,089(+124)—— 三条新词:模型服务 / 思考深度 / 重置
   // (设置页那三处的 `?`,关于页「词语 · 设置」里随之多三行)。
   // 2026-12-08(企业级打磨 P7):2089 → 2084(−5)—— 「不再自动叫醒」「被叫醒来处理」换成普通话
-  "lib/glossary.ts": 2084,
+  // 2026-12-08(企业级打磨 P7b):2084 → 2075(−9)—— 「可用工具」那条的「多说一句」从「去数据目录里写一份清单」
+  // 改成「在「角色配置」页勾选」(页面上 11-15 起就能勾选,那句话一直没跟上)。
+  "lib/glossary.ts": 2075,
   "components/ui/MetadataStrip.tsx": 0,
   "components/ui/primitives.tsx": 0,
   "lib/api.ts": 0,
@@ -401,7 +425,9 @@ const BASELINE: Record<string, number> = {
   // 2026-12-07(企业级打磨 · 词汇):168 → 325(+157)—— 多了界面词表哨兵的规则表
   // `UI_TERM_RULES`(每条「该用哪个词」的说明,给 tests/web/ui-vocabulary.test.ts 读,不上屏)。
   // 2026-12-08(企业级打磨 P7):349 → 410(+61)—— 词表哨兵新增四条规矩(读不到此刻 / 试过没推进 / 状态有多旧 / 没做完的工作项)
-  "lib/vocab.ts": 410,
+  // 2026-12-08(企业级打磨 P7b):410 → 528(+118)—— 词表哨兵新增七条规矩(工具清单 / 工具的个数 / 算不出来 /
+  // 权限上限 / 提示词 / 回到旧版本 / 与甲方对话的角色);规矩本身不上屏。
+  "lib/vocab.ts": 528,
   "lib/workGraph.ts": 0,
   "lib/ws.ts": 0,
   "main.tsx": 0,
@@ -577,6 +603,15 @@ describe("可见文字预算:屏上的中文只许减不许增", () => {
     // 记录分段少 15、成本 −11 / 判据层 −11;换成语义相同但说普通话的句子多出的是:组织运行态 +7、
     // 平台通知类名 +4、关于页指路 +6、新文件 `lib/duration.ts` 6。逐文件明细见 BASELINE。
     // 同批走查后:13,967 → 13,990(+23)—— 成果卡的「交付物」一格多一句悬停(+15)、运行态还在读的那一行(+8)。
+    // 2026-12-08(企业级打磨 P7b · 角色配置页):13,843 → 13,753(−90)。起点 13,843 是提交 30a3346(P7a)上的实测 ——
+    // 「按钮只有两档」(33c35cd)与 P7a 两批把总量从 13,990 降到了那里,当时只记了逐文件基线、没在这里记一行。
+    // 这一批九个文件逐个实测(明细见 BASELINE):角色卡 −164、Blocks −116、编辑器 −33、工具表 −27、词语表 −9,
+    // 是删掉的重复与旧说法;judgments +93 是普通话比内部叫法长、并收进了别处的句子;`lib/vocab.ts` +118 是
+    // 词表哨兵的七条新规矩(不上屏)。**屏上的字净减 208**。回归 tests/web/harness-by-role / harness-manage /
+    // disclosure-lazy。
+    // 同批后补(没保存的修改):13,753 不变 —— 保存条从 SettingsPanel 挪到 `components/ui/SaveBar.tsx`(−46 / +46),
+    // 两个新文件(`unsaved.ts` 纯判据、守卫钩子)屏上没有字;角色配置页与成员页接上守卫用的都是现成的那几句。
+    // 同批走查后:13,753 → 13,748(−5)—— 工具表上方紧挨着的两行说明合成一行(−16 / +11)。
     expect(total).toBeLessThanOrEqual(13990);
   });
 

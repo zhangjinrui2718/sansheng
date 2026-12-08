@@ -91,10 +91,9 @@
  *
  * 卡片头(折叠状态下也读得到的部分)由本文件的 `RoleHarnessDisclosure` 绘制:
  * 标题「角色 harness」· 角色名(悬停给出「这里改什么、什么改不了」)· `roleIssueCount`
- * 的告警 Pill(仅 > 0)· 一行状态摘要(单元 x/y · 能力 n 项 · 实得工具 m 个 ·
- * 集合文件状态)。`HarnessRolePane` 因此多了一个 `embedded`:嵌进这张卡时
- * **不再渲染它自己的 `Section` 外壳与 aside**(否则展开后卡片套卡片、同一个
- * 角色名出现两次)。
+ * 的告警 Pill(仅 > 0)· 一行状态摘要(提示词几份 · 可用工具几个 · 工具清单的状态)。
+ * `HarnessRolePane` 只画内容,没有自己的 `Section` 外壳与 aside(否则展开后卡片套卡片、
+ * 同一个角色名出现两次)。
  *
  * ── 2026-10-08:提示词单元的呈现 + 工具表(用户点名两处)────────────────
  *
@@ -108,10 +107,9 @@
  *
  * 两处都改在这一层,判据在 `tests/web/harness-by-role.test.ts`:
  *
- *   - **`PromptUnitEditor`**:正文默认只画**前 {@link UNIT_PREVIEW_CHARS} 个字**
- *     (旧形状是 `Clamp lines={2}` —— 按行截断在不同宽度下截掉的内容不一样),
- *     下面两个按钮「展开全部 / 收起」与「编辑 / 收起编辑」。编辑区**默认不出现**
- *     (以前是一个默认折叠的 `<Disclosure>`)。
+ *   - **`PromptUnitEditor`**:那一版正文默认画前 500 个字(更早是 `Clamp lines={2}`),下面两个按钮。
+ *     ⚠️ 2026-12-08(企业级打磨 P7b)起**默认一行一份、正文不铺在页面上**(两个按钮还在:「查看全文」「编辑」)——
+ *     五个角色十来份提示词,每份铺 500 个字,一页就是几千字原文;说明在 `harness/PromptUnitEditor.tsx` 文件头。
  *   - **`ToolTable`**(`components/members/ToolTable.tsx`):工具面从「一串英文名」
  *     换成三列表格 —— 类型(能力的中文分组)/ 名称 / 作用(工具注册表里写给模型的
  *     原文说明)。数据来自 `RoleHarnessView.toolBriefs`(`tools/briefs.ts` 转写),
@@ -133,7 +131,7 @@
  *     (取整份视图 + 草稿 + 备份数 + 回读值入口)。
  *
  * 本文件留下的只有**这个页面的形状**:卡片头(标题 + 角色名 + 告警 Pill + 状态
- * 摘要 + 默认折叠的配置)与 `embedded` 规矩 —— 那是成员页这张卡的判据,判据在
+ * 摘要 + 默认折叠的配置)—— 那是成员页这张卡的判据,判据在
  * `tests/web/harness-by-role.test.ts`。卡片头新增一个**入口链接**(真 `<a href>`,
  * 带当前角色参数)指向管理页;入口链接是导航,不是数据,所以不取数也在。
  */
@@ -147,15 +145,15 @@ import {
   ToolSetAlerts,
   ToolSurface,
 } from "@/components/harness/Blocks";
-import { PromptUnitEditor } from "@/components/harness/PromptUnitEditor";
+import { PromptUnitEditor, unitIsRoleOwn } from "@/components/harness/PromptUnitEditor";
 import {
   harnessStatusText,
   missingUnits,
   roleIssueCount,
   sharedUnitOwners,
-  toolSetStateDetail,
+  strayToolFilesFact,
 } from "@/components/harness/judgments";
-import { useHarnessWorkspace } from "@/components/harness/useHarnessWorkspace";
+import type { HarnessWorkspace } from "@/components/harness/useHarnessWorkspace";
 import { OwnKitSection, ownKitSummarySuffix } from "@/components/harness/OwnKitSection";
 import { useOwnKit } from "@/components/harness/useOwnKit";
 import { Help } from "@/components/ui/Help";
@@ -175,136 +173,63 @@ export type { OpState } from "@/components/harness/judgments";
 export {
   PromptUnitEditor,
   PromptUnitEditForm,
-  UNIT_PREVIEW_CHARS,
-  unitPreview,
+  unitIsRoleOwn,
+  unitTitle,
 } from "@/components/harness/PromptUnitEditor";
-export { useHarnessWorkspace } from "@/components/harness/useHarnessWorkspace";
 
 /**
- * 一个角色的 harness 面板。顺序刻意是**「我能不能用 → 我能改什么 → 代码内常量」**:
+ * 一个角色的配置内容(**纯 props**,一次只画传进来的那一个角色)。顺序刻意是
+ * **「出了什么问题 → 我能改什么 → 改不了的是什么」**:
  *
- *   1. 摘要行 —— 单元 x/y、工具 n/m、集合文件状态(三个数就够判断「这角色正常吗」);
- *   2. 告警 —— 集合文件无效 / 缺单元 / 越权被拒 / 未知工具名(红的在前);
- *   3. 提示词单元 —— **默认折叠**(点开才出现 textarea,所以一屏里不会有十几段长正文);
- *   4. 工具面与代码内常量 —— 折起来:它们是**改不了**的东西,不该占首屏。
+ *   1. 告警 —— 找不到提示词文件 / 工具清单读不出来 / 清单里写了不该写的工具(红的在前,一条都不静默);
+ *   2. 提示词 —— **每份一行**,点「编辑」才出编辑框,点「查看全文」才出正文与历史版本;
+ *   3. 可用工具与权限边界 —— 折起来:日常不改的东西不该占首屏。
  *
- * 它是**纯 props** 的,而且**一次只画传进来的那一个角色** —— 旧的那一行角色页签
- * 提供的「一次只看一个角色」现在由成员页签承担(见本文件头)。
- *
- * `embedded`(默认 `false` = 老形状)为真时**只画里面那一段内容**:不渲染自己的
- * `Section` 外壳与 `aside`,也不套一层 `sansheng-card`。它被
- * `RoleHarnessDisclosure` 嵌进「角色 harness」那张卡时用 —— 外层卡片头已经承担了
- * 标题与角色名,再画一遍就是**卡片套卡片 + 同一个角色名出现两次**。
+ * ⚠️ 它**不画状态摘要行**:卡片头(`RoleHarnessDisclosure`)那一行与它是同一批数
+ * (`harnessStatusText`)。2026-10-06 到 2026-12-08 之间两处各画一遍(卡片头一句、展开后
+ * 带悬停的又一句)—— 同一个事实两处画,迟早一处漂。企业级打磨 P7b 起只留卡片头那一份。
+ * 同批删掉了 `embedded` 开关:独立外壳(自己的 `Section` + 卡片)在产品里没有读者,只有测试在用。
  */
 export function HarnessRolePane({
   role,
   owners,
   drafts,
   backups,
+  historyRev,
   onDraftChange,
   onApplied,
-  embedded = false,
 }: {
   role: RoleHarnessView;
   /** unit id → 声明它的角色显示名(`sharedUnitOwners`) */
   owners: ReadonlyMap<string, string[]>;
   drafts: Readonly<Record<string, string>>;
   backups: Readonly<Record<string, number>>;
+  /** 提示词历史版本的变更代数;不给就不画历史版本 */
+  historyRev?: number;
   onDraftChange: (unitId: string, next: string) => void;
   /** 保存 / 恢复成功 —— 参数是后端**回读**到的正文 */
   onApplied: (unitId: string, content: string) => void;
-  /** 嵌进外层「角色 harness」卡片(默认 `false` = 独立的 Section + 卡片) */
-  embedded?: boolean;
 }) {
-  // 「缺失」的公式只有一处(`missingUnits`,与角标/管理页同源)。
-  const missing = missingUnits(role);
-  const loaded = role.promptUnits.length - missing.length;
-  // 摘要行的「集合文件」一格:状态 + (只有 ok 时)「收掉 N 个」—— 判据在
-  // `toolSetStateDetail`,面板摘要行与管理页的工具面共用,两处不会分叉。
-  const toolSetLabel = toolSetStateDetail(role);
-
-  // 里面那一段内容(摘要行 / 告警 / 提示词单元 / 工具面与常量)。两种外壳共用它。
-  const body = (
-    <>
-      {/* ① 摘要行:三个数就能判断这个角色是否正常 */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span className="ss-meta" title="角色声明了这个单元、且盘上有文件">
-          提示词单元{" "}
-          <span style={{ color: missing.length > 0 ? "var(--cinnabar)" : "var(--jade)" }}>
-            {loaded}/{role.promptUnits.length}
-          </span>{" "}
-          已加载
-        </span>
-        {/* ⚠️ 这两个数**不是分数关系**:ceiling 是**能力**条目、tools 是**工具名**,
-            而一条能力可以展开成多个工具(`blackboard.read` → `board_list` +
-            `board_read`)⇒ 真机上「工具 26 / 能力 22」是正常的。写成 `26/22`
-            会被读成「26 用掉了 22 里的 26」(渲染真实数据时当场看出来的一处错)。
-            ⚠️ 另外 `toolsSolved === false`(库里连这个角色的 agent 行都没有)时
-            **不许显示「0 个」** —— 那是「算不出来」,不是「一个都没有」。 */}
-        <span
-          className="ss-meta"
-          title="工具不是能力的分数:一条能力可展开成多个工具"
-        >
-          能力 <span style={{ color: "var(--bone-dim)" }}>{role.ceiling.length}</span> 项 ·{" "}
-          {/* ⚠️ 判据是 **`=== false`**,不是 `!toolsSolved` —— 字段缺失(前端比后端新,
-              例如只刷新了页面而没重启进程)时必须**退化回旧行为**(照常显示计数),
-              否则会把「旧后端没这个字段」误报成「组织未播种」。契约只增字段,
-              前端就要能容忍这个字段不存在。 */}
-          {role.toolsSolved !== false ? (
-            <>
-              实得工具 <span style={{ color: "var(--bone)" }}>{role.tools.length}</span> 个
-            </>
-          ) : (
-            <span
-              style={{ color: "var(--cinnabar)" }}
-              title="组织还没播种或刚被重置 · 不是「0 个工具」"
-            >
-              实得工具 求解不了(组织未播种)
-            </span>
-          )}
-        </span>
-        <span className="ss-meta" title={role.toolSet.path}>
-          集合文件{" "}
-          <span
-            style={{
-              color:
-                role.toolSet.state === "ok"
-                  ? "var(--jade)"
-                  : role.toolSet.state === "invalid"
-                    ? "var(--cinnabar)"
-                    : "var(--bone-dim)",
-            }}
-          >
-            {toolSetLabel}
-          </span>
-        </span>
-        {role.writeKinds.length > 0 && (
-          <span className="ss-meta" title="writeKinds:这个角色能往库里写哪几类记录(代码内常量)">
-            可写 {role.writeKinds.length} 类
-          </span>
-        )}
-      </div>
-
-      {/* ② 告警:红的在前。四类都不会静默 —— 这是纪律,不是装饰。
-          两条告警组件在 `harness/Blocks.tsx`,成员卡与管理页共用同一份措辞。 */}
-      <MissingUnitsAlert missing={missing} />
+  return (
+    <div className="flex flex-col gap-3">
+      {/* 告警:红的在前。两条告警组件在 `harness/Blocks.tsx`,成员卡与角色配置页共用同一份措辞。 */}
+      <MissingUnitsAlert missing={missingUnits(role)} />
       <ToolSetAlerts role={role} />
 
-      {/* ③ 提示词单元:这一块才是用户在找的东西,所以它排在常量前面 */}
+      {/* 提示词:这一块才是用户在找的东西,所以它排在改不了的东西前面。 */}
       <div className="flex flex-col">
-        <div className="ss-section" style={{ fontSize: "var(--text-caption)" }}>
-          提示词单元 · 可编辑
-        </div>
         {role.promptUnits.length === 0 ? (
-          <div className="ss-note">这个角色没有声明任何提示词单元。</div>
+          <div className="ss-note">这个角色一份提示词都没有。</div>
         ) : (
           role.promptUnits.map((u) => (
             <PromptUnitEditor
               key={u.id}
               unit={u}
+              scoped={unitIsRoleOwn(u.id, role.role)}
               value={drafts[u.id] ?? u.content}
               backups={backups[u.id]}
               sharedWith={owners.get(u.id) ?? []}
+              historyRev={historyRev}
               onChange={(v) => onDraftChange(u.id, v)}
               onApplied={(content) => onApplied(u.id, content)}
             />
@@ -312,33 +237,13 @@ export function HarnessRolePane({
         )}
       </div>
 
-      {/* ④ 改不了的东西折起来 —— 它们重要,但不该占首屏。
-          两段共用 `harness/Blocks.tsx`:管理页把它们**摊开**成两节,这里**折起来**。 */}
-      <Disclosure summary={`可用工具与内置常量(改不了)· 能力 ${role.ceiling.length} 项`}>
-        <RoleConstants role={role} />
+      {/* 改不了的东西折起来 —— 它们重要,但不该占首屏。
+          两段共用 `harness/Blocks.tsx`:角色配置页把它们摊开成两节,这里折起来。 */}
+      <Disclosure summary="可用工具与权限边界">
         <ToolSurface role={role} />
+        <RoleConstants role={role} />
       </Disclosure>
-    </>
-  );
-
-  // 嵌进外层卡片时:不渲染自己的 Section 外壳、不套第二层卡片。
-  if (embedded) {
-    return <div className="flex flex-col gap-3">{body}</div>;
-  }
-
-  return (
-    <Section
-      title={role.displayName}
-      count={role.promptUnits.length}
-      aside={
-        <div className="flex items-center gap-1.5">
-          {role.clientFacing && <Pill tone="jade">甲方接口</Pill>}
-          <span className="ss-meta font-mono">{role.role}</span>
-        </div>
-      }
-    >
-      <article className="sansheng-card p-3 flex flex-col gap-3">{body}</article>
-    </Section>
+    </div>
   );
 }
 
@@ -357,8 +262,7 @@ export function HarnessRolePane({
  * ⚠️ 2026-10-06(第三刀):它现在画的是**整张卡**,不只是那个折叠块 ——
  * `Section`(标题「角色 harness」+ 角色名 + 告警 Pill)+ 卡片头的**状态摘要行**
  * (在 `<details>` 外面,不展开也读得到)+ 默认折叠的配置。卡片本体只能有**一处**
- * 真相,所以标题与角色名在这里,`HarnessRolePane` 嵌进来时用 `embedded` 关掉
- * 它自己那一份外壳。
+ * 真相,所以标题与角色名在这里(`HarnessRolePane` 本来就只画内容,没有自己的外壳)。
  *
  * ⚠️ 2026-11-14:卡片头的 aside 里多了一个**入口链接**(「打开 Harness 管理 →」,
  * 真 `<a href>` 带当前角色参数)—— 成员页这张卡是管理页的入口之一;链接是导航,
@@ -375,8 +279,11 @@ export function RoleHarnessDisclosure({
   onDraftChange,
   onApplied,
   onOwnKitChanged,
+  historyRev,
 }: {
   role: ProjectRole;
+  /** 提示词历史版本的变更代数;给了才在「查看全文」下面画历史版本 */
+  historyRev?: number;
   /** 整份 harness 视图(所有角色)—— 共用的标注要跨角色算 */
   view: HarnessView | null;
   loading: boolean;
@@ -457,9 +364,9 @@ export function RoleHarnessDisclosure({
     >
       <article className="sansheng-card p-3 flex flex-col gap-3">
         {/* 卡片头的**状态摘要行** —— 刻意放在 `<details>` **外面**:用户不展开
-            这张卡就应该知道这个角色的 harness 正不正常(单元 x/y · 能力 n 项 ·
-            实得工具 m 个 · 集合文件状态)。展开后的面板摘要行是同一批数的详细形态
-            (逐项 tooltip + 「可写 N 类」),两处的数都来自同一个 `role` 对象。 */}
+            这张卡就应该知道这个角色的配置正不正常(提示词几份 · 可用工具几个 · 工具清单的状态)。
+            这一行是**唯一**的一份摘要(2026-12-08 企业级打磨 P7b:展开后的那一份重复的摘要行删了);
+            逐项的数在「可用工具」「权限边界」两段里,都来自同一个 `role` 对象。 */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           {found === null ? (
             <span className="ss-meta" style={{ color: "var(--bone-dim)" }}>
@@ -469,15 +376,15 @@ export function RoleHarnessDisclosure({
             <span
               className="ss-meta"
               style={{ color: summaryBad ? "var(--cinnabar)" : "var(--bone-dim)" }}
-              title="口径见展开后的各节 · 工具数不是能力的分数"
+              title="各项的数在下面「展开配置」里"
             >
               {harnessStatusText(found)}
             </span>
           )}
         </div>
 
-        {/* 可编辑的配置**默认折叠**:提示词单元编辑器 / 工具集合文件 / 常量。 */}
-        <Disclosure summary="展开配置(提示词 · 可用工具 · 常量)" defaultOpen={defaultOpen}>
+        {/* 配置**默认折叠**:提示词(可编辑)/ 可用工具与权限边界(只读)。 */}
+        <Disclosure summary="展开配置(提示词 · 可用工具 · 权限边界)" defaultOpen={defaultOpen}>
           {/*
             ⚠️ 三种「不知道」必须与「真的没有」分得开:`getHarness` 失败是**读不到**,
             不能说成「这个角色没有单元」。
@@ -505,20 +412,16 @@ export function RoleHarnessDisclosure({
               {view.strayToolSetFiles.length > 0 && (
                 <Flag tone="cinnabar">
                   <span className="ss-body" style={{ color: "var(--cinnabar)" }}>
-                    工具目录里有 {view.strayToolSetFiles.length} 个文件名不属于任何角色的
-                    .json,它们不会被读取:{view.strayToolSetFiles.join(" · ")}
-                    (文件名必须是 {"{role}"}.json)
+                    {strayToolFilesFact(view.strayToolSetFiles).headline} —— {view.strayToolSetFiles.join(" · ")}
                   </span>
                 </Flag>
               )}
-              {/* `embedded`:外层卡片头已经承担了标题与角色名,里层不再画自己的
-                  `Section` 外壳(否则展开后是卡片套卡片、角色名出现两次)。 */}
               <HarnessRolePane
-                embedded
                 role={found}
                 owners={owners}
                 drafts={drafts}
                 backups={backups}
+                historyRev={historyRev}
                 onDraftChange={onDraftChange}
                 onApplied={onApplied}
               />
@@ -548,8 +451,7 @@ export function RoleHarnessDisclosure({
 }
 
 /**
- * 成员页里**单独一张卡**的「角色 harness」—— **自足**:自己取整份 harness 视图,
- * 自己持有草稿与备份份数,自己按 unit id 应用保存 / 恢复的**回读值**。
+ * 成员页里**单独一张卡**的「角色配置」—— 只负责把工作台画成一张卡。
  *
  * 2026-10-06(第三刀):它从 `MemberPane` **里面**搬到了**下面**(用户原话:
  * 「成员中,角色 harness 单独放一个卡片出来,未来角色的 harness 配置就放在这个
@@ -558,27 +460,33 @@ export function RoleHarnessDisclosure({
  *
  * ⚠️ 2026-11-14:取数 / 草稿 / 备份份数 / 回读值入口这层**有状态的东西**搬去了
  * `harness/useHarnessWorkspace.ts`(管理页共用同一个 hook);这里只剩组合
- * (hook ⇒ `RoleHarnessDisclosure`)。`onHarnessSaved` 的语义不变:页面用它把
- * `useHarnessRoles({ revision })` 推一格,让页签角标跟上刚保存的内容。
+ * (hook ⇒ `RoleHarnessDisclosure`)。
+ *
+ * ⚠️ 2026-12-08(企业级打磨 P7b):**工作台不再由这张卡自己建,由页面建好递进来**(`ws`)——
+ * 草稿(提示词正文)必须活在比卡更长寿的那一层:卡随着「点开了哪个成员」换角色,
+ * 卡一卸载草稿就没了。递进来之后换成员、把成员收起来都不丢;「没保存就走」也在那一层问,
+ * 提示条画在页面根部(`LeaveBar`)—— 与角色配置页、设置页同一套。
  */
 export function RoleHarnessSection({
   role,
+  ws,
   defaultOpen = false,
-  onHarnessSaved,
+  onOwnKitChanged,
 }: {
   role: ProjectRole;
+  /** 页面持有的那一份工作台(`MembersSection`);草稿按 unit id 存在那一层。 */
+  ws: HarnessWorkspace;
   /** 默认折叠 —— 这一块是管理面,不该占成员面板的首屏 */
   defaultOpen?: boolean;
   /**
-   * 一次保存 / 恢复出厂**成功之后**通知页面。
+   * 自己的仓库有增减**之后**通知页面。
    *
    * 页面用它把 `useHarnessRoles({ revision })` 推一格 —— 那一份是页签角标
    * (`roleIssueCount`)的来源,而它读的是模块级缓存 ⇒ 不通知的话,刚补上的缺单元
    * 仍会顶着「N 处需要注意」不放(见 `lib/data.ts` 里 `revision` 的说明)。
    */
-  onHarnessSaved?: () => void;
+  onOwnKitChanged?: () => void;
 }) {
-  const ws = useHarnessWorkspace({ onApplied: onHarnessSaved });
   return (
     <RoleHarnessDisclosure
       role={role}
@@ -590,7 +498,8 @@ export function RoleHarnessSection({
       defaultOpen={defaultOpen}
       onDraftChange={ws.onDraftChange}
       onApplied={ws.applyContent}
-      onOwnKitChanged={onHarnessSaved}
+      onOwnKitChanged={onOwnKitChanged}
+      historyRev={ws.historyRev}
     />
   );
 }

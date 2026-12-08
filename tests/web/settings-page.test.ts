@@ -29,7 +29,9 @@ import {
 } from "../../web/src/components/settings/settingsForm";
 import { ModelEntry, ModelEntryList, ModelSectionBody, RoleModelRows } from "../../web/src/components/settings/ModelSection";
 import { remoteListOf } from "../../web/src/components/ui/DataState";
-import { SaveBar, saveBarState, saveReceipt } from "../../web/src/components/settings/SettingsPanel";
+import { saveReceipt } from "../../web/src/components/settings/SettingsPanel";
+// 保存条 2026-12-08(P7b)挪成了通用件(`components/ui/SaveBar.tsx`):角色配置页与成员卡也用它。
+import { SaveBar, saveBarState } from "../../web/src/components/ui/SaveBar";
 import {
   SETTINGS_SECTIONS, isSettingsSection, parseHash, settingsSectionOf, toHash, toSettingsSection,
 } from "../../web/src/app/router";
@@ -415,12 +417,21 @@ describe("设置页 · 离开守卫真的接在导航上", () => {
     expect(router).toContain("locRef.current = parsed;");
   });
 
-  it("面板只在改过之后登记守卫;关标签页 / 刷新那一道也只在改过之后问", () => {
+  it("面板只在改过之后登记守卫;同一页里切分段放行;关标签页 / 刷新那一道也只在改过之后问", () => {
+    // 2026-12-08(P7b):这三段收进了 `useLeaveGuard`(角色配置页与成员卡也调它)——
+    // 面板只负责说「改没改过」与「哪些导航算还在这一页里」。
     const panel = source("components/settings/SettingsPanel.tsx");
-    expect(panel).toMatch(/if \(!dirty\) \{\s*setLeaveGuard\(null\);/);
-    expect(panel).toContain('if (target.route === "settings") return true;');
-    expect(panel).toMatch(/if \(!dirty\) return;\s*const ask = \(e: BeforeUnloadEvent\)/);
-    expect(panel).toContain('window.addEventListener("beforeunload", ask)');
+    expect(panel).toContain('useLeaveGuard({ dirty, inPage: (target) => target.route === "settings" })');
+    const hook = source("app/leaveGuard.ts");
+    expect(hook).toMatch(/if \(!dirty\) \{\s*setLeaveGuard\(null\);/);
+    expect(hook).toContain("if (inPageRef.current(target)) return true;");
+    expect(hook).toMatch(/if \(!dirty\) return;\s*const ask = \(e: BeforeUnloadEvent\)/);
+    expect(hook).toContain('window.addEventListener("beforeunload", ask)');
+    // 被拦下的那一次:保存成功之后替用户走 / 放弃并离开 —— 两处都从钩子拿去处
+    expect(panel.match(/const target = guard\.release\(\);/g)).toHaveLength(2);
+    expect(panel).toContain("if (target !== null) navigate(target);");
+    // 仪器自检:守卫的登记语句确实不在面板里了
+    expect(panel).not.toMatch(/setLeaveGuard\(/);
   });
 });
 

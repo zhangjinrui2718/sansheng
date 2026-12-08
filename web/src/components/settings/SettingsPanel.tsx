@@ -32,7 +32,8 @@ import { PageHeader, Seg } from "@/components/ui/primitives";
 import { remoteListOf, type RemoteState } from "@/components/ui/DataState";
 import { useSettingsStore } from "@/stores/settings";
 import { errorMessage, getConfig } from "@/lib/api";
-import { setLeaveGuard } from "@/app/leaveGuard";
+import { useLeaveGuard } from "@/app/leaveGuard";
+import { SaveBar, saveBarState } from "@/components/ui/SaveBar";
 import {
   SETTINGS_SECTIONS, toHash, toSettingsSection,
   type AppLocation, type SettingsSection,
@@ -67,72 +68,6 @@ export function saveReceipt(saved: { readonly cwd: string }, effectiveCwd: strin
   return effectiveCwd !== null && saved.cwd !== effectiveCwd
     ? "已保存 —— 工作目录重启服务后生效"
     : "已保存 —— 新设置从下一轮开始用";
-}
-
-/** 保存条此刻是哪一种:不显示 / 改过 / 改过且刚才有一次跳转被拦下了。 */
-export type SaveBarState =
-  | { readonly kind: "hidden" }
-  | { readonly kind: "dirty"; readonly problem: string | null }
-  | { readonly kind: "blocked"; readonly problem: string | null };
-
-export function saveBarState(dirty: boolean, blocked: boolean, problem: string | null): SaveBarState {
-  if (!dirty) return { kind: "hidden" };
-  if (blocked) return { kind: "blocked", problem };
-  return { kind: "dirty", problem };
-}
-
-/**
- * 保存条(只收参数)。**没改过就不渲染** —— 一个永远亮着的「保存」让人以为总有东西没存。
- * 「被拦下」那一款多说一句为什么没跳,并给出路:留下 / 放弃并离开 / 先保存再走。
- */
-export function SaveBar(props: {
-  state: SaveBarState;
-  saving: boolean;
-  /** 上一次保存失败的原因(服务端原话);成功或放弃之后清掉。 */
-  error: string | null;
-  onSave(): void;
-  onDiscard(): void;
-  onStay(): void;
-  onDiscardAndLeave(): void;
-}): ReactNode {
-  const { state } = props;
-  if (state.kind === "hidden") return null;
-  const lead = state.kind === "blocked" ? "刚才没有跳转 —— 这里有未保存的修改" : "有未保存的修改";
-  return (
-    <div className="ss-savebar" data-role="save-bar" data-mode={state.kind} role="status" aria-live="polite">
-      <span className="ss-savebar-text">
-        {lead}
-        {state.problem ? ` —— ${state.problem}` : ""}
-      </span>
-      {props.error !== null ? (
-        <span className="ss-savebar-text" style={{ color: "var(--danger)" }}>
-          没保存上:{props.error}
-        </span>
-      ) : null}
-      {state.kind === "blocked" ? (
-        <>
-          <button type="button" className="sansheng-button" onClick={props.onStay}>
-            继续编辑
-          </button>
-          <button type="button" className="sansheng-button" onClick={props.onDiscardAndLeave}>
-            放弃修改并离开
-          </button>
-        </>
-      ) : (
-        <button type="button" className="sansheng-button" onClick={props.onDiscard}>
-          放弃修改
-        </button>
-      )}
-      <button
-        type="button"
-        className="sansheng-button sansheng-button-primary"
-        disabled={state.problem !== null || props.saving}
-        onClick={props.onSave}
-      >
-        {props.saving ? "保存中…" : "保存"}
-      </button>
-    </div>
-  );
 }
 
 const EMPTY_FORM: SettingsForm = { drafts: [], activeId: "", roleModels: {}, cwd: "", personaName: "" };
@@ -172,10 +107,6 @@ export function SettingsPanel({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
-  /** 刚才有一次换页被拦下了(条上多一句、多两个按钮)。 */
-  const [blocked, setBlocked] = useState(false);
-  /** 被拦下的那一次要去哪。 */
-  const pendingRef = useRef<AppLocation | null>(null);
 
   /**
    * 服务**此刻实际在用**的工作目录(`GET /api/config`:宿主启动那一刻定下的那个)。
@@ -201,32 +132,9 @@ export function SettingsPanel({
   const dirty = settings !== null && form !== null && isDirty(settings, form);
   const problem = form === null ? null : formProblem(form);
 
-  // 离开守卫:只在改过之后登记;同一页里切分段放行,换页拦下并记下目的地。
-  useEffect(() => {
-    if (!dirty) {
-      setLeaveGuard(null);
-      setBlocked(false);
-      return;
-    }
-    setLeaveGuard((target) => {
-      if (target.route === "settings") return true;
-      pendingRef.current = target;
-      setBlocked(true);
-      return false;
-    });
-    return () => setLeaveGuard(null);
-  }, [dirty]);
-
-  // 关标签页 / 刷新只有浏览器那一道能问。
-  useEffect(() => {
-    if (!dirty) return;
-    const ask = (e: BeforeUnloadEvent): void => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [dirty]);
+  // 离开守卫:只在改过之后登记;同一页里切分段放行(草稿都在这一份表单里),换页拦下并记下目的地。
+  const guard = useLeaveGuard({ dirty, inPage: (target) => target.route === "settings" });
+  const blocked = guard.blocked;
 
   useEffect(() => {
     if (receipt === null) return;
@@ -267,11 +175,9 @@ export function SettingsPanel({
       } as SettingsPublic);
       baseRef.current = saved;
       setForm(formOf(saved));
-      const target = blocked ? pendingRef.current : null;
-      pendingRef.current = null;
-      setBlocked(false);
-      // 先撤守卫再换页:守卫此刻还登记着(它随下一次渲染才卸),不撤的话这一跳会被自己拦下。
-      setLeaveGuard(null);
+      // 被拦下的那一次跳转,保存成功之后就替用户走(`release` 先撤守卫再交还去处 ——
+      // 守卫此刻还登记着,不撤的话这一跳会被自己拦下)。
+      const target = guard.release();
       setReceipt(saveReceipt(saved, effectiveCwd));
       if (target !== null) navigate(target);
     } catch (e) {
@@ -282,10 +188,7 @@ export function SettingsPanel({
   }
 
   function discardAndLeave(): void {
-    const target = pendingRef.current;
-    pendingRef.current = null;
-    setBlocked(false);
-    setLeaveGuard(null);
+    const target = guard.release();
     discard();
     if (target !== null) navigate(target);
   }
@@ -340,10 +243,7 @@ export function SettingsPanel({
         error={saveError}
         onSave={() => void save()}
         onDiscard={discard}
-        onStay={() => {
-          pendingRef.current = null;
-          setBlocked(false);
-        }}
+        onStay={guard.stay}
         onDiscardAndLeave={discardAndLeave}
       />
     </div>

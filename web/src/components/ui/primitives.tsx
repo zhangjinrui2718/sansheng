@@ -25,7 +25,7 @@
  * 视觉沿用既有 token(--ink-* / --bone* / --jade / --amber / --cinnabar / --cyan /
  * --bamboo / --ochre),不新增配色、字体、间距体系;UI 标签一律不用 emoji。
  */
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Help } from "./Help";
 import type { GlossaryId } from "@/lib/glossary";
 
@@ -341,18 +341,36 @@ export function RedInline({ children, title, className, color, style, ...rest }:
 export function Disclosure({
   summary,
   defaultOpen = false,
+  lazy = false,
   children,
 }: {
   summary: string;
   defaultOpen?: boolean;
+  /**
+   * 子内容**等展开才画** —— 里面要取数、或者内容很长时用它:收着的时候不发请求、不占位置。
+   * (2026-12-08 企业级打磨 P7b;此前历史版本一打开页面就为每份提示词各发一次请求。)
+   */
+  lazy?: boolean;
   children: ReactNode;
 }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const body = (
+    <div className="ss-note" style={{ paddingTop: 6 }}>
+      {children}
+    </div>
+  );
+  if (!lazy) {
+    return (
+      <details className="ss-disclosure" open={defaultOpen}>
+        <summary>{summary}</summary>
+        {body}
+      </details>
+    );
+  }
   return (
-    <details className="ss-disclosure" open={defaultOpen}>
+    <details className="ss-disclosure" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>{summary}</summary>
-      <div className="ss-note" style={{ paddingTop: 6 }}>
-        {children}
-      </div>
+      {open ? body : null}
     </details>
   );
 }
