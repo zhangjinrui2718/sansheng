@@ -81,7 +81,8 @@ const BASELINE: Record<string, number> = {
   // 2026-12-06(领域模型重构批 4):382 → 287(−95)—— 对话页成了「单条对话」:
   // 「发给」下拉与它的四种占位、范围标题、换项目小标题全部退场(发给谁由打开的是哪条
   // 对话决定);新对话草稿的占位一句仍在。回归 tests/web/bm-page.test.ts。
-  "features/chat/ChatSurface.tsx": 287,
+  // 2026-12-08(企业级打磨 P7):287 → 289(+2)—— 「运行态读不到」换成「此刻的状态读不到」(与项目页 / 成员页同一句)
+  "features/chat/ChatSurface.tsx": 289,
   // ── 2026-12-06(领域模型重构批 4):业务经理页 = 对话历史 + 单条对话。──
   // 用户新增的一屏(原话「业务经理需要有对话历史」):左栏**对话列表** —— 「+ 新对话」
   // 与它的悬停一句、四个分组名、每行的未读点 / 「等你 N」/ 归档与取回(各带一句悬停或
@@ -133,7 +134,8 @@ const BASELINE: Record<string, number> = {
     // —— 交付物页与这里是同一份判据,同一个状态不许有两种说法)。
   // 2026-12-05(领域模型重构批 1):178 → 157(−21)—— 成为项目详情的「工件」分段:
   // 页标题与项目名退场(它们在详情页头),「只看交付物」的切换留着。
-  "features/artifacts/ArtifactFlow.tsx": 146,
+  // 2026-12-08(企业级打磨 P7):146 → 148(+2)—— 「运行态读不到」换成「此刻的状态读不到」(与项目页 / 成员页同一句)
+  "features/artifacts/ArtifactFlow.tsx": 148,
   // 2026-11-29(交付物放到飞书,041):「交付物」页 —— 一个项目的全部交付物在一处(用户原话
   // 「让我验收的东西,我都找不到在哪里」)。页头两个数、视图切换两个标签、每张卡的
   // 状态/飞书地址/查看正文/验收/裁决历史、三种空态与「飞书此刻连不上」一行。没有悬停。
@@ -189,7 +191,8 @@ const BASELINE: Record<string, number> = {
     // 2026-11-29(交付物放到飞书,041):8 → 13(+5:验收前先给一个「在飞书打开」——
     // 甲方在手机上点开的就是它,验收该先看的是它而不是沙箱里的正文)。
   "components/deliverable/AcceptancePanel.tsx": 13,
-  "components/deliverable/CodeService.tsx": 468,
+  // 2026-12-08(企业级打磨 P7):468 → 473(+5)—— 「交付时的快照」换成「交付时留下的那份」
+  "components/deliverable/CodeService.tsx": 473,
   // 2026-11-20(v5 Wave B):从 features/works/WorksSection.tsx 搬出(流内展开共用一份),
   // 裸 <pre> 换 markdown;三态判据逐字继承。
   "components/deliverable/ArtifactTextBody.tsx": 53,
@@ -200,11 +203,13 @@ const BASELINE: Record<string, number> = {
   "components/deliverable/DeliveryVerdictActions.tsx": 272,
   "components/deliverable/HtmlReport.tsx": 113,
   // 2026-11-17(IA v4 走检):256 → 239(描述句「只在实时流里看得见…」退场)
-  "components/members/AgentConversations.tsx": 239,
+  // 2026-12-08(企业级打磨 P7):239 → 191(−48)—— 「正在流」「这条线」「?limit= 可调」这一类说法退场。
+  "components/members/AgentConversations.tsx": 191,
   // 2026-11-25(轨迹逐条落库):107 → 139(+32:未收口回合的「未结束」标记 + 说明行
   // 「行会继续增加…」+ 折叠标题里的「N 个未结束」计数 —— 这一块默认收起,
   // 不展开也要看得出有回合在长;回归 tests/web/turn-log-refresh.test.ts)。
-  "components/members/AgentTurnLog.tsx": 134,
+  // 2026-12-08(企业级打磨 P7):134 → 142(+8)—— 「行会继续增加…进程中途退出过」换成普通话,长了两三个字。
+  "components/members/AgentTurnLog.tsx": 142,
   // 2026-11-14:1051 → 332。编辑器 / 纯判据 / 告警与工具面段落 / 有状态工作台
   // 搬去 `components/harness/`(那边逐文件登记),本文件只剩成员页那张卡的形状
   // 与入口链接 —— 是搬家,不是删文案。
@@ -317,7 +322,8 @@ const BASELINE: Record<string, number> = {
   // 出处与判据在每条上方的注释里,不上屏。此前豁免不计数。
   // 2026-12-07(企业级打磨 P4):1,965 → 2,089(+124)—— 三条新词:模型服务 / 思考深度 / 重置
   // (设置页那三处的 `?`,关于页「词语 · 设置」里随之多三行)。
-  "lib/glossary.ts": 2089,
+  // 2026-12-08(企业级打磨 P7):2089 → 2084(−5)—— 「不再自动叫醒」「被叫醒来处理」换成普通话
+  "lib/glossary.ts": 2084,
   "components/ui/MetadataStrip.tsx": 0,
   "components/ui/primitives.tsx": 0,
   "lib/api.ts": 0,
@@ -394,7 +400,8 @@ const BASELINE: Record<string, number> = {
   "lib/timeline.ts": 17,
   // 2026-12-07(企业级打磨 · 词汇):168 → 325(+157)—— 多了界面词表哨兵的规则表
   // `UI_TERM_RULES`(每条「该用哪个词」的说明,给 tests/web/ui-vocabulary.test.ts 读,不上屏)。
-  "lib/vocab.ts": 349,
+  // 2026-12-08(企业级打磨 P7):349 → 410(+61)—— 词表哨兵新增四条规矩(读不到此刻 / 试过没推进 / 状态有多旧 / 没做完的工作项)
+  "lib/vocab.ts": 410,
   "lib/workGraph.ts": 0,
   "lib/ws.ts": 0,
   "main.tsx": 0,
@@ -402,16 +409,23 @@ const BASELINE: Record<string, number> = {
   // components/members/activity.ts(板与面板共用;下面三条新账)。
   // 2026-12-05(领域模型重构批 1):611 → 599(−12)—— 成为项目详情的「成员」分段:
   // 页标题、项目名与返回链接退场(在详情页头)。
-  "features/members/MembersSection.tsx": 591,
+  // 2026-12-08(企业级打磨 P7):591 → 400(−191)—— 「此刻」那一块换成普通话并收短(待办 / 叫醒 / 快照 /
+  // 排空这一套说法退场),页首三个统计数换成项目页那一句(同一个函数),已结项的项目整块不画。
+  "features/members/MembersSection.tsx": 400,
   // 活动判据(欠什么/为什么在跑/年龄)—— MemberCard 与 MemberPane 共用。
   // 2026-11-27(职责,039):190 → 204(+14,新待办名「职责到点:开工列功课 / 收工写自省」
   // —— 成员页是内部视图,待办名必须逐条有中文读法,否则显示英文)。
   // 2026-11-29(交付物放到飞书,041):204 → 214(+10,新待办名「把文档交付物放到飞书」)。
-  "components/members/activity.ts": 223,
+  // 2026-12-08(企业级打磨 P7):223 → 259(+36)—— 待办名与「欠着什么」换成普通话(长了几个字),
+  // 新增卡上那一行话的判据 memberLine(它替掉的是 MemberCard / MembersSection 里的字:−30 / −191)。
+  "components/members/activity.ts": 259,
   // 「此刻状态」三态行(读不到 ≠ 空闲;没拿到 ≠ 读不到)—— 板与面板共用一份。
-  "components/members/TurnStatus.tsx": 46,
+  // 2026-12-08(企业级打磨 P7):46 → 59(+13)—— 新增「停住了,需要你看」一档(与项目页同一句话),
+  // 「运行态」换成「此刻的状态」。
+  "components/members/TurnStatus.tsx": 59,
   // 全员并发板的卡面(谁在跑/手上活/欠什么/实时行;悬停只有角标口径)。
-  "components/members/MemberCard.tsx": 103,
+  // 2026-12-08(企业级打磨 P7):103 → 73(−30)—— 卡收成「角色 + 状态 + 一行话 + 最近一条」。
+  "components/members/MemberCard.tsx": 73,
   // 2026-11-17(S-F):358 → 364(+6,分段控件的三个标签「画像/碎片/语料」——
   // 三段收成分段控件后,标签是新 UI 的必需字;总量靠 S-A/S-C 的删减净下降)。
   // 2026-12-07(企业级打磨 · 基础规矩):352 → 357(+5)—— 无障碍标签「记忆的三段」。
@@ -430,7 +444,8 @@ const BASELINE: Record<string, number> = {
   // 「等你验收」,改陈述事实并带一句悬停(+13);「详情」的悬停从接口说明
   // (「按 id 拉 GET /api/artifacts/:id…」)换成一句人话(−5)。
   // 2026-12-07(企业级打磨 · 基础规矩):1223 → 1229(+6)—— 无障碍标签「工作项的视图」。
-  "features/works/WorksSection.tsx": 1247,
+  // 2026-12-08(企业级打磨 P7):1247 → 1257(+10)—— 六处「运行态读不到」换成「此刻的状态读不到」(与项目页 / 成员页同一句)
+  "features/works/WorksSection.tsx": 1257,
   // routes/Deliverables.tsx(0)于 2026-12-05(领域模型重构批 1)删除:交付物成为项目详情的
   // 一个分段,分段入口(DeliverablesSection)在 features/deliverables/DeliverableBoard.tsx。
   // 2026-12-05(业务经理那条流,批 1.2):111 → 134(+23,只有一句 —— 回执超时那句

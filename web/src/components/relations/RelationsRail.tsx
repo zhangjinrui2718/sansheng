@@ -34,7 +34,7 @@ import type { RelationContext, RelationItem, RelationSubject } from "@/lib/relat
 export interface RelationsRailProps {
   subject: RelationSubject;
   context: RelationContext;
-  /** 标题(默认「关系」)。 */
+  /** 标题(默认「关系」)。传空串 = 不写标题行 —— 只有「一圈邻居」里的一组、而它自带标题的场合(成员面板)。 */
   title?: string;
   /**
    * 紧凑模式(用在卡片上):只渲染**算出来**的组,`ready` 且 0 条的组不出现,
@@ -69,7 +69,7 @@ export function RelationsRail({
 
   return (
     <div className="ss-relations" data-relations-for={subject.kind}>
-      <div className="ss-relations-title">{title}</div>
+      {title !== "" && <div className="ss-relations-title">{title}</div>}
       {visible.map((g) => (
         <div
           key={g.key}

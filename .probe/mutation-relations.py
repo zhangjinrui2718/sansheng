@@ -114,7 +114,7 @@ CASES = [
         """        <RelationsRail
           subject={{ kind: "member", memberId: member.id }}
           context={relations}
-          title="他负责的工作项"
+          title=""
         />""",
         "",
         ["tests/web/relations-wiring.test.ts"],

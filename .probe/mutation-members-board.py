@@ -16,9 +16,10 @@ TEST = "tests/web/members-board.test.ts"
 
 MUTATIONS = [
     # M1(灵魂判据):板退化成「只渲染选中的那张」—— 并发不可见,正是本波要修的病
+    # 2026-12-08(企业级打磨 P7)锚点随迁:板先按组织里的上下先后排(membersInOrgOrder)再渲染 —— 判据不变。
     ("web/src/components/members/MemberCard.tsx",
-     "      {members.map((m) => (",
-     "      {members.filter((m) => m.id === selectedId).map((m) => ("),
+     "        {membersInOrgOrder(members).map((m) => (",
+     "        {membersInOrgOrder(members).filter((m) => m.id === selectedId).map((m) => ("),
     # M2:读不到被点亮(TurnStatus 的三态判据在卡上塌掉)
     ("web/src/components/members/TurnStatus.tsx",
      '  if (runtime === "unavailable") {',

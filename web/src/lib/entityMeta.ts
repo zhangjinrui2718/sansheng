@@ -55,6 +55,7 @@ import {
   blockerStatusLabel,
   blockerStatusTone,
   fmtTime,
+  fmtTimeFull,
   workStatusLabel,
   workStatusTone,
 } from "./vocab";
@@ -199,7 +200,7 @@ export interface ArtifactMetaOptions {
  * 工件的身份。**一份**判据,哪儿出现都调它。
  *
  * ⚠️ `workTitle` **拿不到就退成 id**,不留空 —— 「不知道标题」与
- * 「不由任何环节产出」是两件不同的事:后者写「不由工作项产出」,
+ * 「不由任何环节产出」是两件不同的事:后者写「工作项之外」,
  * 前者写 id 并把它放进 `title=`。
  */
 export function artifactMeta(a: ArtifactView, opts: ArtifactMetaOptions = {}): MetaItem[] {
@@ -229,7 +230,7 @@ export function artifactMeta(a: ArtifactView, opts: ArtifactMetaOptions = {}): M
     a.workId === null
       ? {
           label: "产出于",
-          value: "不由工作项产出",
+          value: "工作项之外",
           title: "决策 / 甲方问答这类工件不是任何工作项的执行产出",
         }
       : {
@@ -238,7 +239,8 @@ export function artifactMeta(a: ArtifactView, opts: ArtifactMetaOptions = {}): M
           title: "产出它的工作项 id:" + a.workId,
         },
   );
-  items.push({ label: "创建", value: fmtTime(a.createdAt), title: "契约 ArtifactView.createdAt" });
+  // 悬停 = 完整时刻(带年份与秒)。此前写的是「契约 ArtifactView.createdAt」—— 那是写给读代码的人的。
+  items.push({ label: "创建", value: fmtTime(a.createdAt), title: fmtTimeFull(a.createdAt) });
   // 041:放到飞书的交付物带一份外部地址 —— 抽屉里点得开,不用回交付物页去找。
   if (a.kind === "deliverable" && a.doc != null) {
     items.push({ label: "飞书文档", links: [{ label: "在飞书打开", href: a.doc.url }] });
@@ -289,8 +291,8 @@ export function workMeta(
           ],
           title: "父工作项 id:" + w.parentWorkId,
         },
-    { label: "创建", value: fmtTime(w.createdAt), title: "契约 WorkView.createdAt" },
-    { label: "更新", value: fmtTime(w.updatedAt), title: "契约 WorkView.updatedAt" },
+    { label: "创建", value: fmtTime(w.createdAt), title: fmtTimeFull(w.createdAt) },
+    { label: "更新", value: fmtTime(w.updatedAt), title: fmtTimeFull(w.updatedAt) },
   ];
 }
 
@@ -333,6 +335,6 @@ export function blockerMeta(b: BlockerView, workTitles?: ReadonlyMap<string, str
           ? "没有登记它卡住了哪些工作项"
           : "卡住的工作项 id:" + b.blockedWorkIds.join(", "),
     },
-    { label: "登记", value: fmtTime(b.createdAt), title: "契约 BlockerView.createdAt" },
+    { label: "登记", value: fmtTime(b.createdAt), title: fmtTimeFull(b.createdAt) },
   ];
 }

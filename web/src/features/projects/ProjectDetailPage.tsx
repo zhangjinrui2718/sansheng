@@ -110,7 +110,7 @@ export function ProjectDetailPage({
       {section === "works" && <WorksSection projectId={projectId} />}
       {section === "artifacts" && <ArtifactFlowSection projectId={projectId} detailState={detailState} />}
       {section === "deliverables" && <DeliverablesSection projectId={projectId} />}
-      {section === "members" && <MembersSection projectId={projectId} />}
+      {section === "members" && <MembersSection projectId={projectId} detailState={detailState} />}
       {section === "records" && (
         <ProjectRecords
           projectId={projectId}

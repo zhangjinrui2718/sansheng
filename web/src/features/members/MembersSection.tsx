@@ -146,6 +146,8 @@ import { EntityLink, MetadataStrip } from "@/components/ui/MetadataStrip";
 import { RelationsRail } from "@/components/relations/RelationsRail";
 import { useAppLocation, paramOf } from "@/app/router";
 import { artifactLocation, artifactMeta } from "@/lib/entityMeta";
+import { durationLabel } from "@/lib/duration";
+import { isProjectFinished } from "@/entities/projectGroups";
 import type { RelationContext } from "@/lib/relations";
 import { RoleHarnessSection, roleIssueCount } from "@/components/members/RoleHarness";
 import { AgentConversations } from "@/components/members/AgentConversations";
@@ -160,7 +162,9 @@ import {
   useProjectLive,
   useProjectMembers,
   useWorks,
+  type ProjectDetailState,
 } from "@/lib/data";
+import { liveHeadline } from "@/lib/orgState";
 import { useConversationsStore } from "@/stores/conversations";
 import {
   ROLE_LABEL,
@@ -186,11 +190,21 @@ const OTHER_KINDS: readonly SessionMessageKind[] = ["assistant", "thinking", "to
 import {
   debtFacts,
   elapsedSinceFetch,
+  exhaustedFact,
   formatAge,
   memberDebt,
   triggerText,
 } from "@/components/members/activity";
-export { debtFacts, elapsedSinceFetch, formatAge, memberDebt, triggerText } from "@/components/members/activity";
+export { debtFacts, elapsedSinceFetch, exhaustedFact, formatAge, memberDebt, triggerText } from "@/components/members/activity";
+export { memberLine, memberStalled } from "@/components/members/activity";
+
+/** `MemberView.specialization` 是枚举(领域轴),屏幕上说人话;不认识的值原样透出。 */
+const SPECIALIZATION_LABEL: Record<string, string> = { engineering: "工程" };
+
+/** 「这份状态有多旧」:几秒之内说「刚刚更新」,再往上用普通话的时长。 */
+export function freshnessLabel(ms: number): string {
+  return ms < 5_000 ? "刚刚更新" : `更新于 ${durationLabel(ms)}前`;
+}
 
 /** 本地时钟。只为一件事存在:让快照里的 `ageMs` 在屏上继续走(见 `elapsedSinceFetch`)。 */
 function useNow(intervalMs: number): number {
@@ -230,10 +244,16 @@ export function MemberPane({
   dispatch,
   fetchedAt,
   now,
+  finished,
 }: {
   member: MemberView;
   /** 这个人在这份运行态快照里的那一条;`null` = 还没拿到快照(或快照里没有他) */
   activity: MemberActivityView | null;
+  /**
+   * 这个项目已经结项(2026-12-08,企业级打磨 P7):没有「此刻」—— 面板不画运行态那一块
+   * (五个人齐刷刷写着「此刻没在跑」不是信息),只留做成了什么:负责的工作项、说过的话、做过的事、产出。
+   */
+  finished?: boolean;
   /**
    * 本项目的 id —— 「他说了什么」那块要自己取数(它有自己的端点与自己的窗口)。
    *
@@ -274,252 +294,196 @@ export function MemberPane({
   const age = (ms: number) => formatAge(ms + drift);
   /** 拿到过一条快照没有。`false` = 连「读不到」都还不能断言。 */
   const hasSnapshot = activity !== null;
-  const facts = activity === null ? [] : debtFacts(activity);
+  const facts = activity === null ? [] : debtFacts(activity, { withExhausted: activity.todos.length > 0 });
+  const isFinished = finished === true;
+  /** 摘要行有话才出现:已结项的项目里它多半是空的(没有「此刻」,方向也只有两个执行角色有)。 */
+  const showSummary =
+    !isFinished || member.displayName !== ROLE_LABEL[member.role] || member.specialization !== null;
 
   return (
     <Section
-      // ⚠️ 标题 = **角色名**(与页签、与 harness 页逐字相同,2026-10-06)。
-      // 以前这里是 `member.displayName`,而摘要行里又紧跟一个角色 Pill —— 一人一
-      // 角色的组织里那两个词一模一样,屏幕上就成了「工程师 [工程师]」。
+      // ⚠️ 标题 = **角色名**(与卡片、与角色配置页逐字相同,2026-10-06)。
+      // 角色的内部编号(`research_worker`)2026-12-08 起退进面板底部的「技术细节」——
+      // 此前它以等宽小字挂在标题右边,与中文名并排,读起来像两个名字。
       title={ROLE_LABEL[member.role]}
-      aside={
-        <span className="ss-meta font-mono" title="role —— 角色是属性,身份是 agentId(摘要行里那个等宽小字)">
-          {member.role}
-        </span>
-      }
     >
       <article className="sansheng-card p-3 flex flex-col gap-3">
         {/* ── ① 摘要行:这个人是谁 + **此刻**在不在跑 ─────────────── */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {/* 人的名字只在**与角色名不同**时才写出来(它是数据,可以被人改;
-              同名的场合再写一遍就是冗余 —— 角色名已经在标题与页签上了)。 */}
-          {member.displayName !== ROLE_LABEL[member.role] && (
-            <span className="ss-body" style={{ color: "var(--bone)" }}>
-              {member.displayName}
-            </span>
-          )}
-          {member.specialization !== null && (
-            <span className="ss-meta" title={`specialization = ${member.specialization}`}>
-              专长 {member.specialization}
-            </span>
-          )}
-          <span className="ss-meta font-mono">{member.id}</span>
-          <span className="flex items-center gap-1.5">
-            <TurnStatus runtime={runtime} activity={activity} age={age} />
-          </span>
-        </div>
-
-        {/* ── ② 正在做什么:这一版新增的一块 ───────────────────────── */}
-        <div className="flex flex-col gap-2" style={{ borderTop: "1px solid var(--ink-3)", paddingTop: 8 }}>
-          <div className="flex items-baseline justify-between gap-2 flex-wrap">
-            <div className="ss-section" style={{ fontSize: "var(--text-caption)" }}>
-              正在做什么
-            </div>
-            {/* 这份快照的**新鲜度**。它是「界面会不会停在最后一帧」的唯一可见证据:
-                轮询若一直失败,这个数会一直变大(年龄也从那一刻继续推),用户据此
-                知道屏上这些「在跑」是**那一刻**的事,而页首那一行会同时报出失败。 */}
-            {fetchedAt !== null && (
-              <span
-                className="ss-meta"
-                title="本地收到这一刻的快照 · 一直变大 = 轮询没回来"
-              >
-                快照 {formatAge(elapsedSinceFetch(fetchedAt, now))} 前收到
+        {showSummary && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {/* 人的名字只在**与角色名不同**时才写出来(它是数据,可以被人改;
+                同名的场合再写一遍就是冗余 —— 角色名已经在标题与卡片上了)。 */}
+            {member.displayName !== ROLE_LABEL[member.role] && (
+              <span className="ss-body" style={{ color: "var(--bone)" }}>
+                {member.displayName}
+              </span>
+            )}
+            {member.specialization !== null && (
+              <span className="ss-meta">方向 {SPECIALIZATION_LABEL[member.specialization] ?? member.specialization}</span>
+            )}
+            {!isFinished && (
+              <span className="flex items-center gap-1.5">
+                <TurnStatus runtime={runtime} activity={activity} age={age} />
               </span>
             )}
           </div>
+        )}
 
-          {!hasSnapshot ? (
-            // ⚠️ `live.data === null`:**不许**渲染成「手上没有进行中的工作项」
-            // —— 那是把「还不知道」显示成「一切正常」,与这次要修的是同一类谎。
-            <div className="ss-note">
-              正在读取运行态…(还没有拿到过一份运行态快照。这一块不代表他手上没事,只是还不知道)
-            </div>
-          ) : (
-            <>
-              {/* 库里的真状态(重启后照样成立) */}
-              <div className="flex flex-col">
-                <span className="ss-meta flex items-center gap-1">
-                  <span>手上的活</span>
-                  <Help id="agent.busy" />
-                </span>
-                {activity.currentWorks.length === 0 ? (
-                  <div className="ss-note">手上没有进行中的工作项</div>
-                ) : (
-                  activity.currentWorks.map((w) => (
-                    <div
-                      key={w.id}
-                      className="flex items-baseline gap-2 flex-wrap"
-                      style={{ fontSize: "var(--text-caption)" }}
-                    >
-                      <Pill tone={workStatusTone(w.status)}>{workStatusLabel(w.status)}</Pill>
-                      <span className="truncate" style={{ color: "var(--bone)" }} title={`${w.title} · ${w.id}`}>
-                        {w.title}
-                      </span>
-                      <span className="ss-meta">更新于 {age(w.ageMs)}</span>
-                    </div>
-                  ))
-                )}
+        {/* ── ② 此刻(进行中的项目才有)───────────────────────────── */}
+        {!isFinished && (
+          <div className="flex flex-col gap-2" style={{ borderTop: "1px solid var(--ink-3)", paddingTop: 8 }}>
+            <div className="flex items-baseline justify-between gap-2 flex-wrap">
+              <div className="ss-section" style={{ fontSize: "var(--text-caption)" }}>
+                此刻
               </div>
-
-              {/* 欠着什么:只有 > 0 的项才出现,数量为 0 的不许占版面 */}
-              {facts.length > 0 && (
-                <div className="ss-meta flex items-center gap-1">
-                  <span>{facts.join(" · ")}</span>
-                  <Help id="member.todos" />
-                </div>
+              {/* 这份状态**有多旧**。它是「界面会不会停在最后一帧」的唯一可见证据:
+                  轮询若一直失败,这个数会一直变大(年龄也从那一刻继续推),用户据此
+                  知道屏上这些「在跑」是**那一刻**的事,而页首那一行会同时报出失败。 */}
+              {fetchedAt !== null && hasSnapshot && (
+                <span className="ss-meta" title="这份状态是那一刻的 · 一直变大 = 页面没再拿到新的">
+                  {freshnessLabel(elapsedSinceFetch(fetchedAt, now))}
+                </span>
               )}
+            </div>
 
-              {/* 排空器自己的判据 —— 不是前端重算的一份 */}
-              <div className="flex flex-col">
-                <span
-                  className="ss-meta"
-                  title="与平台派工同一判据,前端不重算 · 尝试次数用完的算在上一个数里"
-                >
-                  现在等它接手的待办
-                </span>
-                {activity.todos.length === 0 ? (
-                  activity.exhaustedTodos === 0 ? (
-                    <div className="ss-note">现在没有等它接手的待办</div>
+            {!hasSnapshot ? (
+              // ⚠️ 还没拿到快照:**不许**渲染成「手上没有进行中的工作项」
+              // —— 那是把「还不知道」显示成「一切正常」,与这次要修的是同一类谎。
+              <div className="ss-note">还没读到这一块(不代表他手上没事)</div>
+            ) : (
+              <>
+                {/* 库里的真状态(重启后照样成立) */}
+                <div className="flex flex-col">
+                  <span className="ss-meta flex items-center gap-1">
+                    <span>手上的活</span>
+                    <Help id="agent.busy" />
+                  </span>
+                  {activity.currentWorks.length === 0 ? (
+                    <div className="ss-note">手上没有进行中的工作项</div>
                   ) : (
-                    // ⚠️ 这一支不许静默留空:预算用尽的条目**不在** runnable 里,
-                    // 所以这一列会是空的 —— 只说「没有待办」会与「它马上就会跑」
-                    // 长得一样(用户这次要修的就是这类观感)。
-                    <div className="ss-note">
-                      现在没有等它接手的待办 —— 但有 {activity.exhaustedTodos} 件试过多次仍没跑起来,
-                      <span style={{ color: "var(--cinnabar)" }}>不会再被叫醒</span>
-                      (就是上一行那个数)。
-                    </div>
-                  )
-                ) : (
-                  activity.todos.map((t, i) => (
-                    <div
-                      key={`${t.kind}-${t.target ?? "none"}-${i}`}
-                      className="flex items-baseline gap-2 flex-wrap"
-                      style={{ fontSize: "var(--text-caption)" }}
-                    >
-                      <span
-                        style={{ color: "var(--bone)" }}
-                        title={`kind = ${t.kind}${t.target !== null ? ` · target = ${t.target}` : ""}`}
+                    activity.currentWorks.map((w) => (
+                      <div
+                        key={w.id}
+                        className="flex items-baseline gap-2 flex-wrap"
+                        style={{ fontSize: "var(--text-caption)" }}
                       >
-                        {t.label}
-                      </span>
-                      <span className="ss-meta">
-                        已叫醒 {t.attempts}/{t.maxAttempts} 次
-                      </span>
-                    </div>
-                  ))
-                )}
-              </div>
+                        <Pill tone={workStatusTone(w.status)}>{workStatusLabel(w.status)}</Pill>
+                        <span className="truncate" style={{ color: "var(--bone)" }} title={`${w.title} · ${w.id}`}>
+                          {w.title}
+                        </span>
+                        <span className="ss-meta">更新于 {age(w.ageMs)}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
 
-              {/* 最近一次「动」的痕迹(落库的,不是内存的)。
-                  ⚠️ 契约里**没有**「最后使用的工具」这一格:`tool` 从不落库(工具调用只走
-                  WS 广播),`MemberActivityView` 里曾经有的 `lastTool` 在真机库上恒为 null
-                  (没有写入方),已被契约删除(见 `shared/types/platform.ts` 的
-                  `lastMessage` 注释)。所以这里只显示落库痕迹,不编一个工具名出来 ——
-                  「正在调什么工具」只有 WS 在飞轮里有(那是对话页的事,不在这一屏)。 */}
-              <div
-                className="ss-meta"
-                title="最后一次留下痕迹的时刻 · 不回答「现在在不在跑」"
-              >
-                {activity.lastMessage !== null ? (
-                  <>
-                    最后一次动:{MESSAGE_KIND_LABEL[activity.lastMessage.kind]}{" "}
-                    {excerpt(activity.lastMessage.excerpt, 60)} · {age(activity.lastMessage.ageMs)}
-                  </>
-                ) : (
-                  <>还没说过话(历史里一条都没有)</>
+                {/* 欠着什么:只有 > 0 的项才出现,数量为 0 的不许占版面 */}
+                {facts.length > 0 && (
+                  <div className="ss-meta flex items-center gap-1">
+                    <span>{facts.join(" · ")}</span>
+                    <Help id="member.todos" />
+                  </div>
                 )}
-              </div>
 
-              {/* 排空器心跳 —— **项目级**,不随成员变;一次只渲染一个面板,所以它只出现一次 */}
-              {dispatch !== null && (
+                {/* 平台派活自己的判据 —— 不是前端重算的一份 */}
+                <div className="flex flex-col">
+                  <span className="ss-meta" title="与平台派活同一份判据,前端不重算">
+                    接下来排给他的
+                  </span>
+                  {activity.todos.length === 0 ? (
+                    activity.exhaustedTodos === 0 ? (
+                      <div className="ss-note">现在没有排给他的活</div>
+                    ) : (
+                      // ⚠️ 这一支不许静默留空:试了几次没推进的那几件**不在**可派发的清单里,
+                      // 所以这一列会是空的 —— 只说「没有」会与「他马上就会开工」长得一样。
+                      <div className="ss-note">
+                        现在没有排给他的活 —— 但
+                        <span style={{ color: "var(--cinnabar)" }}>{exhaustedFact(activity.exhaustedTodos)}</span>。
+                      </div>
+                    )
+                  ) : (
+                    activity.todos.map((t, i) => (
+                      <div
+                        key={`${t.kind}-${t.target ?? "none"}-${i}`}
+                        className="flex items-baseline gap-2 flex-wrap"
+                        style={{ fontSize: "var(--text-caption)" }}
+                      >
+                        <span
+                          style={{ color: "var(--bone)" }}
+                          title={`kind = ${t.kind}${t.target !== null ? ` · target = ${t.target}` : ""}`}
+                        >
+                          {t.label}
+                        </span>
+                        <span className="ss-meta">
+                          已自动派过 {t.attempts} 次(最多 {t.maxAttempts} 次)
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* 最近一次「动」的痕迹(落库的,不是内存的)。
+                    ⚠️ 契约里**没有**「最后使用的工具」这一格:`tool` 从不落库(工具调用只走
+                    WS 广播)。所以这里只显示落库痕迹,不编一个工具名出来 ——
+                    「正在调什么工具」只有 WS 在飞轮里有(那是对话页的事,不在这一屏)。 */}
                 <div
                   className="ss-meta"
-                  style={{ borderTop: "1px solid var(--ink-3)", paddingTop: 6 }}
-                  title="平台定期自动检查有没有该做的事(默认 10 秒一次)"
+                  title="最近一次留下记录的时刻 · 不回答「现在在不在跑」"
                 >
-                  平台每 {dispatch.intervalMs / 1000} 秒自动检查一次 ·{" "}
-                  {runtime === "unavailable" ? (
-                    // ⚠️ 这里**不能**照抄下面那句 `lastRunAgeMs === null` 的文案:
-                    // unavailable 时该字段为 null 是因为**没接上快照**,不是因为
-                    // 「本进程没跑过」—— 照抄就把「读不到」说成了「没发生」。
-                    <span style={{ color: "var(--amber)" }}>心跳读不到(该进程没接上运行期快照)</span>
-                  ) : dispatch.lastRunAgeMs === null ? (
-                    <span>启动后还没做过自动检查</span>
-                  ) : (
-                    <span>上一次 {age(dispatch.lastRunAgeMs)}</span>
-                  )}
-                  {dispatch.draining && (
+                  {activity.lastMessage !== null ? (
                     <>
-                      {" · "}
-                      <Pill tone="jade" title="此刻正在排空这个项目(drainProject 在跑)">
-                        正在排空这个项目
-                      </Pill>
+                      最近一条:{MESSAGE_KIND_LABEL[activity.lastMessage.kind]}{" "}
+                      {excerpt(activity.lastMessage.excerpt, 60)} · {age(activity.lastMessage.ageMs)}
                     </>
+                  ) : (
+                    <>还没有留下过记录</>
                   )}
                 </div>
-              )}
-            </>
-          )}
-        </div>
+
+                {/* 平台自动检查的节奏 —— **项目级**,不随成员变;一次只渲染一个面板,所以它只出现一次 */}
+                {dispatch !== null && (
+                  <div
+                    className="ss-meta"
+                    style={{ borderTop: "1px solid var(--ink-3)", paddingTop: 6 }}
+                    title="平台定期自动检查有没有该做的事"
+                  >
+                    平台每 {durationLabel(dispatch.intervalMs)}自动检查一次 ·{" "}
+                    {runtime === "unavailable" ? (
+                      // ⚠️ 这里**不能**照抄下面那句 `lastRunAgeMs === null` 的文案:
+                      // unavailable 时该字段为 null 是因为**没接上快照**,不是因为
+                      // 「本进程没跑过」—— 照抄就把「读不到」说成了「没发生」。
+                      <span style={{ color: "var(--amber)" }}>上次检查的时间读不到</span>
+                    ) : dispatch.lastRunAgeMs === null ? (
+                      <span>服务启动后还没检查过</span>
+                    ) : (
+                      <span>上次是 {durationLabel(dispatch.lastRunAgeMs + drift)}前</span>
+                    )}
+                    {dispatch.draining && (
+                      <>
+                        {" · "}
+                        <Pill tone="jade">平台正在派活</Pill>
+                      </>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
 
         {/* ── ② 他负责的环节(「一圈邻居」)────────────────────────── */}
         {/* ⚠️ 改版前**没有这一面** —— 成员面板只说「他手上正在跑什么」与
             「他产出了什么工件」,而「他负责哪几条活」(含**已完成的**那些)
             在别处也查不到。现在它是一条关系栏,每一项都是**能点的地址**。 */}
+        {/* 这一条只有一组(「负责的工作项」),组名就是标题 —— 不再在上面另写一行「他负责的工作项」。 */}
         <RelationsRail
           subject={{ kind: "member", memberId: member.id }}
           context={relations}
-          title="他负责的工作项"
+          title=""
         />
 
-        {/* ── ③ 他说了什么 —— **对话全文**(进行中 + 已完成)────────── */}
-        {/* ⚠️ 2026-10-26:这一块从「清单」改成「全文」。原来它接的是
-            `member-conversations` 的那一组摘要(每条**截到 90 字**、新的在前、
-            默认折叠)—— 那不是「对话内容」。现在它自己取数
-            (`GET /api/projects/:id/agents/:agentId/conversations`),
-            逐条对话线 + **全文**,并把「正在流的」那一段单独摆出来。
-            ⚠️ **两块不许并存**:摘要列表与全文是同一份数据的两种读法,
-            成员页再抄一份就是重复(与「甲方(你)/平台通知」那张卡被删同一条理由)。 */}
-        <div className="flex flex-col gap-1.5" style={{ borderTop: "1px solid var(--ink-3)", paddingTop: 8 }}>
-          <span
-            className="ss-meta flex items-center gap-1"
-            title="逐条对话 + 选中那条的全文(从旧到新)"
-          >
-            他说了什么
-            <Help id="member.conversations" />
-          </span>
-          <AgentConversations
-            // ⚠️ `key` = 换人时重置「选中哪条线」:上一个成员选的那条线对
-            // 新成员多半没有意义(它不在他的线里),留着会让新面板一开始
-            // 指向一条不属于他的线。
-            key={member.id}
-            projectId={projectId}
-            agentId={member.id}
-            agentName={ROLE_LABEL[member.role]}
-          />
-        </div>
-
-        {/* ── ③b 他做了什么(migration 035 的执行轨迹)──────────────
-            「他说了什么」答正文(session_messages),这一块答动作(turn_events:
-            逐次工具调用 / provider 故障 / 回合级标记)。排查「卡在哪一步」看这里。 */}
-        <div className="flex flex-col gap-1.5" style={{ borderTop: "1px solid var(--ink-3)", paddingTop: 8 }}>
-          <span
-            className="ss-meta flex items-center gap-1"
-            title="按轮分组的工具调用记录(进行中的也记,标「未结束」)"
-          >
-            他做了什么
-            <Help id="member.turn-events" />
-          </span>
-          <AgentTurnLog
-            key={member.id}
-            projectId={projectId}
-            agentId={member.id}
-            agentName={ROLE_LABEL[member.role]}
-          />
-        </div>
-
-        {/* ── ④ 他产出了什么工件(成员页 × 工件页的那条连线)──────── */}
+        {/* ── ③ 他产出了什么工件(成员页 × 工件页的那条连线)────────
+            2026-12-08 起排在两份记录之前:先看他做成了什么,再查他说过什么、做过什么(已结项的项目尤其如此)。 */}
         <div className="flex flex-col">
           <span
             className="ss-meta"
@@ -558,6 +522,61 @@ export function MemberPane({
             ))
           )}
         </div>
+
+        {/* ── ④ 他说了什么 —— **对话全文**(进行中 + 已完成)────────── */}
+        {/* ⚠️ 2026-10-26:这一块从「清单」改成「全文」。原来它接的是
+            `member-conversations` 的那一组摘要(每条**截到 90 字**、新的在前、
+            默认折叠)—— 那不是「对话内容」。现在它自己取数
+            (`GET /api/projects/:id/agents/:agentId/conversations`),
+            逐条对话线 + **全文**,并把「正在流的」那一段单独摆出来。
+            ⚠️ **两块不许并存**:摘要列表与全文是同一份数据的两种读法,
+            成员页再抄一份就是重复(与「甲方(你)/平台通知」那张卡被删同一条理由)。 */}
+        <div className="flex flex-col gap-1.5" style={{ borderTop: "1px solid var(--ink-3)", paddingTop: 8 }}>
+          <span
+            className="ss-meta flex items-center gap-1"
+            title="逐条对话 + 选中那条的全文(从旧到新)"
+          >
+            他说了什么
+            <Help id="member.conversations" />
+          </span>
+          <AgentConversations
+            // ⚠️ `key` = 换人时重置「选中哪条线」:上一个成员选的那条线对
+            // 新成员多半没有意义(它不在他的线里),留着会让新面板一开始
+            // 指向一条不属于他的线。
+            key={member.id}
+            projectId={projectId}
+            agentId={member.id}
+            agentName={ROLE_LABEL[member.role]}
+            finished={isFinished}
+          />
+        </div>
+
+        {/* ── ④b 他做了什么(migration 035 的执行轨迹)──────────────
+            「他说了什么」答正文(session_messages),这一块答动作(turn_events:
+            逐次工具调用 / provider 故障 / 回合级标记)。排查「卡在哪一步」看这里。 */}
+        <div className="flex flex-col gap-1.5" style={{ borderTop: "1px solid var(--ink-3)", paddingTop: 8 }}>
+          <span
+            className="ss-meta flex items-center gap-1"
+            title="按轮记录他用过的工具(进行中的也记,标「未结束」)"
+          >
+            他做了什么
+            <Help id="member.turn-events" />
+          </span>
+          <AgentTurnLog
+            key={member.id}
+            projectId={projectId}
+            agentId={member.id}
+            agentName={ROLE_LABEL[member.role]}
+            workTitleOf={(id) => works.find((w) => w.id === id)?.title ?? null}
+          />
+        </div>
+
+        {/* ── 技术细节:内部的编号留给排查,不占阅读线(2026-12-08,企业级打磨 P7)── */}
+        <Disclosure summary="技术细节">
+          <div className="ss-meta font-mono" style={{ whiteSpace: "pre-wrap" }}>
+            {`agentId = ${member.id}\nrole = ${member.role}`}
+          </div>
+        </Disclosure>
       </article>
     </Section>
   );
@@ -621,7 +640,7 @@ export function ConversationCard({
           {title}
         </span>
         <Pill tone="mute">{role}</Pill>
-        <span className="ss-meta ml-auto font-mono" title={agentId ?? "agent_id IS NULL"}>
+        <span className="ss-meta ml-auto font-mono" title={agentId ?? "没有角色作者(甲方或平台)"}>
           {total} 条
         </span>
       </div>
@@ -651,7 +670,7 @@ export function ConversationCard({
       )}
       {group?.truncated === true && (
         <div className="ss-note mt-1">
-          只显示最近 {messages.length} 条(共 {total} 条;`?limit=` 可调,上限 500)
+          只显示最近 {messages.length} 条(共 {total} 条)
         </div>
       )}
     </article>
@@ -672,8 +691,17 @@ function kindSummary(group: MemberConversationView, kinds: readonly SessionMessa
  * 范围 = 外壳给的项目(地址 `#/projects?project=X&section=members`)—— 成员总是
  * 属于某一个项目;项目名在详情页头,这里不再重复。
  */
-export function MembersSection({ projectId }: { projectId: string }) {
+export function MembersSection({
+  projectId,
+  /** 外壳取好的那一份(取数实例唯一,见 `useProjectDetail` 的注释)。 */
+  detailState,
+}: {
+  projectId: string;
+  detailState: ProjectDetailState;
+}) {
   const members = useProjectMembers(projectId);
+  /** 已结项的项目没有「此刻」—— 运行态那一份不取,卡片与面板只说做成了什么(2026-12-08,企业级打磨 P7)。 */
+  const finished = detailState.detail !== null && isProjectFinished(detailState.detail.status);
   const conversations = useMemberConversations(projectId);
   /**
    * 这一份 harness **只画角标**(`roleIssueCount`)。
@@ -702,14 +730,14 @@ export function MembersSection({ projectId }: { projectId: string }) {
     }),
     [projectId, works.data, works.loading, works.error],
   );
-  const live = useProjectLive(projectId);
-  /** 本地时钟(1s)—— 让快照里的年龄在两次 2.5s 轮询之间也继续走。 */
-  const now = useNow(1000);
+  const live = useProjectLive(detailState.detail === null || finished ? null : projectId);
+  /** 本地时钟(1s)—— 让快照里的年龄在两次 2.5s 轮询之间也继续走(已结项的项目不取运行态,时钟也跟着停)。 */
+  const now = useNow(finished ? 3_600_000 : 1000);
   /**
    * 当前选中的成员(`agentId`)。**住在地址里**(`…&member=a_9`),不是页面 state:
    * 这样「把某个成员的对话发给别人」「F5 之后还在同一个人身上」才成立,而
    * 工件 / 工作项 / 邻居面板也才有东西可指(那是实体脊的前置条件)。
-   * `null` = 地址里没写 ⇒ 取第一个成员(老行为)。
+   * `null` = 地址里没写 ⇒ 不展开任何一个(2026-12-08 起;此前取第一个成员)。
    */
   const { loc, setParam } = useAppLocation();
   const activeId = paramOf(loc, "member");
@@ -772,55 +800,46 @@ export function MembersSection({ projectId }: { projectId: string }) {
     [roleHarnessOf],
   );
 
-  const selected =
-    members.data.length === 0
-      ? null
-      : (members.data.find((m) => m.id === activeId) ?? members.data[0] ?? null);
+  /**
+   * 当前展开的那个成员:**只认地址里点名的那个**(2026-12-08,企业级打磨 P7)。
+   * 此前地址里没写就默认展开第一个 —— 那是替用户做了一个他没做的选择,而且每次进来页面
+   * 都带着第一个人的整份面板。与项目列表同一条规矩:没点开就只看板,点了才展开。
+   * 点名的人不在成员表里(被移出了)⇒ 不展开,也不悄悄换成别人。
+   */
+  const selected = members.data.find((m) => m.id === activeId) ?? null;
 
   /**
-   * 页首右侧:本项目此刻的三个数。**只在 `runtime === "host"` 时显示数字** ——
-   * unavailable 时 `runningTurns` 之类来自内存的值根本没有意义(契约里那三个
-   * 「读不到」的语义),显示成 0 会被读成「没在跑」。其余两种情况如实说「读不到 / 正在读」。
+   * 成员板上方那一行:左边是「成员 · N 位」,右边是本项目此刻的一句话
+   * (与项目页那一句**同一个函数** `liveHeadline` —— 此前这里是三个统计数字
+   * 「在跑轮次 / 未终态工作项 / 待你回答」,标签是内部叫法,而且与概览页各写一遍)。
+   * 已结项的项目没有「此刻」,右边不出;三种「读不到 / 正在读」照旧各不相同。
    */
-  const liveAside =
-    live.error !== null ? (
-      <RedMeta title="运行态读面失败 · 会自己重试(2.5s 一次)">运行态读取失败:{live.error}</RedMeta>
-    ) : live.data === null ? (
-      <span className="ss-meta" style={{ color: "var(--bone-dim)" }}>
-        <span className="ss-live-dot" data-state="unknown" /> 正在读取运行态…
-      </span>
-    ) : runtime === "host" ? (
-      <StatStrip
-        items={[
-          {
-            label: "在跑轮次",
-            value: live.data.runningTurns,
-            tone: live.data.runningTurns > 0 ? "jade" : undefined,
-            title: "此刻在这个项目里跑着的轮数(各角色加起来)—— 来自服务进程内存,重启即清零。",
-          },
-          {
-            label: "未终态工作项",
-            value: live.data.openWorks,
-            title: "open / in_progress / blocked 的工作项数(库里的真状态)。",
-          },
-          {
-            label: "待你回答",
-            value: live.data.pendingQuestions,
-            tone: live.data.pendingQuestions > 0 ? "amber" : undefined,
-            title: "还没答的问题数 —— 答复之前,相关的活会停着。",
-          },
-        ]}
-      />
-    ) : (
-      <span className="ss-meta" style={{ color: "var(--amber)" }}>
-        <span className="ss-live-dot" data-state="unknown" /> 运行态读不到(该进程没接上运行期快照)
-      </span>
-    );
+  const liveAside = finished ? null : live.error !== null ? (
+    <RedMeta title="此刻的状态读不到 · 会自己重试">此刻的状态读不到:{live.error}</RedMeta>
+  ) : live.data === null ? (
+    <span className="ss-meta" style={{ color: "var(--bone-dim)" }}>
+      <span className="ss-live-dot" data-state="unknown" /> 正在读取此刻的状态…
+    </span>
+  ) : (
+    <span className="ss-meta">{liveHeadline(live.data)}</span>
+  );
+
+  /** 已结项的项目,每张卡说这个人做成了什么:参与了几条工作项(派给他的)、产出几件工件。 */
+  const finishedOf = (member: MemberView) =>
+    finished
+      ? {
+          works: works.data.filter((w) => w.assigneeAgentId === member.id).length,
+          artifacts: artifacts.data.filter((a) => a.authorAgentId === member.id).length,
+        }
+      : null;
 
   return (
     <div className="ss-page" data-role="members-section">
-      {/* 此刻的三个数靠右一行(项目名在详情页头,这里不再立页标题)。 */}
-      <div className="flex items-center justify-end gap-2 flex-wrap" style={{ marginBottom: 12 }}>
+      {/* 板上方一行:左「成员 · N 位」,右此刻的一句话(项目名在详情页头,这里不再立页标题)。 */}
+      <div className="flex items-baseline justify-between gap-3 flex-wrap" data-role="members-head">
+        <h2 className="ss-section" style={{ margin: 0 }}>
+          成员{members.data.length > 0 ? ` · ${members.data.length} 位` : ""}
+        </h2>
         {liveAside}
       </div>
 
@@ -848,6 +867,7 @@ export function MembersSection({ projectId }: { projectId: string }) {
             issuesOf={issuesOf}
             runtime={runtime}
             liveTurnsOf={liveTurnsOf}
+            finishedOf={finishedOf}
             age={age}
           />
 
@@ -867,6 +887,7 @@ export function MembersSection({ projectId }: { projectId: string }) {
                   dispatch={live.data?.dispatch ?? null}
                   fetchedAt={live.fetchedAt}
                   now={now}
+                  finished={finished}
                 />
               }
               // ── 角色 harness:**单独一张卡**,在成员面板**之下** ──────────

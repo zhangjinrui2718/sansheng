@@ -77,7 +77,7 @@
  *     时出现(见 `lib/data.ts` 文件头:「还没查过」不等于「查过了,是空」)。
  *  2. **「读不到运行态」不是「空闲」**:`live === null` 或
  *     `live.runtime === "unavailable"` 时布局给 `running: false` / `unknown: true`
- *     —— ② 一条都不点亮、端点色转 `var(--bone-mute)`、图例那一行明说「运行态读不到」;
+ *     —— ② 一条都不点亮、端点色转 `var(--bone-mute)`、图例那一行明说「此刻的状态读不到」;
  *     ① 的节点边框不点亮(旧行为不变);库里那条 `in_progress` 仍由状态标如实显示
  *     —— 它是**过去的事实**,不是「此刻」。
  *  3. **终态 ≠ 精确完成时刻**:工作项条右端在终态时取 `updatedAt`,而
@@ -235,10 +235,10 @@ function runtimeUnreadable(live: DagLive | null): boolean {
 /**
  * 推进图的图例(图下方一行小字)。
  *
- * 那一句「运行态读不到」是这一块的**诚实开关**:没有它,一个点都不亮会被读成
+ * 那一句「此刻的状态读不到」是这一块的**诚实开关**:没有它,一个点都不亮会被读成
  * 「此刻谁都没在跑」,而真相是「读不到」。读不到时这里**不放任何点** —— 灰点也
  * 说明不了「此刻」,只会让人以为读到了什么(旧 DAG 那个灰点的语义不同:它落在
- * 一条**具体的工作项**上,说的是「库里的状态读得到、运行态读不到」)。
+ * 一条**具体的工作项**上,说的是「库里的状态读得到、此刻的状态读不到」)。
  */
 export function TimelineLegend({ runtimeUnknown }: { runtimeUnknown: boolean }) {
   /* 文案裁决(2026-11-17):静态解释行退场(读法在 `?` 里);只有**读不到**
@@ -246,7 +246,7 @@ export function TimelineLegend({ runtimeUnknown }: { runtimeUnknown: boolean }) 
   if (!runtimeUnknown) return null;
   return (
     <div className="ss-note" style={{ marginTop: 6, color: "var(--amber)" }}>
-      运行态读不到 · 一条都没点亮
+      此刻的状态读不到 · 一条都没点亮
     </div>
   );
 }
@@ -477,7 +477,7 @@ export function ProgressTimeline({
                   : "已完成(取最后一次变更的时刻)\n") +
                 `本工作项产出 ${span.milestones.length} 件` +
                 (span.running ? "\n此刻正在跑" : "") +
-                (span.unknown ? "\n运行态读不到:这一刻它有没有在跑,读不到" : "");
+                (span.unknown ? "\n此刻的状态读不到:这一刻它有没有在跑,读不到" : "");
               const toggle = (): void => onSelectWork(selected ? null : span.id);
               return (
                 <g
@@ -537,7 +537,7 @@ export function ProgressTimeline({
                   {span.open ? (
                     <g>
                       <title>
-                        {`还在推进(右端是此刻)${span.unknown ? " · 运行态读不到" : ""}`}
+                        {`还在推进(右端是此刻)${span.unknown ? " · 此刻的状态读不到" : ""}`}
                       </title>
                       <line
                         x1={span.x2}
@@ -552,7 +552,7 @@ export function ProgressTimeline({
                   ) : (
                     <g>
                       <title>
-                        {`已完成(取最后一次变更的时刻)${span.unknown ? " · 运行态读不到" : ""}`}
+                        {`已完成(取最后一次变更的时刻)${span.unknown ? " · 此刻的状态读不到" : ""}`}
                       </title>
                       <circle cx={span.x2} cy={cy} r={3} fill={endColor} />
                     </g>
@@ -771,7 +771,7 @@ export function WorkDagCanvas({
                     data-state={run.unknown ? "unknown" : undefined}
                     title={
                       run.unknown
-                        ? "运行态读不到:这条工作项还标着「进行中」,但这一刻没有可信的运行状态"
+                        ? "此刻的状态读不到:这条工作项还标着「进行中」,但这一刻没有可信的运行状态"
                         : "此刻正在跑"
                     }
                   />
@@ -857,7 +857,7 @@ export function WorkDag({
           />
           {/* 这一句是**多行中文**:用字符串字面量拼,免得 JSX 把换行折成空格,
               在句子中间留出一个空格(中文句子里的空格会被读成排版错误)。 */}
-          <span>运行态读不到 · 节点不点亮</span>
+          <span>此刻的状态读不到 · 节点不点亮</span>
         </div>
       )}
       {unlayered.length > 0 && (
@@ -2112,13 +2112,13 @@ function ArtifactBodySection({ id }: { id: string }) {
               <span>status:{artifact.status}</span>
               <span>作者 id:{artifact.authorAgentId}</span>
               <span>作者名(authorName):{artifact.authorName}</span>
-              <span>产出它的工作项:{artifact.workId ?? "不由工作项产出"}</span>
+              <span>产出它的工作项:{artifact.workId ?? "工作项之外"}</span>
               {/* 正文的**落点**,不是内容(2026-10-08):内容由上面的正文区现读。 */}
               <span>
                 正文落点(bodyPath):{artifact.bodyPath}
                 <Help id="artifact.body-index" />
               </span>
-              <span>正文字节数(bodyBytes,写入时的快照):{artifact.bodyBytes}</span>
+              <span>正文字节数(bodyBytes,写入时记下的):{artifact.bodyBytes}</span>
               <span>引入正文的提交(commitSha):{artifact.commitSha ?? "null(还没提交)"}</span>
               <span>
                 交付物类型(deliverableType):

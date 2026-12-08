@@ -221,7 +221,7 @@ export const GLOSSARY: Record<GlossaryId, GlossaryEntry> = {
   // 判据 transport/views.ts 的 memberActivity 视图(忙闩与工作项两路合读);
   // 来源 GET /api/projects/:id/live 与 GET /api/projects/:id 的 memberActivity。
   "member.runtime": {
-    term: "正在做什么",
+    term: "此刻",
     line: "在跑与欠着活是两回事",
     detail: "在跑是此刻正在执行;欠着活是有活该他做、还没开始。",
     area: "成员",
@@ -230,8 +230,8 @@ export const GLOSSARY: Record<GlossaryId, GlossaryEntry> = {
   // 来源 GET /api/projects/:id 的 memberActivity.todos 与 exhaustedTodos。
   "member.todos": {
     term: "手上与欠着的活",
-    line: "现在能做、要等条件、不再自动叫醒",
-    detail: "「不再自动叫醒」是连续几次没叫醒后的暂停,需要你过问。",
+    line: "现在能做、要等条件、不再自动重试",
+    detail: "「不再自动重试」是连续几次没推进后的停止,需要你过问。",
     area: "成员",
   },
   // 判据 transport/http.ts 的 agentConversations(只取本人发言与甲方的话);
@@ -462,13 +462,13 @@ export const KNOWN_GAPS: readonly KnownGap[] = [
   // 落点 src/platform/storage/repo/clientQuestions.ts 的 listAllClientQuestions
   {
     what: "已结项项目里没答的问题不再提醒",
-    why: "项目结项后不会有角色被叫醒来处理;问题和记录都还在项目页。",
+    why: "项目结项后不会再有角色来处理;问题和记录都还在项目页。",
     area: "运转",
   },
   // 落点 components/settings/dutyStatus.ts 的 scheduleLine · runtime/providerBrake.ts
   {
     what: "职责「到点了」不等于马上开工",
-    why: "模型供应商限流、当天排满、或连续几次没叫醒的时候,到点也不会动。有没有真的在做、花了多少,看那条职责自己的项目页。",
+    why: "模型供应商限流、当天排满、或连续几次没推进的时候,到点也不会动。有没有真的在做、花了多少,看那条职责自己的项目页。",
     area: "运转",
   },
   // 落点 web/src/stores/conversations.ts 的 inFlight · members/AgentConversations.tsx

@@ -37,6 +37,7 @@ import {
   workMeta,
 } from "../../web/src/lib/entityMeta";
 import { toHash, toProjectSection } from "../../web/src/app/router";
+import { fmtTimeFull } from "../../web/src/lib/vocab";
 import type { ArtifactView, BlockerView, WorkView } from "../../shared/types/platform";
 
 const artifact = (over: Partial<ArtifactView> = {}): ArtifactView => ({
@@ -151,7 +152,7 @@ describe("实体身份:邻居有地址", () => {
   it("不由任何环节产出的工件:明说,不假装有父项", () => {
     const produced = cell(artifactMeta(artifact({ workId: null })), "产出于");
     expect(produced?.links).toBeUndefined();
-    expect(produced?.value).toBe("不由工作项产出");
+    expect(produced?.value).toBe("工作项之外");
   });
 
   it("工作项的负责人与父项各有地址;顶层环节明说", () => {
@@ -263,5 +264,23 @@ describe("实体身份:同一个地址只有一种写法", () => {
     });
     // 同一个邻居在任何页面说出来的地址是同一个字符串(对话页 / 项目页 / 身份条)
     expect(toHash(memberLocation("p_1", "a_9"))).toBe("#/projects?member=a_9&project=p_1&section=members");
+  });
+});
+
+describe("身份条的悬停(2026-12-08,企业级打磨 P7):给人看的,不是写给读代码的人的", () => {
+  it("悬停里不写内部叫法(「契约 ArtifactView.createdAt」);时间那一格悬停是完整时刻", () => {
+    const all = [
+      ...artifactMeta(artifact()),
+      ...artifactMeta(artifact({ workId: null })),
+      ...workMeta(work()),
+      ...blockerMeta(blocker()),
+    ];
+    expect(all.length).toBeGreaterThan(10);
+    for (const item of all) {
+      expect(item.title ?? "", `${item.label} 的悬停:${item.title}`).not.toMatch(/契约|View\.|\.createdAt|\.updatedAt/);
+    }
+    expect(cell(artifactMeta(artifact()), "创建")?.title).toBe(fmtTimeFull(1_700_000_000_000));
+    const w = work();
+    expect(cell(workMeta(w), "更新")?.title).toBe(fmtTimeFull(w.updatedAt));
   });
 });

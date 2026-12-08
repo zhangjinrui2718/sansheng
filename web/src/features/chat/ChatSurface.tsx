@@ -236,7 +236,7 @@ export function ChatSurface(props: {
   // 说的是**这条对话挂的那个项目**。数据两个来源都**不新增请求路径**:live 走 `useProjectLive`
   // 慢轮询(5s),计数读项目列表(WS 事件 bump `projectsRevision` 时它会重拉)。
   // 判据在 `lib/data.ts` 的 `projectNowOf`(零态 ⇒ null,整行不渲染;读不到 ⇒ 一行
-  // 「运行态读不到」,不渲染成「没人干活」)。没挂项目的对话没有这一行。
+  // 「此刻的状态读不到」,不渲染成「没人干活」)。没挂项目的对话没有这一行。
   const liveNow = useProjectLive(projectId, { pollMs: 5000 });
   const projectHref = projectId === null ? null : toHash(projectLocation(projectId));
   const nameOf = useCallback(
@@ -399,7 +399,7 @@ export function ChatSurface(props: {
         >
           {nowLine.unreadable ? (
             <span className="ss-meta">
-              运行态读不到
+              此刻的状态读不到
               {"　"}
               {projectHref !== null && (
                 <a className="ss-link" href={projectHref}>

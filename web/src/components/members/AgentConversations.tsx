@@ -57,10 +57,10 @@ function lineLabel(line: AgentConversationLineView): string {
   return line.kind === "project" ? "主对话" : "对话";
 }
 
-/** 一条对话线的副标:它是哪条线 + 多少条。 */
+/** 一条对话线的副标:它是哪一种 + 跟谁说的 + 多少条(普通话,2026-12-08:此前是「另开的线 · 内部会话」)。 */
 function lineSubtitle(line: AgentConversationLineView): string {
-  const kind = line.kind === "project" ? "主对话" : "另开的线";
-  const channel = line.channel === "client" ? "交付对话" : "内部会话";
+  const kind = line.kind === "project" ? "主对话" : line.kind === "delivery" ? "交付对话" : "另开的对话";
+  const channel = line.channel === "client" ? "和甲方" : "内部";
   return `${kind} · ${channel} · ${line.messageCount} 条`;
 }
 
@@ -92,11 +92,14 @@ export function AgentConversations({
   projectId,
   agentId,
   agentName,
+  finished = false,
 }: {
   projectId: string;
   agentId: string;
   /** 这个人的显示名(面板标题已有一个,这里只用在提示语里) */
   agentName: string;
+  /** 已结项的项目:没有「正在说」的那一段,只列说过的话 */
+  finished?: boolean;
 }) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const conv = useAgentConversations(projectId, agentId, sessionId);
@@ -115,6 +118,7 @@ export function AgentConversations({
   return (
     <AgentConversationBody
       agentName={agentName}
+      finished={finished}
       lines={conv.data?.lines ?? []}
       messages={conv.data?.messages ?? []}
       truncated={conv.data?.truncated ?? false}
@@ -150,9 +154,12 @@ export function AgentConversationBody({
   loading,
   error,
   live,
+  finished = false,
   onSelectSession,
 }: {
   agentName: string;
+  /** 已结项的项目:没有「正在说」的那一段(那一行「此刻没有在写」在已结项的项目里是噪音) */
+  finished?: boolean;
   lines: readonly AgentConversationLineView[];
   messages: readonly SessionMessageView[];
   truncated: boolean;
@@ -178,40 +185,37 @@ export function AgentConversationBody({
    */
   const convState = remoteListOf(lines, loading, error);
   const known = convState.kind === "ready";
+  /** 这一份记录叫什么:进行中的项目里有「正在说」与「已说完的」两段;已结项的项目只有一段 —— 「说过的话」。 */
+  const saidTitle = finished ? "说过的话" : "已说完的";
 
   return (
     <div className="flex flex-col gap-2">
-      {/* ── 进行中:WS 在飞轮 ─────────────────────────────────────── */}
-      <div className="flex flex-col gap-1">
-        <div className="ss-section" style={{ fontSize: "var(--text-caption)" }}>
-          正在说什么
-          <span className="ss-meta" style={{ marginLeft: 6 }}>
-            {live.length === 0 ? "此刻没有正在流的回复" : `${live.length} 轮正在流`}
-          </span>
-        </div>
-        {live.length === 0 ? (
-          /* 边界句压短(Wave 7):判据 kernel(「回合结束后才落库」)留在屏上,
-             连接断了的排查提示进悬停。 */
-          <div
-            className="ss-note"
-            title="这里空着多半是实时连接断了 · 已完成的不受影响"
-          >
+      {/* ── 进行中:WS 在飞轮(已结项的项目没有这一段)────────────────── */}
+      {!finished && (
+        <div className="flex flex-col gap-1">
+          <div className="ss-section" style={{ fontSize: "var(--text-caption)" }}>
+            正在说什么
+            <span className="ss-meta" style={{ marginLeft: 6 }}>
+              {live.length === 0 ? "此刻没有在写" : `${live.length} 轮正在说`}
+            </span>
           </div>
-        ) : (
-          live.map((t) => <LiveTurn key={t.id} turn={t} lines={lines} />)
-        )}
-      </div>
+          {/* 没有在说的那一轮时这一块就到此为止 —— 此前这里留着一个空的说明块,占一行版面却一个字没有。 */}
+          {live.map((t) => (
+            <LiveTurn key={t.id} turn={t} lines={lines} />
+          ))}
+        </div>
+      )}
 
       {/* ── 已说完的:库里那个回合的正文 ─────────────────────────── */}
       <div className="flex flex-col gap-1">
         <div className="ss-section" style={{ fontSize: "var(--text-caption)" }}>
-          已说完的
+          {saidTitle}
           <span className="ss-meta" style={{ marginLeft: 6 }}>
             {convState.kind === "error"
               ? "读不到"
               : known
                 ? `共 ${total} 条`
-                : "正在读取…"}
+                : /* 还没读到时这一格留空 —— 下面正文那一行已经在说「正在读取对话内容…」,不说两遍。 */ null}
           </span>
         </div>
 
@@ -234,7 +238,7 @@ export function AgentConversationBody({
                     成员,里面还有「正在做什么」「工件」两块 —— 把几百条消息铺开会把
                     结构淹掉(这一屏 2026-10-06 重排的就是这个)。**条数永远可见**
                     (上面那行),内容点开就看。 */}
-                <summary>{`展开看已说完的 · ${total} 条`}</summary>
+                <summary>{`展开看${saidTitle} · ${total} 条`}</summary>
                 <div style={{ paddingTop: 6 }}>
                   {/* 线头:哪条对话线 */}
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -286,7 +290,7 @@ export function AgentConversationBody({
                             {m.agentId === null ? MESSAGE_KIND_LABEL.user : MESSAGE_KIND_LABEL.assistant}
                           </Pill>
                           {m.agentId === null && (
-                            <span className="ss-meta">甲方在这条线上的话(他说这些话的上下文)</span>
+                            <span className="ss-meta">甲方的话(他回答的上下文)</span>
                           )}
                         </div>
                         <div style={{ marginTop: 4 }}>
@@ -298,7 +302,7 @@ export function AgentConversationBody({
 
                   {truncated && (
                     <div className="ss-note">
-                      只显示最近 {messages.length} 条(这条线上还有更早的;`?limit=` 可调,上限 500)
+                      只显示最近 {messages.length} 条(还有更早的没显示)
                     </div>
                   )}
                 </div>
@@ -322,12 +326,12 @@ function LiveTurn({ turn, lines }: { turn: Turn; lines: readonly AgentConversati
         <span className="ss-meta font-mono">{fmtTime(turn.startedAt)}</span>
         <span className="ss-meta">
           {line !== null
-            ? `在「${lineLabel(line)}」那条线上`
-            : "这一轮还没保存下来(结束后会出现在下面「已说完的」里)"}
+            ? `在「${lineLabel(line)}」里`
+            : "这一轮还没保存(说完后归入下面「已说完的」)"}
         </span>
       </div>
       {text.trim() === "" ? (
-        <div className="ss-note">还没吐出正文(可能正在调工具)。</div>
+        <div className="ss-note">还没开始写(可能正在用工具)。</div>
       ) : (
         <div style={{ marginTop: 4 }}>
           <Markdown text={text} streaming />

@@ -61,6 +61,8 @@
  * 断言**属性**(`data-tone` / `data-state` / `aria-selected`)才用原始 html。
  */
 import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type {
@@ -81,12 +83,15 @@ import {
   MemberPane,
   MemberTabPanels,
   debtFacts,
+  exhaustedFact,
   elapsedSinceFetch,
   formatAge,
   memberDebt,
 } from "@/features/members/MembersSection";
 // 2026-11-20(v5 Wave D):MemberRoleTabs(页签)退役,换成全员并发板。
 import { MemberBoard, liveLineOf } from "@/components/members/MemberCard";
+import { memberLine, memberStalled } from "@/components/members/activity";
+import { liveHeadline, stopState } from "@/lib/orgState";
 import { RoleHarnessDisclosure, roleIssueCount } from "@/components/members/RoleHarness";
 
 /**
@@ -103,6 +108,8 @@ const visible = (html: string): string =>
     .replace(/ title="[^"]*"/g, "")
     .replace(/<!-- -->/g, "")
     .replace(/<[^>]*>/g, "");
+
+const ROOT = process.cwd();
 
 // ── 夹具 ────────────────────────────────────────────────────────
 
@@ -380,8 +387,6 @@ describe("① 一次只渲染一个成员(这一版要修的正是「四个人�
         liveTurnsOf: () => [],
         age: (ms: number) => formatAge(ms),
         runtime: "host",
-        liveTurnsOf: () => [],
-        age: (ms: number) => formatAge(ms),
       }),
     );
     expect((html.match(/data-member-card=/g) ?? []).length, "两个成员 ⇒ 两张卡(不随选中减半)").toBe(2);
@@ -464,7 +469,7 @@ describe("① 一次只渲染一个成员(这一版要修的正是「四个人�
     );
 
     // 归属:面板那一段里没有 harness
-    const paneStart = stack.indexOf("正在做什么");
+    const paneStart = stack.indexOf("手上的活");
     const harnessStart = stack.indexOf("角色配置");
     expect(harnessStart, "组合里根本没有 harness 那块").toBeGreaterThan(-1);
     // 位置:harness 卡排在成员面板之后(用面板自己的内容当锚点)
@@ -495,8 +500,8 @@ describe("① 一次只渲染一个成员(这一版要修的正是「四个人�
 describe("② 「正在做什么」:在跑的回合 / 手里的活 / 排空器的待办", () => {
   it("有在跑的回合 ⇒ 「已跑 <年龄>」+ 为什么在跑", () => {
     const text = visible(renderWorker());
-    expect(text).toContain("在跑 · 已跑 1分5s");
-    expect(text).toContain("按待办叫醒");
+    expect(text).toContain("在跑 · 已跑 1 分 5 秒");
+    expect(text).toContain("平台派活");
     expect(text).toContain("执行工作项"); // todoKind 的中文读法
   });
 
@@ -504,16 +509,16 @@ describe("② 「正在做什么」:在跑的回合 / 手里的活 / 排空器�
     const text = visible(
       renderWorker({ activity: activity(WK_ID, { turn: { elapsedMs: 12_000, trigger: { kind: "user" } } }) }),
     );
-    expect(text).toContain("在跑 · 已跑 12s");
+    expect(text).toContain("在跑 · 已跑 12 秒");
     expect(text).toContain("你亲口发起");
-    expect(text).not.toContain("按待办叫醒");
+    expect(text).not.toContain("平台派活");
   });
 
   it("currentWorks ⇒ 状态 Pill(中文)+ 标题 + 「更新于 <年龄>」", () => {
     const text = visible(renderWorker());
     expect(text).toContain("进行中"); // workStatusLabel('in_progress')
     expect(text).toContain("把导出接口写完");
-    expect(text).toContain("更新于 2分0s"); // 120_000ms
+    expect(text).toContain("更新于 2 分"); // 120_000ms
   });
 
   it("blocked 的活也在这一块里,而且状态是红的那个词", () => {
@@ -528,35 +533,44 @@ describe("② 「正在做什么」:在跑的回合 / 手里的活 / 排空器�
     expect(text).toContain("等甲方定接口字段");
   });
 
-  it("todos ⇒ label + 「已叫醒 attempts/maxAttempts 次」", () => {
+  it("todos ⇒ label + 「已自动派过 N 次(最多 M 次)」", () => {
     const text = visible(renderWorker());
     expect(text).toContain(WK_TODO_LABEL);
-    expect(text).toContain("已叫醒 2/3 次");
+    expect(text).toContain("已自动派过 2 次(最多 3 次)");
   });
 
-  it("排空器心跳(项目级):周期 + 上一次 + draining 时的那句话", () => {
+  it("平台自动检查的节奏(项目级):周期 + 上次 + 正在派活时的那句话", () => {
     const text = visible(renderWorker());
     expect(text).toContain("平台每 10 秒自动检查一次");
-    expect(text).toContain("上一次 4s");
-    expect(text).not.toContain("正在排空这个项目");
+    expect(text).toContain("上次是 4 秒前");
+    expect(text).not.toContain("平台正在派活");
 
     const draining = visible(
       renderWorker({ dispatch: { intervalMs: 10_000, lastRunAgeMs: 4_000, draining: true } }),
     );
-    expect(draining).toContain("正在排空这个项目");
+    expect(draining).toContain("平台正在派活");
   });
 
-  it("host 快照 + lastRunAgeMs=null ⇒ 「启动后还没做过自动检查」(不是「没在跑」)", () => {
+  it("周期说人话:一小时不写成「3600 秒」(与项目页那句同一个函数 durationLabel)", () => {
+    const text = visible(
+      renderWorker({ dispatch: { intervalMs: 3_600_000, lastRunAgeMs: 7_200_000, draining: false } }),
+    );
+    expect(text).toContain("平台每 1 小时自动检查一次");
+    expect(text).toContain("上次是 2 小时前");
+    expect(text).not.toContain("3600");
+  });
+
+  it("host 快照 + lastRunAgeMs=null ⇒ 「服务启动后还没检查过」(不是「没在跑」)", () => {
     const text = visible(
       renderWorker({ dispatch: { intervalMs: 10_000, lastRunAgeMs: null, draining: false } }),
     );
-    expect(text).toContain("启动后还没做过自动检查");
+    expect(text).toContain("服务启动后还没检查过");
     expect(text).not.toContain("空闲");
   });
 
-  it("最近的落库痕迹:「最后一次动:<kind 中文> <摘要> · <年龄>」", () => {
+  it("最近的落库痕迹:「最近一条:<kind 中文> <摘要> · <年龄>」", () => {
     const text = visible(renderWorker());
-    expect(text).toContain("最后一次动:");
+    expect(text).toContain("最近一条:");
     expect(text).toContain("发言"); // KIND_LABEL.assistant
     expect(text).toContain(WK_MSG_EXCERPT);
   });
@@ -565,18 +579,17 @@ describe("② 「正在做什么」:在跑的回合 / 手里的活 / 排空器�
     const text = visible(renderWorker({ activity: activity(WK_ID, { readyWorks: 1 }) }));
     expect(text).toContain("此刻没在跑");
     expect(text).not.toContain("已跑");
-    expect(text).not.toContain("运行态读不到");
+    expect(text).not.toContain("此刻的状态读不到");
   });
 
-  it("待办为空且预算没用尽 ⇒ 「现在没有等它接手的待办」(真的有快照才敢说)", () => {
+  it("待办为空且预算没用尽 ⇒ 「现在没有排给他的活」(真的有快照才敢说)", () => {
     const text = visible(renderWorker({ activity: activity(WK_ID, { readyWorks: 0 }) }));
-    expect(text).toContain("现在没有等它接手的待办");
+    expect(text).toContain("现在没有排给他的活");
   });
 
-  it("待办为空但预算已用尽 ⇒ 说清「不会再被叫醒」,不许静默留空", () => {
+  it("待办为空但有试了几次没推进的 ⇒ 说清「平台不再自动重试」,不许静默留空", () => {
     const text = visible(renderWorker({ activity: activity(WK_ID, { readyWorks: 1, exhaustedTodos: 2 }) }));
-    expect(text).toContain("预算用尽不再叫醒 2 件");
-    expect(text).toContain("不会再被叫醒");
+    expect(text).toContain("2 件活试了几次都没推进,平台不再自动重试");
   });
 });
 
@@ -593,7 +606,7 @@ describe("③ runtime=unavailable 是「读不到」,不是「空闲」", () => 
   it("出现「读不到」,并且**不许**出现「空闲」/「没有在跑」/「此刻没在跑」", () => {
     const html = unavailable({ activity: activity(WK_ID, { currentWorks: WK_ACTIVITY.currentWorks }) });
     const text = visible(html);
-    expect(text).toContain("运行态读不到");
+    expect(text).toContain("此刻的状态读不到");
     expect(text, "把「读不到」说成了空闲").not.toContain("空闲");
     expect(text, "把「读不到」说成了没在跑").not.toContain("没有在跑");
     expect(text, "把「读不到」说成了没有回合在跑").not.toContain("此刻没在跑");
@@ -620,15 +633,15 @@ describe("③ runtime=unavailable 是「读不到」,不是「空闲」", () => 
     );
     expect(text).toContain("把导出接口写完");
     expect(text).toContain("进行中");
-    expect(text).toContain("优先做 3 件");
+    expect(text).toContain("马上能做 3 件");
     expect(text).toContain(WK_TODO_LABEL);
-    expect(text).toContain("已叫醒 1/3 次");
+    expect(text).toContain("已自动派过 1 次(最多 3 次)");
   });
 
-  it("unavailable 时心跳也不许照抄「启动后还没做过自动检查」(那是「没发生」,不是「读不到」)", () => {
+  it("unavailable 时也不许照抄「服务启动后还没检查过」(那是「没发生」,不是「读不到」)", () => {
     const text = visible(unavailable());
-    expect(text).toContain("心跳读不到");
-    expect(text).not.toContain("启动后还没做过自动检查");
+    expect(text).toContain("上次检查的时间读不到");
+    expect(text).not.toContain("服务启动后还没检查过");
   });
 
   it("防御:即便快照里错误地带着 turn,unavailable 也**不许**渲染成「在跑」", () => {
@@ -637,7 +650,7 @@ describe("③ runtime=unavailable 是「读不到」,不是「空闲」", () => 
         activity: activity(WK_ID, { turn: { elapsedMs: 99_000, trigger: { kind: "user" } } }),
       }),
     );
-    expect(text).toContain("运行态读不到");
+    expect(text).toContain("此刻的状态读不到");
     expect(text).not.toContain("已跑");
     expect(text).not.toContain("你亲口发起");
   });
@@ -676,9 +689,9 @@ describe("④ live.data === null(还没拿到过)⇒ 「正在读取」,不是�
     now: 12_345,
   });
 
-  it("出现「正在读取运行态」,且不许出现任何「空闲 / 没在跑」的断言", () => {
+  it("出现「正在读取此刻的状态」,且不许出现任何「空闲 / 没在跑」的断言", () => {
     const text = visible(noSnapshot);
-    expect(text).toContain("正在读取运行态");
+    expect(text).toContain("正在读取此刻的状态");
     expect(text).not.toContain("空闲");
     expect(text).not.toContain("没有在跑");
     expect(text).not.toContain("此刻没在跑");
@@ -691,7 +704,7 @@ describe("④ live.data === null(还没拿到过)⇒ 「正在读取」,不是�
   it("**不许**把「还不知道」显示成一个空的「一切正常」", () => {
     const text = visible(noSnapshot);
     expect(text, "还没拿到快照就说「手上没有进行中的工作项」").not.toContain("手上没有进行中的工作项");
-    expect(text, "还没拿到快照就说「排空器没有该它跑的待办」").not.toContain("现在没有等它接手的待办");
+    expect(text, "还没拿到快照就说「排空器没有该它跑的待办」").not.toContain("现在没有排给他的活");
   });
 
   it("对话与工件这两块**不依赖**运行态,照常显示(它们来自别的端点)", () => {
@@ -806,7 +819,9 @@ describe("⑤ 页签角标 = 它欠着几件事(口径:readyWorks + todos.length
     // 欠活 2 + harness 告警 1 ⇒ 两个 cinnabar 角标,而且各自的 title 说不同的事。
     // (措辞按「悬停收口」波次压短:钉的是「两件事分开说」,不是原来的句子长度。)
     expect((html.match(/data-tone="cinnabar"/g) ?? []).length, "欠活 + harness 告警 = 两个角标").toBe(2);
-    expect(html).toContain("欠 2 件");
+    // 角标带着自己的意思(2026-12-08,企业级打磨 P7:此前是两个光秃秃的数字,长得一模一样)
+    expect(html).toContain("2 件待做");
+    expect(html).toContain("配置 1 处");
     expect(html).toContain("角色配置有 1 处要注意");
 
     // 负样本:全部正常(告警 0)⇒ 只剩「欠活」那一个角标,告警那句一个字都不出现
@@ -830,32 +845,32 @@ describe("⑤ 页签角标 = 它欠着几件事(口径:readyWorks + todos.length
 // ── 判据 6:零值不占版面 ────────────────────────────────────────
 
 describe("⑥ 数量为 0 的事实不许占版面", () => {
-  it("waitingWorks = 0 ⇒ 页面上不出现「等前置」", () => {
+  it("waitingWorks = 0 ⇒ 页面上不出现「在等别的工作项」", () => {
     const text = visible(renderWorker({ activity: activity(WK_ID, { readyWorks: 2, waitingWorks: 0 }) }));
-    expect(text).toContain("优先做 2 件");
-    expect(text, "「等前置 0 件」占了版面").not.toContain("等前置");
+    expect(text).toContain("马上能做 2 件");
+    expect(text, "「在等别的工作项 0 件」占了版面").not.toContain("在等别的工作项");
   });
 
-  it("exhaustedTodos = 0 ⇒ 不出现「预算用尽」", () => {
+  it("exhaustedTodos = 0 ⇒ 不出现「不再自动重试」", () => {
     const text = visible(renderWorker({ activity: activity(WK_ID, { readyWorks: 1, exhaustedTodos: 0 }) }));
-    expect(text).not.toContain("预算用尽");
+    expect(text).not.toContain("不再自动重试");
   });
 
   it("✅ 正样本(证明上面两条不是空转):> 0 时**必须**出现", () => {
     const text = visible(
       renderWorker({ activity: activity(WK_ID, { readyWorks: 2, waitingWorks: 3, exhaustedTodos: 4 }) }),
     );
-    expect(text).toContain("优先做 2 件");
-    expect(text).toContain("等前置 3 件");
-    expect(text).toContain("预算用尽不再叫醒 4 件");
+    expect(text).toContain("马上能做 2 件");
+    expect(text).toContain("在等别的工作项 3 件");
+    expect(text).toContain("4 件活试了几次都没推进,平台不再自动重试");
   });
 
   it("三项全 0 ⇒ 那一行整个不渲染", () => {
     expect(debtFacts(activity(WK_ID, { readyWorks: 0, waitingWorks: 0, exhaustedTodos: 0 }))).toEqual([]);
     const text = visible(renderWorker({ activity: activity(WK_ID) }));
-    expect(text).not.toContain("优先做");
-    expect(text).not.toContain("等前置");
-    expect(text).not.toContain("预算用尽");
+    expect(text).not.toContain("马上能做");
+    expect(text).not.toContain("在等别的工作项");
+    expect(text).not.toContain("不再自动重试");
   });
 });
 
@@ -891,6 +906,127 @@ describe("⑦ 「N 条」「N 件」的 N 必须来自真实数据", () => {
   });
 });
 
+// ── 判据 12–14(2026-12-08,企业级打磨 P7):已结项的项目 / 内部编号 / 措词同源 ──
+
+describe("⑫ 已结项的项目没有「此刻」:面板不画运行态那一块", () => {
+  const finishedHtml = renderWorker({ finished: true });
+
+  it("不出现「此刻没在跑」「已跑」「手上的活」—— 快照带着运行态也不画", () => {
+    const text = visible(finishedHtml);
+    expect(text, "结了项的项目还说谁没在跑").not.toContain("此刻没在跑");
+    expect(text).not.toContain("已跑");
+    expect(text).not.toContain("手上的活");
+    expect(text).not.toContain("接下来排给他的");
+    expect(text).not.toContain("平台每");
+  });
+
+  it("做成了什么照常在:工件、说过的话、负责的工作项的入口都在", () => {
+    const text = visible(finishedHtml);
+    expect(text).toContain(WK_ARTIFACT_TITLE);
+    expect(text).toContain("他产出了什么工件 · 2 件");
+    expect(text).toContain("他说了什么");
+    expect(text).toContain("负责的工作项");
+  });
+
+  it("✅ 正样本:进行中的项目(不传 finished)照旧有「此刻」那一块", () => {
+    expect(visible(renderWorker())).toContain("手上的活");
+  });
+
+  it("已结项的项目连运行态那一份都不取;详情页把「结没结项」交给分段(只看代码,不看注释)", () => {
+    const onScreen = (rel: string): string =>
+      readFileSync(join(ROOT, rel), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    const section = onScreen("web/src/features/members/MembersSection.tsx");
+    expect(section).toContain("|| finished ? null : projectId");
+    expect(section).toContain("const finished = detailState.detail !== null && isProjectFinished(detailState.detail.status);");
+    expect(onScreen("web/src/features/projects/ProjectDetailPage.tsx")).toContain(
+      "<MembersSection projectId={projectId} detailState={detailState} />",
+    );
+  });
+});
+
+describe("⑬ 内部编号退进「技术细节」:阅读线上只有中文名", () => {
+  it("「技术细节」之前不出现角色的内部编号与成员编号;折叠块里两个都有", () => {
+    const html = renderWorker();
+    const at = html.indexOf("技术细节");
+    expect(at, "面板里没有「技术细节」这一块").toBeGreaterThan(-1);
+    const reading = html.slice(0, at);
+    expect(reading, "角色的内部编号出现在阅读线上").not.toContain("research_worker");
+    expect(reading, "成员编号出现在阅读线上").not.toContain(WK_ID);
+    expect(reading).toContain("研究员");
+    const fold = html.slice(at);
+    expect(fold).toContain("research_worker");
+    expect(fold).toContain(WK_ID);
+  });
+});
+
+describe("⑭ 措词与项目页同源:同一件事在两页上是同一句话", () => {
+  it("「停住了,需要你看」与「平台不再自动重试」—— 与记录页那一档逐字相同", () => {
+    const stalled = stopState({
+      createdAt: 1,
+      live: {
+        runtime: "host",
+        runningTurns: 0,
+        openWorks: 2,
+        pendingQuestions: 0,
+        agents: [activity(WK_ID, { exhaustedTodos: 2 })],
+        dispatch: DISPATCH,
+      } as unknown as ProjectLiveView,
+      turnsAfter: 0,
+    });
+    expect(stalled.key).toBe("stalled");
+    expect(stalled.label).toBe("停住了,需要你看");
+    expect(stalled.why).toContain("平台不再自动重试");
+    // 成员页:卡上那一档的标签、面板里那句话
+    const html = renderToStaticMarkup(
+      createElement(MemberBoard, {
+        members: [WK],
+        selectedId: null,
+        onSelect: vi.fn(),
+        activityOf: () => activity(WK_ID, { exhaustedTodos: 2 }),
+        issuesOf: () => 0,
+        liveTurnsOf: () => [],
+        age: (ms: number) => formatAge(ms),
+        runtime: "host",
+      }),
+    );
+    expect(visible(html)).toContain(stalled.label);
+    expect(visible(html)).toContain("平台不再自动重试");
+    expect(visible(html), "停住了还说「此刻没在跑」").not.toContain("此刻没在跑");
+  });
+
+  it("读不到的时候不说停;在跑的时候也不说停", () => {
+    const stalledActivity = activity(WK_ID, { exhaustedTodos: 2 });
+    expect(memberStalled("host", stalledActivity)).toBe(true);
+    expect(memberStalled("unavailable", stalledActivity)).toBe(false);
+    expect(memberStalled(null, stalledActivity)).toBe(false);
+    expect(memberStalled("host", null)).toBe(false);
+    expect(memberStalled("host", activity(WK_ID, { exhaustedTodos: 2, turn: { elapsedMs: 1, trigger: { kind: "user" } } }))).toBe(false);
+    // 还有能开工的活 ⇒ 不算停
+    expect(
+      memberStalled("host", activity(WK_ID, { exhaustedTodos: 2, todos: [{ kind: "review_work", label: "x", attempts: 0, maxAttempts: 3, target: null }] })),
+    ).toBe(false);
+  });
+
+  it("成员板上方那一句与概览页同一个函数(liveHeadline),不再自己列三个统计数", () => {
+    expect(
+      liveHeadline({
+        runtime: "host",
+        runningTurns: 2,
+        openWorks: 3,
+        pendingQuestions: 1,
+        agents: [],
+        dispatch: DISPATCH,
+      } as unknown as ProjectLiveView),
+    ).toBe("此刻 2 轮工作在做 · 没做完的活 3 件 · 等着开工 0 件 · 待你回答 1 个 · 平台每 10 秒自动检查一次(上次是 4 秒前)");
+    const section = readFileSync(join(ROOT, "web/src/features/members/MembersSection.tsx"), "utf8");
+    expect(section).toContain("liveHeadline(live.data)");
+    // 只看代码(注释里记着旧说法,那不是屏幕上的字)—— 与 text-budget 同一条剥注释的写法
+    const onScreen = section.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    expect(onScreen, "旧的三个统计数(在跑轮次 / 未终态工作项)还在").not.toContain("未终态工作项");
+    expect(onScreen).not.toContain("在跑轮次");
+  });
+});
+
 // ── 判据 8 已移动 ────────────────────────────────────────────────
 //
 // 原来的判据 ⑧「角色能力面:工具面『求解不了』不许显示成『0 个』」断言的是
@@ -906,12 +1042,15 @@ describe("⑦ 「N 条」「N 件」的 N 必须来自真实数据", () => {
 
 describe("⑨ 年龄会随本地时间往前推(时间看起来在走)", () => {
   it("formatAge 的粒度:秒 → 分 → 时 → 天,非法值不猜", () => {
-    expect(formatAge(0)).toBe("0s");
-    expect(formatAge(12_000)).toBe("12s");
-    expect(formatAge(59_999)).toBe("59s");
-    expect(formatAge(65_000)).toBe("1分5s");
-    expect(formatAge(3_600_000)).toBe("1小时0分");
-    expect(formatAge(90_000_000)).toBe("1天1小时");
+    expect(formatAge(0)).toBe("0 秒");
+    expect(formatAge(12_000)).toBe("12 秒");
+    expect(formatAge(59_999)).toBe("59 秒");
+    expect(formatAge(65_000)).toBe("1 分 5 秒");
+    // 整的那一档不拖一个「0」:与 `lib/duration.ts` 的「1 小时」同一种写法
+    expect(formatAge(3_600_000)).toBe("1 小时");
+    expect(formatAge(180_000)).toBe("3 分");
+    expect(formatAge(90_000_000)).toBe("1 天 1 小时");
+    expect(formatAge(3_720_000)).toBe("1 小时 2 分");
     expect(formatAge(-1)).toBe("—");
     expect(formatAge(Number.NaN)).toBe("—");
   });
@@ -922,7 +1061,7 @@ describe("⑨ 年龄会随本地时间往前推(时间看起来在走)", () => {
     expect(elapsedSinceFetch(1_000, 500)).toBe(0);
   });
 
-  it("快照 ageMs=10s、本地已过 5s ⇒ 屏上是 15s(加法只影响显示)", () => {
+  it("快照 ageMs=10s、本地已过 5s ⇒ 屏上是 15 秒(加法只影响显示)", () => {
     const text = visible(
       renderWorker({
         activity: activity(WK_ID, { turn: { elapsedMs: 10_000, trigger: { kind: "user" } } }),
@@ -930,7 +1069,7 @@ describe("⑨ 年龄会随本地时间往前推(时间看起来在走)", () => {
         now: 6_000,
       }),
     );
-    expect(text).toContain("已跑 15s");
+    expect(text).toContain("已跑 15 秒");
   });
 });
 
@@ -950,5 +1089,48 @@ describe("⑪ 对话记录「读不到」不许显示成「没有发言」", () 
     // 留一个空的 `it` 会让人以为这里还有判据。真正的判据在
     // `tests/web/members-conversations.test.ts` 的判据 ④。
     expect(true).toBe(true);
+  });
+});
+
+// ── 判据 15–16(2026-12-08,企业级打磨 P7):同一句话只说一遍 / 空的摘要行不占位 ──
+
+describe("⑮ 「试了几次都没推进」只有一种写法,面板里只说一遍", () => {
+  const SENTENCE = "件活试了几次都没推进,平台不再自动重试";
+
+  it("卡上那一行、事实行、「接下来」下面那句是同一句话(此前三处各写一遍,「2 件」「有 2 件活」来回漂)", () => {
+    expect(exhaustedFact(2)).toBe(`2 ${SENTENCE}`);
+    expect(memberLine({ activity: activity(WK_ID, { exhaustedTodos: 2 }), streaming: null, finished: null })).toBe(exhaustedFact(2));
+    expect(debtFacts(activity(WK_ID, { exhaustedTodos: 2 }))).toEqual([exhaustedFact(2)]);
+    expect(debtFacts(activity(WK_ID, { exhaustedTodos: 2 }), { withExhausted: false })).toEqual([]);
+  });
+
+  it("清单为空 ⇒ 在「接下来排给他的」下面说一次(不在事实行再说一遍);清单不为空 ⇒ 回到事实行说一次", () => {
+    const emptyList = visible(renderWorker({ activity: activity(WK_ID, { readyWorks: 1, exhaustedTodos: 2 }) }));
+    expect(emptyList.split(SENTENCE).length - 1, "这句话在面板里出现的次数").toBe(1);
+    expect(emptyList).toContain(`现在没有排给他的活 —— 但${exhaustedFact(2)}。`);
+
+    const todo = { kind: "review_work" as const, label: "审查产出:接口说明", attempts: 1, maxAttempts: 3, target: "w9" };
+    const withList = visible(renderWorker({ activity: activity(WK_ID, { todos: [todo], exhaustedTodos: 1 }) }));
+    expect(withList.split(SENTENCE).length - 1, "这句话在面板里出现的次数").toBe(1);
+    expect(withList).toContain("审查产出:接口说明");
+    expect(withList, "清单不为空时不写「现在没有排给他的活」").not.toContain("现在没有排给他的活");
+  });
+});
+
+describe("⑯ 摘要行有话才出现(已结项的项目里它常常是空的)", () => {
+  const EMPTY_ROW = /<div class="flex flex-wrap items-center gap-x-3 gap-y-1"><\/div>/;
+
+  it("已结项 + 名字与角色名相同 + 没有方向 ⇒ 不渲染一个空的摘要行", () => {
+    const html = renderWorker({ finished: true, member: { ...WK, displayName: "研究员", specialization: null } });
+    expect(html).not.toMatch(EMPTY_ROW);
+  });
+
+  it("✅ 正样本:有方向(两个执行角色)照旧渲染那一行", () => {
+    const html = renderWorker({
+      finished: true,
+      member: { ...WK, displayName: "研究员", specialization: "engineering" },
+    });
+    expect(html).not.toMatch(EMPTY_ROW);
+    expect(visible(html)).toContain("方向 工程");
   });
 });

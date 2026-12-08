@@ -473,6 +473,32 @@
   .ss-table .ss-table-purpose .ss-md p { margin: 0 0 4px; }
   .ss-table .ss-table-purpose .ss-md p:last-child { margin-bottom: 0; }
 
+  /* ── 成员板(2026-12-08,企业级打磨 P7):五张卡排成一行 ────────────────────────────
+   *
+   * 排布跟着**容器**的宽度走,不猜窗口宽度:容器是外面这一层(`.ss-member-board-wrap`),
+   * 里面的网格按它换档。此前的写法(`auto-fill` + 每张最窄 260px)在常见的窗口宽度下
+   * 排成 4 + 1 —— 第五张孤零零挂在第二行,右边空着三格;并发要一眼看全,就得出在同一行里。
+   * 五个人一行要每张放得下「角色名 + 一个角标」(≥ 170px ⇒ 容器 ≥ 884px = 5×170 + 4 个 8px 的间隔);
+   * 窄下去换成 3 / 2 / 1 列,每一档里卡片都不窄于 170px(`tests/web/members-board.test.ts` 按这几个数逐档算过)。
+   * ⚠️ 网格不能查它自己(容器查询只对它的后代生效),所以外面必须有一层 —— 两个类成对出现。 */
+  .ss-member-board-wrap {
+    container-type: inline-size;
+  }
+  .ss-member-board {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  @container (width < 884px) {
+    .ss-member-board { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @container (width < 560px) {
+    .ss-member-board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @container (width < 360px) {
+    .ss-member-board { grid-template-columns: minmax(0, 1fr); }
+  }
+
   /* ── 运行态:工件页 DAG 与成员页「正在做什么」共用的一组构件 ──────────
    *
    * 这三个类只做**一件事**:让「此刻在动」在屏幕上有一个**会动**的形态。

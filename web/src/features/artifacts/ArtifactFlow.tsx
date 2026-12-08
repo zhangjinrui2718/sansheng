@@ -157,7 +157,7 @@ export function ArtifactFlowSection({
                           className="ss-artifact-run"
                           title={
                             run.unknown
-                              ? "运行态读不到:产出它的工作项还标着「进行中」,但这一刻没有可信的运行状态"
+                              ? "此刻的状态读不到:产出它的工作项还标着「进行中」,但这一刻没有可信的运行状态"
                               : "产出这条工件的工作项此刻正在跑,它可能正在被更新"
                           }
                         >

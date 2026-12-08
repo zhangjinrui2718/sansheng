@@ -323,7 +323,12 @@ export const UI_TERM_RULES: readonly UiTermRule[] = [
   { name: "待你表态的四类事", use: "待你验收 / 待你回答 / 待你表态 / 待你确认", never: /等你(验收|回答|表态|确认)/, scope: "any" },
   { name: "工作项", use: "工作项", never: /环节/, scope: "any" },
   { name: "一轮工作", use: "轮(一轮 / 3 轮)", never: /回合/, scope: "any" },
-  { name: "平台自动派工", use: "平台自动派工 / 自动检查", never: /排空器|忙闩|兜底/, scope: "any" },
+  { name: "平台自动派工", use: "平台自动派工 / 自动检查", never: /排空|忙闩|兜底/, scope: "any" },
+  // 2026-12-08(企业级打磨 P7):成员页那一套内部说法进词表 —— 与项目页(P6)同一句话。
+  { name: "读不到此刻", use: "此刻的状态读不到", never: /运行态/, scope: "any" },
+  { name: "试过没推进", use: "平台不再自动重试", never: /叫醒/, scope: "any" },
+  { name: "状态有多旧", use: "更新于 / 刚刚更新", never: /快照/, scope: "any" },
+  { name: "没做完的工作项", use: "没做完的工作项", never: /未终态/, scope: "any" },
   { name: "角色的配置", use: "角色配置", never: /[Hh]arness/, scope: "sentence" },
   { name: "角色可用的工具", use: "可用工具", never: /工具面/, scope: "any" },
   { name: "服务程序", use: "服务", never: /宿主/, scope: "any" },
@@ -396,14 +401,25 @@ export function fmtTokens(n: number): string {
   return `${(n / 1_000_000).toFixed(2)}M`;
 }
 
-/** `toLocaleString()` 的短格式:带日期,秒级精度不需要。 */
+const pad2 = (n: number): string => String(n).padStart(2, "0");
+
+/**
+ * 屏上的时刻:**月/日 时:分**,24 小时制 —— 格式写死,不随系统语言变。
+ * (2026-12-08,企业级打磨 P7:此前交给 `toLocaleString(undefined, …)`,系统语言是英文时
+ * 同一个时刻显示成「07/01, 06:00 AM」,与同一屏上别处的 24 小时制对不上。)
+ * 时间戳不是合法时间 ⇒ 「—」(与本文件 `fmtTokens` 对非法数字的处理一致)。
+ */
 export function fmtTime(ts: number): string {
-  return new Date(ts).toLocaleString(undefined, {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "—";
+  return `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/** 完整时刻:**年-月-日 时:分:秒**。身份条上那一格只到分,悬停时看这个(带年份与秒)。 */
+export function fmtTimeFull(ts: number): string {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "—";
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
 
 /** 折成单行并截断 —— 用于卡片摘要行,避免长 body 撑破布局。 */

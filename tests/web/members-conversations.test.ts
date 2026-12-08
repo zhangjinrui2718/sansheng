@@ -35,6 +35,8 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type {
   AgentConversationLineView,
   MemberActivityView,
@@ -118,16 +120,16 @@ describe("成员页 · 「他说了什么」:进行中 + 已完成的对话内�
 
   it("①「进行中」:有在飞轮 ⇒ 显示轮数与**正文**(不是「在跑」两个字)", () => {
     const text = visible(renderBody({ live: [turn()] }));
-    expect(text).toContain("1 轮正在流");
+    expect(text).toContain("1 轮正在说");
     expect(text).toContain("我正在写导出接口…");
     // 负样本:只剩一个「在跑」的灯 ⇒ 那答不了「他在说什么」
-    expect(text).not.toContain("此刻没有正在流的回复");
+    expect(text).not.toContain("此刻没有在写");
   });
 
-  it("①「进行中」:没有在飞轮 ⇒ 如实说「此刻没有正在流的回复」(文案裁决 2026-11-17:边界说明退场)", () => {
+  it("①「进行中」:没有在飞轮 ⇒ 如实说「此刻没有在写」(文案裁决 2026-11-17:边界说明退场)", () => {
     const text = visible(renderBody());
-    expect(text).toContain("此刻没有正在流的回复");
-    expect(text).not.toContain("还没保存下来");
+    expect(text).toContain("此刻没有在写");
+    expect(text).not.toContain("还没保存");
   });
 
   it("①「已完成」:正文摆在明面上(全文,不截断)", () => {
@@ -274,5 +276,41 @@ describe("成员页 · 成员面板里那一块的位置与归属", () => {
     expect(text).toContain("他说了什么");
     // 负样本:那块 90 字摘要列表不许还在(它是「清单」,不是「内容」)
     expect(text).not.toContain("他产生了什么对话");
+  });
+});
+
+describe("成员页 · 已结项的项目与空的「正在说」(2026-12-08,企业级打磨 P7)", () => {
+  it("已结项:没有「正在说什么」那一行(已结项的项目里「此刻没有在写」是噪音),只列「说过的话」", () => {
+    const text = visible(renderBody({ finished: true }));
+    expect(text).not.toContain("正在说什么");
+    expect(text).not.toContain("此刻没有在写");
+    expect(text).not.toContain("已说完的");
+    expect(text).toContain("说过的话");
+    expect(text).toContain("共 2 条");
+  });
+
+  it("进行中的项目照旧分两段(负样本)", () => {
+    const text = visible(renderBody({ finished: false }));
+    expect(text).toContain("正在说什么");
+    expect(text).toContain("已说完的");
+    expect(text).not.toContain("说过的话");
+  });
+
+  it("没有在说的那一轮时,「正在说什么」下面不留空块", () => {
+    expect(renderBody().match(/<div class="ss-note"(?: [^>]*)?>\s*<\/div>/g) ?? []).toEqual([]);
+  });
+
+  it("面板把「已结项」传给这一块(否则已结项的项目里它照样说「此刻没有在写」)", () => {
+    const src = readFileSync(join(process.cwd(), "web/src/features/members/MembersSection.tsx"), "utf8");
+    const block = src.slice(src.indexOf("<AgentConversations"), src.indexOf("/>", src.indexOf("<AgentConversations")));
+    expect(block).toContain("finished={isFinished}");
+  });
+});
+
+describe("成员页 · 「正在读取」不说两遍(2026-12-08,企业级打磨 P7)", () => {
+  it("还没读到时标题那一格留空 —— 正文那一行已经在说「正在读取对话内容…」", () => {
+    const text = visible(renderBody({ loading: true, lines: [], messages: [] }));
+    expect(text).toContain("正在读取对话内容…");
+    expect(text.split("正在读取").length - 1, "「正在读取」出现的次数").toBe(1);
   });
 });

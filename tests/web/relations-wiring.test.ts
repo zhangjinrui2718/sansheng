@@ -165,7 +165,10 @@ describe("接线:页面不持有项目(没有「当前项目」)", () => {
 
   it("成员分段同理;分段内部改地址只改**选中态**(项目归外壳)", () => {
     const body = stripComments(members);
-    expect(body).toContain("export function MembersSection({ projectId }: { projectId: string })");
+    // 2026-12-08(企业级打磨 P7):分段多接一个外壳给好的 `detailState`(只为知道结没结项——已结项的项目不取运行态);
+    // 项目仍然只来自 `projectId` 这个 prop。
+    expect(body).toMatch(/export function MembersSection\(\{\s*projectId,/);
+    expect(body).toContain("detailState: ProjectDetailState;");
     expect(body).not.toMatch(/useChatStore\(\(s\) => s\.projectId\)/);
     expect(body).not.toMatch(/useProjectsStore\(\(s\) => s\.projectId\)/);
     for (const [rel, src] of [["Works", works], ["Members", members]] as const) {

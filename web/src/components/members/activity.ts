@@ -5,10 +5,27 @@
  * 判据(欠什么、为什么在跑、年龄怎么算)—— 判据住在路由文件里,组件就得反向
  * import 一条路由。搬家 ≠ 改写:逐字继承,注释里的裁决记录照搬。
  */
-import type { MemberActivityView, TriggerTodoKind, TurnTrigger } from "@shared/types/platform";
+import type { MemberActivityView, ProjectLiveView, TriggerTodoKind, TurnTrigger } from "@shared/types/platform";
+import { ROLE_LABEL } from "@/lib/vocab";
 
 /**
- * `TriggerTodoKind` 的中文读法。
+ * 成员板上的次序 = 组织里的上下先后(业务经理 → 项目经理 → 研究员 / 工程师 → 质检)。
+ * 次序取自 `ROLE_LABEL` 的键序 —— 它与 `ORG` 的次序逐项相同(`tests/web/role-names.test.ts` 钉住)。
+ * 端点按角色编号的字母序返回(业务经理 / 工程师 / 项目经理 / 质检 / 研究员),那条次序对读的人没有含义:
+ * 「谁管谁、活从谁手里到谁手里」要看得出上下,就得按组织排。次序相同的保持原来的先后。
+ */
+export function membersInOrgOrder<T extends { role: keyof typeof ROLE_LABEL }>(members: readonly T[]): T[] {
+  const rank = (m: T): number => Object.keys(ROLE_LABEL).indexOf(m.role);
+  return members
+    .map((m, i) => ({ m, i, r: rank(m) }))
+    .sort((x, y) => x.r - y.r || x.i - y.i)
+    .map((x) => x.m);
+}
+
+/**
+ * `TriggerTodoKind` 的中文读法 —— 说的是「平台接下来让他做的那件事」,用普通话
+ * (2026-12-08,企业级打磨 P7:同一张表上原先写着「处置平台已经不再叫醒的待办」「处理到点的定时唤醒」
+ * 这类内部叫法;项目页那一批已经把同一件事说成「平台不再自动重试」)。
  *
  * ⚠️ 为什么不在 `lib/vocab.ts`:vocab 是**契约状态的共享词表**,而这一列在
  * 2026-10-06 之前没有任何前端读者,先随成员页落地;真要第二次用到它,再搬。
@@ -20,7 +37,7 @@ const TODO_KIND_LABEL: Record<TriggerTodoKind, string> = {
   review_change: "评审变更",
   fix_work_assignment: "改派工作项",
   resolve_blocked_work: "处理被卡住的工作项",
-  recover_failed_work: "重新划失败的工作项",
+  recover_failed_work: "重新安排失败的工作项",
   decompose_project: "拆解项目",
   execute_work: "执行工作项",
   rework: "返工(质检判了不通过)",
@@ -29,33 +46,33 @@ const TODO_KIND_LABEL: Record<TriggerTodoKind, string> = {
   review_work: "审查产出",
   integrate: "整合成果",
   // 042:该整合而没整合 —— 收敛成一份给甲方的交付物。
-  check_integration: "收敛交付物(该整合而没整合)",
+  check_integration: "把零散的产出合成一份交付物",
   // 041(2026-11-29):整合与交付之间多出的一环 —— 文档交付物先放到飞书。
   publish_docs: "把文档交付物放到飞书",
-  handover: "交付交接",
-  report_downstream: "向甲方汇报下游结果",
-  resume_client: "处置甲方的答复",
+  handover: "把交付物交给甲方",
+  report_downstream: "向甲方汇报进展",
+  resume_client: "处理甲方的答复",
   // 036:忙时排队的那句话,下一轮带上。
-  answer_client_message: "带上甲方在忙时排的话",
+  answer_client_message: "回复甲方刚说的话",
   // 038:自己排的时间锚到点了。
-  wakeup_due: "处理到点的定时唤醒",
+  wakeup_due: "按约定的时间来做",
   // 039:职责到点 —— 开工(列功课)或收工(写自省),同一条待办的两种形态。
-  duty_due: "职责到点:开工列功课 / 收工写自省",
+  duty_due: "按职责的安排开工 / 收工",
   close_project: "判断项目能否结项",
-  escalate_stalled_work: "处置平台已经不再叫醒的待办",
+  escalate_stalled_work: "接手停住的活",
   review_undelivered_project: "判断项目为什么没有交付物",
 };
 
 /** 未知取值原样显示英文 —— 「显示英文」比「显示一个编的中文」诚实。 */
 export function todoKindLabel(kind: string | undefined): string {
-  if (kind === undefined) return "未记录是哪一类待办";
+  if (kind === undefined) return "还没记录是哪一类活";
   return (TODO_KIND_LABEL as Record<string, string>)[kind] ?? kind;
 }
 
 /** 「这一轮为什么存在」。判据与契约 `TurnTrigger` 一致,只有两半。 */
 export function triggerText(trigger: TurnTrigger): string {
   if (trigger.kind === "user") return "你亲口发起";
-  return `按待办叫醒:${todoKindLabel(trigger.todoKind)}`;
+  return `平台派活:${todoKindLabel(trigger.todoKind)}`;
 }
 
 /**
@@ -65,13 +82,15 @@ export function triggerText(trigger: TurnTrigger): string {
 export function formatAge(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return "—";
   const s = Math.floor(ms / 1000);
-  if (s < 60) return `${s}s`;
+  // 单位写成汉字,与 `lib/duration.ts`(「10 秒」「2 小时」)同一种写法 —— 此前是「1分5s」,同一屏上两种写法。
+  // 后一段是 0 就不说(「1 小时」,不是「1 小时 0 分」)。
+  if (s < 60) return `${s} 秒`;
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}分${s % 60}s`;
+  if (m < 60) return s % 60 === 0 ? `${m} 分` : `${m} 分 ${s % 60} 秒`;
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}小时${m % 60}分`;
+  if (h < 24) return m % 60 === 0 ? `${h} 小时` : `${h} 小时 ${m % 60} 分`;
   const d = Math.floor(h / 24);
-  return `${d}天${h % 24}小时`;
+  return h % 24 === 0 ? `${d} 天` : `${d} 天 ${h % 24} 小时`;
 }
 
 /**
@@ -95,11 +114,76 @@ export function memberDebt(activity: MemberActivityView | null): number {
   return activity.readyWorks + activity.todos.length;
 }
 
-/** 「他欠着什么」的一行事实。**只有 > 0 的才出现** —— 0 占版面会淹掉有信息的那项。 */
-export function debtFacts(activity: MemberActivityView): string[] {
+/**
+ * 「试了几次都没推进」那件事的**唯一一种写法**(卡上的一行话、面板的事实行、「接下来排给他的」下面那句都用它)。
+ * 此前三处各写一遍,「2 件」「有 2 件活」来回漂。
+ */
+export function exhaustedFact(count: number): string {
+  return `${count} 件活试了几次都没推进,平台不再自动重试`;
+}
+
+/**
+ * 「他欠着什么」的一行事实。**只有 > 0 的才出现** —— 0 占版面会淹掉有信息的那项。
+ * `withExhausted: false` = 「试了几次都没推进」那一条不在这里说(面板在「接下来排给他的」清单为空时
+ * 在那一块里说它 —— 同一块里说两遍是噪音;清单不为空时那一块在列清单,就回到这里说)。
+ */
+export function debtFacts(activity: MemberActivityView, opts: { withExhausted?: boolean } = {}): string[] {
   const facts: string[] = [];
-  if (activity.readyWorks > 0) facts.push(`优先做 ${activity.readyWorks} 件`);
-  if (activity.waitingWorks > 0) facts.push(`等前置 ${activity.waitingWorks} 件`);
-  if (activity.exhaustedTodos > 0) facts.push(`预算用尽不再叫醒 ${activity.exhaustedTodos} 件`);
+  if (activity.readyWorks > 0) facts.push(`马上能做 ${activity.readyWorks} 件`);
+  if (activity.waitingWorks > 0) facts.push(`在等别的工作项 ${activity.waitingWorks} 件`);
+  if (activity.exhaustedTodos > 0 && opts.withExhausted !== false) facts.push(exhaustedFact(activity.exhaustedTodos));
   return facts;
+}
+
+/**
+ * 「停住了,需要你看」:这个人此刻没在跑、手上没有能开工的活,却有试了几次都没推进的
+ * (平台不再自动重试)。判据与项目页的同一档一致(`lib/orgState.ts` 的 `stalled`):
+ * 记录页那一档的指引就是「到成员里看是谁的活停了」—— 所以成员卡上要认得出是谁。
+ * ⚠️ 只在 `runtime === "host"` 时才算数:读不到的时候不说停。
+ */
+export function memberStalled(runtime: ProjectLiveView["runtime"] | null, activity: MemberActivityView | null): boolean {
+  if (runtime !== "host" || activity === null || activity.turn !== null) return false;
+  return activity.exhaustedTodos > 0 && activity.todos.length === 0;
+}
+
+/**
+ * 成员卡上**那一行话**:只挑一件事说,按要紧程度排 ——
+ *
+ *   已结项的项目 ⇒ 不说「此刻」,说做成了什么(参与几条工作项、产出几件工件);
+ *   正在写的那一句(WS 在飞轮,比 2.5 秒一次的快照更「现在」)⇒ 原样用;
+ *   手上有活 ⇒ 「在做:<第一条>」;
+ *   停住了 ⇒ 「有 N 件试了几次都没推进,平台不再自动重试」;
+ *   接着有活 ⇒ 「接下来:<第一条待办>」;
+ *   都没有 ⇒ `null`(卡片不说「空闲」—— 在跑与否由状态行那一份回答)。
+ */
+export function memberLine(input: {
+  activity: MemberActivityView | null;
+  /** 正在写的那一句(`liveLineOf`);没有就是 `null` */
+  streaming: string | null;
+  /** 已结项的项目:这个成员参与了几条工作项、产出几件工件;进行中的项目传 `null` */
+  finished: { works: number; artifacts: number } | null;
+}): string | null {
+  if (input.finished !== null) {
+    const { works, artifacts } = input.finished;
+    // 只说有的那一半(项目经理不执行工作项,「参与 0 条」不是信息)
+    const parts = [
+      ...(works > 0 ? [`参与 ${works} 条工作项`] : []),
+      ...(artifacts > 0 ? [`产出 ${artifacts} 件工件`] : []),
+    ];
+    return parts.length === 0 ? "没有参与工作项" : parts.join(" · ");
+  }
+  // 正在写的那一句来自实时连接,不依赖快照 —— 快照还没到也照说。
+  if (input.streaming !== null) return input.streaming;
+  const activity = input.activity;
+  if (activity === null) return null;
+  const first = activity.currentWorks[0];
+  if (activity.turn === null && activity.exhaustedTodos > 0 && activity.todos.length === 0) {
+    return exhaustedFact(activity.exhaustedTodos);
+  }
+  if (first !== undefined) {
+    return `在做:${first.title}${activity.currentWorks.length > 1 ? ` 等 ${activity.currentWorks.length} 件` : ""}`;
+  }
+  const todo = activity.todos[0];
+  if (todo !== undefined) return `接下来:${todo.label}${activity.todos.length > 1 ? ` 等 ${activity.todos.length} 件` : ""}`;
+  return null;
 }

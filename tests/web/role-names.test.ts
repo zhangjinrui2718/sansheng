@@ -38,6 +38,10 @@ describe("角色中文名:后端 ORG ↔ 前端 ROLE_LABEL 逐项相同", () => 
     expect(Object.keys(ROLE_LABEL).sort()).toEqual([...PROJECT_ROLES].sort());
   });
 
+  it("次序也相同 —— 成员板按 ROLE_LABEL 的键序排(2026-12-08,企业级打磨 P7):业务经理 → 项目经理 → 研究员 / 工程师 → 质检", () => {
+    expect(Object.keys(ROLE_LABEL)).toEqual([...ORG].map((m) => m.role));
+  });
+
   it("逐项同名 —— 这条是「统一命名」的全部机器判据", () => {
     for (const role of PROJECT_ROLES) {
       expect(ROLE_LABEL[role], `role=${role} 两边名字不一致`).toBe(roleDisplayName(role));

@@ -32,10 +32,13 @@ export function AgentTurnLog({
   projectId,
   agentId,
   agentName,
+  workTitleOf,
 }: {
   projectId: string;
   agentId: string;
   agentName: string;
+  /** 工作项的标题(按 id 查);查不到就退回 id —— 调用点有工作项清单,这里不重复取一份 */
+  workTitleOf?: (workId: string) => string | null;
 }) {
   const log = useAgentTurnEvents(projectId, agentId);
   return (
@@ -44,6 +47,7 @@ export function AgentTurnLog({
       turns={log.data?.turns ?? []}
       loading={log.loading}
       error={log.error}
+      workTitleOf={workTitleOf}
     />
   );
 }
@@ -57,11 +61,14 @@ export function AgentTurnLogBody({
   turns,
   loading,
   error,
+  workTitleOf,
 }: {
   agentName: string;
   turns: readonly AgentTurnView[];
   loading: boolean;
   error: string | null;
+  /** 工作项的标题(按 id 查);不传或查不到就退回 id */
+  workTitleOf?: (workId: string) => string | null;
 }) {
   const state = remoteListOf(turns, loading, error);
   const toolTotal = turns.reduce((n, t) => n + t.events.filter((e) => e.kind === "tool").length, 0);
@@ -74,12 +81,12 @@ export function AgentTurnLogBody({
 
   return (
     <DataState
-      what="执行轨迹"
+      what="操作记录"
       variant="note"
       state={state}
-      errorLabel="执行轨迹读不到"
+      errorLabel="操作记录读不到"
       errorNote=" —— 这次请求失败了,不是「他什么都没做过」。"
-      loadingLabel="正在读取执行轨迹…"
+      loadingLabel="正在读取操作记录…"
     >
       {(rows) =>
         rows.length === 0 ? (
@@ -100,7 +107,7 @@ export function AgentTurnLogBody({
               style={{ maxHeight: 420, overflowY: "auto", paddingTop: 6, paddingRight: 4 }}
             >
               {rows.map((t) => (
-                <TurnEventCard key={t.turnId} turn={t} />
+                <TurnEventCard key={t.turnId} turn={t} workTitleOf={workTitleOf} />
               ))}
             </div>
           </details>
@@ -111,7 +118,7 @@ export function AgentTurnLogBody({
 }
 
 /** 一个回合的轨迹卡:头部(时刻 + 线 + 失败计数)+ 逐事件行。 */
-function TurnEventCard({ turn }: { turn: AgentTurnView }) {
+function TurnEventCard({ turn, workTitleOf }: { turn: AgentTurnView; workTitleOf?: (workId: string) => string | null }) {
   const failed = turn.events.filter((e) => e.kind === "tool" && e.isError).length;
   return (
     <article className="sansheng-card p-2.5" style={{ borderColor: "var(--ink-3)" }}>
@@ -122,13 +129,13 @@ function TurnEventCard({ turn }: { turn: AgentTurnView }) {
             (failed > 0 ? ` · ${failed} 失败` : "")}
         </Pill>
         <span className="ss-meta">
-          {turn.workId !== null ? `工作项 ${turn.workId}` : "不挂工作项"}
+          {turn.workId !== null ? `工作项:${workTitleOf?.(turn.workId) ?? turn.workId}` : "不属于任何工作项"}
         </span>
         {!turn.finished && <Pill tone="mute">未结束</Pill>}
       </div>
       {!turn.finished && (
         <div className="ss-note" style={{ marginTop: 4 }}>
-          还没结束,行会继续增加;一直停在这里说明进程中途退出过。
+          这一轮还没结束,记录会继续增加;长时间停在这里说明服务中途退出过。
         </div>
       )}
       <div

@@ -28,7 +28,7 @@ MUTATIONS = [
      "      此刻没在跑\n", "      此刻没有回合在跑\n", True),
     # M3:成员面板退回「排空器」
     ("M3", "web/src/features/members/MembersSection.tsx",
-     '<div className="ss-note">现在没有等它接手的待办</div>',
+     '<div className="ss-note">现在没有排给他的活</div>',
      '<div className="ss-note">排空器现在没有该它跑的待办</div>', True),
     # M4:sentence 档 —— 带中文的字符串里写 harness(标识符 getHarness 不算,这一条必须算)
     ("M4", "web/src/components/members/RoleHarness.tsx",

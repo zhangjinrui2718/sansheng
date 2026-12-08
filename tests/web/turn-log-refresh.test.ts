@@ -181,6 +181,37 @@ describe("接线 · 取数钩子读的是这一位", () => {
 
 // ── ④ 界面 ──────────────────────────────────────────────────────
 
+describe("AgentTurnLogBody · 这一轮属于哪条工作项(2026-12-08,企业级打磨 P7)", () => {
+  const renderWith = (workTitleOf?: (id: string) => string | null): string =>
+    renderToStaticMarkup(
+      createElement(AgentTurnLogBody, {
+        agentName: "研究员",
+        turns: [
+          turnView({ turnId: "t_known", workId: "w1" }),
+          turnView({ turnId: "t_untitled", workId: "w_no_title" }),
+          turnView({ turnId: "t_none", workId: null }),
+        ],
+        loading: false,
+        error: null,
+        workTitleOf,
+      }),
+    );
+
+  it("查得到标题就写标题;查不到才退回编号;不属于任何工作项的明说", () => {
+    const text = visible(renderWith((id) => (id === "w1" ? "把导出接口写完" : null)));
+    expect(text).toContain("工作项:把导出接口写完");
+    expect(text, "查得到标题时不再出现编号").not.toContain("工作项:w1");
+    expect(text).toContain("工作项:w_no_title");
+    expect(text).toContain("不属于任何工作项");
+  });
+
+  it("不传查标题的函数 ⇒ 一律写编号(查不到就不编一个标题)", () => {
+    const text = visible(renderWith());
+    expect(text).toContain("工作项:w1");
+    expect(text).not.toContain("把导出接口写完");
+  });
+});
+
 describe("AgentTurnLogBody · 未结束的回合被标出来", () => {
   function render(turns: readonly AgentTurnView[]): string {
     return renderToStaticMarkup(
@@ -195,7 +226,7 @@ describe("AgentTurnLogBody · 未结束的回合被标出来", () => {
     ]));
     expect(text).toContain("未结束");
     expect(text).toContain("1 个未结束");
-    expect(text).toContain("行会继续增加");
+    expect(text).toContain("记录会继续增加");
   });
 
   it("④ 负样本:全部已收口 ⇒ 没有标记、没有说明行(「未结束」不许常亮)", () => {
@@ -206,7 +237,10 @@ describe("AgentTurnLogBody · 未结束的回合被标出来", () => {
 
   it("说明行不许把「未收口」说成「还在跑」—— 读面分不开它与「进程中途退出」", () => {
     const text = visible(render([turnView({ finished: false })]));
-    expect(text).not.toContain("正在跑");
-    expect(text).not.toContain("进行中");
+    // 正着说:这一行必须给出那两句实话。只列禁用词挡不住换一种说法 ——
+    // 变异把它改成「这一轮还在跑。」时,旧的写法(只禁「正在跑」「进行中」)没有红。
+    expect(text).toContain("记录会继续增加");
+    expect(text).toContain("服务中途退出过");
+    expect(text).not.toMatch(/还在跑|正在跑|仍在跑|进行中/);
   });
 });

@@ -17,10 +17,10 @@
  * ── 卡面的数据(全部现成,零新增请求)────────────────────────────
  *
  *   · 状态行:`TurnStatus`(三态判据的唯一落点,与面板共用);
- *   · 手上的活 / 欠着什么 / 待办数:`MemberActivityView`(2.5s 轮询);
- *   · 最后动作:`lastMessage`(落库痕迹);
- *   · **紧凑实时行**:`liveLineOf` —— 该成员 inFlight 回合(WS 在飞表,store 里
- *     已有)的最新状态。它比 2.5s 快照更「现在」:并发正在发生的那一格。
+ *   · **一行话**:`memberLine`(`activity.ts`)—— 正在写 / 在做 / 停住了 / 接下来,只挑一件说;
+ *     已结项的项目换成「参与几条工作项 · 产出几件工件」(2026-12-08,企业级打磨 P7:
+ *     此前一张卡最多七行,把面板里的话又说了一遍;五个人齐刷刷「此刻没在跑」不是信息);
+ *   · 最近一条记录:`lastMessage`(落库痕迹)。
  *
  * ⚠️ 三种「不知道」的纪律与面板逐字相同(见 `TurnStatus` 文件头):
  * 读不到不许说成空闲,没拿到快照不许说成读不到。
@@ -29,7 +29,7 @@ import type { MemberActivityView, MemberView, ProjectLiveView } from "@shared/ty
 import type { Turn } from "@/stores/conversations";
 import { Pill } from "@/components/ui/primitives";
 import { ROLE_LABEL, MESSAGE_KIND_LABEL, excerpt } from "@/lib/vocab";
-import { debtFacts, formatAge, memberDebt, triggerText } from "./activity";
+import { memberLine, memberDebt, membersInOrgOrder } from "./activity";
 import { TurnStatus } from "./TurnStatus";
 
 /**
@@ -65,6 +65,7 @@ export function MemberCard({
   age,
   issues,
   streamingLine,
+  finished,
   expanded,
   onSelect,
 }: {
@@ -75,98 +76,69 @@ export function MemberCard({
   runtime: ProjectLiveView["runtime"] | null;
   /** 快照值 → 屏上此刻年龄 */
   age: (ms: number) => string;
-  /** 这个**角色**的 harness 需要注意处数(角标;0 = 不显示) */
+  /** 这个**角色**的配置需要注意处数(角标;0 = 不显示) */
   issues: number;
   /** 正在流的实时行(`liveLineOf`);`null` = 整行不出现 */
   streamingLine: string | null;
+  /** 已结项的项目:这个人参与了几条工作项、产出几件工件;进行中的项目传 `null`(卡上说「此刻」) */
+  finished: { works: number; artifacts: number } | null;
   expanded: boolean;
   onSelect: () => void;
 }) {
   const debt = memberDebt(activity);
-  const facts = activity === null ? [] : debtFacts(activity);
-  const todoCount = activity?.todos.length ?? 0;
-  const exhausted = activity?.exhaustedTodos ?? 0;
-  // ⚠️ 只有 `runtime === "host"` 时 `turn` 才是事实(与面板的同一条判据):
-  // 其余两种「不知道」不许被读成「没在跑」。实时点的画法只有一处:TurnStatus。
-  const running = runtime === "host" ? (activity?.turn ?? null) : null;
+  const line = memberLine({ activity, streaming: streamingLine, finished });
+  const last = activity?.lastMessage ?? null;
   return (
     <button
       type="button"
       aria-expanded={expanded}
       onClick={onSelect}
       data-member-card={member.id}
-      title={`${member.displayName} · ${ROLE_LABEL[member.role]}\nagentId = ${member.id}`}
+      title={`点开看${ROLE_LABEL[member.role]}的详情`}
       className="sansheng-card p-3 text-left flex flex-col gap-2 min-h-24"
       style={{ borderColor: expanded ? "var(--jade)" : undefined }}
     >
-      {/* ── 头:角色名 + 两个角标(欠活 / harness)───────────────────
-          ⚠️ 实时点**不在这里**:状态行(TurnStatus)紧贴其下,点在那一份 ——
-          同一个事实两处画,迟早一处漂(运行/读不到的三态由它唯一承担)。 */}
+      {/* ── 头:角色名 + 两个角标(待做 / 配置)。角标带着自己的意思(此前是两个光秃秃的数字,
+          一个是手上的活、一个是配置告警,长得一模一样)。内部编号(agentId / role)不在这里 ——
+          它在面板底部的「技术细节」里。 */}
       <div className="flex items-center gap-1.5 flex-wrap">
         <span style={{ fontSize: "var(--text-label)", color: "var(--bone)", fontWeight: 500 }}>
           {ROLE_LABEL[member.role]}
         </span>
         {debt > 0 && (
-          <Pill tone="cinnabar" title={`欠 ${debt} 件:手上在做的活 + 等它接手的待办(两处有重叠)`}>
-            {debt}
+          <Pill tone="cinnabar" title={`手上在做 + 排给他的活,共 ${debt} 处(两处有重叠)`}>
+            {debt} 件待做
           </Pill>
         )}
         {issues > 0 && (
-          <Pill tone="cinnabar" title={`角色配置有 ${issues} 处要注意(不是它手上的活)`}>
-            {issues}
+          <Pill tone="cinnabar" title={`角色配置有 ${issues} 处要注意(不是他手上的活)`}>
+            配置 {issues} 处
           </Pill>
         )}
-        <span className="ss-meta ml-auto font-mono">{member.id}</span>
       </div>
 
-      {/* ── 状态行:三态判据的唯一落点(TurnStatus,与面板共用)────── */}
-      <div className="flex items-center gap-1.5 flex-wrap" style={{ fontSize: "var(--text-caption)" }}>
-        <TurnStatus runtime={runtime} activity={activity} age={age} />
-        {running !== null && (
-          <span className="ss-meta">· {triggerText(running.trigger)}</span>
-        )}
-      </div>
-
-      {/* ── 正在流的实时行(WS 在飞轮;比 2.5s 快照更「现在」)────────── */}
-      {streamingLine !== null && (
-        <div className="flex items-center gap-1.5" data-role="card-live-line">
-          <span className="ss-live-dot" />
-          <span className="ss-meta" style={{ color: "var(--jade)" }}>
-            {streamingLine}
-          </span>
+      {/* ── 状态行:三态判据的唯一落点(TurnStatus,与面板共用)。已结项的项目没有「此刻」。 ── */}
+      {finished === null && (
+        <div className="flex items-center gap-1.5 flex-wrap" style={{ fontSize: "var(--text-caption)" }}>
+          <TurnStatus runtime={runtime} activity={activity} age={age} help={false} />
         </div>
       )}
 
-      {/* ── 手上的活(进行中的;每条一行,状态 pill + 标题)────────── */}
-      {activity !== null && activity.currentWorks.length > 0 && (
-        <div className="flex flex-col gap-0.5">
-          {activity.currentWorks.map((w) => (
-            <div key={w.id} className="flex items-baseline gap-2 flex-wrap" style={{ fontSize: "var(--text-caption)" }}>
-              <Pill tone={w.status === "in_progress" ? "jade" : undefined} title={w.id}>
-                {w.status === "in_progress" ? "在做" : w.status}
-              </Pill>
-              <span className="truncate" style={{ color: "var(--bone)" }} title={w.title}>
-                {w.title}
-              </span>
-            </div>
-          ))}
+      {/* ── 那一行话:正在写 / 在做 / 停住了 / 接下来 / (已结项)做成了什么 ── */}
+      {line !== null && (
+        <div
+          className="truncate"
+          style={{ fontSize: "var(--text-caption)", color: finished === null ? "var(--bone)" : "var(--bone-dim)" }}
+          title={line}
+        >
+          {line}
         </div>
       )}
 
-      {/* ── 欠什么 / 待办 / 最后动作(只有非零与非空才占版面)───────── */}
-      {facts.length > 0 && <div className="ss-meta">{facts.join(" · ")}</div>}
-      {activity !== null && todoCount > 0 && (
-        <div className="ss-meta">还有 {todoCount} 件待办等它接手</div>
-      )}
-      {exhausted > 0 && (
-        <div className="ss-meta" title="预算用尽的条目不在 runnable 里 —— 这是「卡住」,不是「欠着」">
-          预算用尽不再叫醒 {exhausted} 件
-        </div>
-      )}
-      {activity?.lastMessage != null && (
-        <div className="ss-meta" title="最后一次留下痕迹的时刻 · 不回答「现在在不在跑」">
-          最后:{MESSAGE_KIND_LABEL[activity.lastMessage.kind]} {excerpt(activity.lastMessage.excerpt, 30)} ·{" "}
-          {age(activity.lastMessage.ageMs)}
+      {/* ── 最近一条记录(只有真的有才占版面)───────────────────── */}
+      {last !== null && (
+        <div className="ss-meta truncate" title="最近一次留下记录的时刻 · 不回答「现在在不在跑」">
+          最近:{MESSAGE_KIND_LABEL[last.kind]} {excerpt(last.excerpt, 30)} · {age(last.ageMs)}
         </div>
       )}
     </button>
@@ -185,9 +157,13 @@ export function MemberBoard({
   issuesOf,
   runtime,
   liveTurnsOf,
+  finishedOf,
   age,
 }: {
+
   members: readonly MemberView[];
+  /** 已结项的项目:每个成员做成了什么;进行中的项目不传(卡上说「此刻」) */
+  finishedOf?: (member: MemberView) => { works: number; artifacts: number } | null;
   /** 当前展开的成员;`null` = 没有展开(板照常渲染全部卡) */
   selectedId: string | null;
   onSelect: (agentId: string) => void;
@@ -199,24 +175,23 @@ export function MemberBoard({
   age: (ms: number) => string;
 }) {
   return (
-    <div
-      className="grid gap-2"
-      data-role="member-board"
-      style={{ gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))" }}
-    >
-      {members.map((m) => (
-        <MemberCard
-          key={m.id}
-          member={m}
-          activity={activityOf(m.id)}
-          runtime={runtime}
-          age={age}
-          issues={issuesOf(m.role)}
-          streamingLine={liveLineOf(liveTurnsOf(m.id))}
-          expanded={m.id === selectedId}
-          onSelect={() => onSelect(m.id)}
-        />
-      ))}
+    <div className="ss-member-board-wrap">
+      <div className="ss-member-board" data-role="member-board">
+        {membersInOrgOrder(members).map((m) => (
+          <MemberCard
+            key={m.id}
+            member={m}
+            activity={activityOf(m.id)}
+            runtime={runtime}
+            age={age}
+            issues={issuesOf(m.role)}
+            streamingLine={liveLineOf(liveTurnsOf(m.id))}
+            finished={finishedOf?.(m) ?? null}
+            expanded={m.id === selectedId}
+            onSelect={() => onSelect(m.id)}
+          />
+        ))}
+      </div>
     </div>
   );
 }

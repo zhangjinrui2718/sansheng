@@ -515,7 +515,7 @@ export const CodeService = memo(function CodeService({ artifactId, at, service }
 
       <div className="flex flex-col gap-0.5">
         <div className="ss-meta">
-          最近提交(现读,不是交付时的快照;按服务目录过滤)
+          最近提交(现在读仓库,不是交付时留下的那份;按服务目录过滤)
         </div>
         <CommitList artifactId={artifactId} />
       </div>

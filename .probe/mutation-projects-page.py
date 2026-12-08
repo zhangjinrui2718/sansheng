@@ -167,7 +167,7 @@ CASES = [
      '            {p.counts.pendingQuestions > 0 && (',
      '            {p.counts.pendingQuestions >= 0 && (', T_PAGE),
     ("P9 外壳少接一个分段(成员分支被摘掉)", DETAIL,
-     '      {section === "members" && <MembersSection projectId={projectId} />}\n', '', T_PAGE),
+     '      {section === "members" && <MembersSection projectId={projectId} detailState={detailState} />}\n', '', T_PAGE),
     ("P10 概览分段自己再取一次详情(两个实例 = 两份 loading)", f"{PROJ}/ProjectOverview.tsx",
      '  const { detail, blockers, loading, error } = detailState;',
      '  const { detail, blockers, loading, error } = useProjectDetail(projectId);', T_PAGE),

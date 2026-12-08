@@ -298,6 +298,15 @@ describe("RelationsRail:排版", () => {
     expect(html).toContain('href="#/projects?project=p_1&amp;section=works&amp;work=w_0"');
   });
 
+  it("标题给了空串就不画那一行(成员面板里组名就是标题,不再另写一行)(2026-12-08,企业级打磨 P7)", () => {
+    const blank = renderToStaticMarkup(
+      createElement(RelationsRail, { subject: { kind: "work", work: work() }, context: ctx(), title: "" }),
+    );
+    expect(blank).not.toContain("ss-relations-title");
+    // 正样本:默认标题照旧在(证明上面那条不是「这个类已经没人用了」)
+    expect(render({ kind: "work", work: work() }, ctx())).toContain("ss-relations-title");
+  });
+
   it("⚠️ 不用 onClick 改 hash —— 那样右键复制 / 中键 / 后退三件全没了", () => {
     const html = render({ kind: "work", work: work({ dependsOn: ["w_0"] }) }, ctx());
     expect(html).not.toContain("onClick");
