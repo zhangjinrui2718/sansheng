@@ -980,33 +980,26 @@ export function ArtifactRelationGraph({
               {layout.nodes.map((n) => {
                 const a = n.artifact;
                 const on = openId === a.id;
+                // 位置与尺寸是布局算出来的,留在行内;其余样子在 .ss-artifact-node
                 return (
                   <button
                     key={a.id}
                     type="button"
+                    className="ss-artifact-node"
                     data-artifact-node={a.id}
                     data-artifact-depth={n.depth}
                     data-artifact-isolated={n.inDegree === 0 && n.outDegree === 0}
+                    data-selected={on ? "true" : "false"}
                     onClick={() => onOpenArtifact(a.id)}
                     title={`${a.title || "(无标题)"}\n${artifactKindLabel(a.kind)} · ${authorLabelOf(a)}\n${formatClock(a.createdAt, true)}\n` +
                       `入 ${n.inDegree} · 出 ${n.outDegree}` +
                       (n.workTitle !== null ? `\n产出于「${n.workTitle}」` : "\n不挂任何工作项(决策 / 甲方问答)") +
                       (n.unlayered ? "\n⚠️ 先后算不出来(在关系环上或环的下游)" : "")}
                     style={{
-                      position: "absolute",
                       left: n.x,
                       top: n.y,
                       width: AG_NODE_W,
                       height: AG_NODE_H,
-                      textAlign: "left",
-                      border: `1px solid ${on ? "var(--bone)" : "var(--line)"}`,
-                      background: "var(--panel)",
-                      borderRadius: 6,
-                      padding: "5px 7px",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 2,
-                      overflow: "hidden",
                     }}
                   >
                     <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
@@ -1236,8 +1229,7 @@ export function ArtifactRow({
         </span>
         <button
           type="button"
-          className="sansheng-button"
-          style={{ padding: "1px 8px", fontSize: "var(--text-caption)" }}
+          className="sansheng-button sansheng-button-sm"
           title="展开正文与关联"
           onClick={onToggle}
         >

@@ -218,7 +218,7 @@
 
 | 层 | 内容 | 落点 |
 |---|---|---|
-| Foundations | 表面六阶亮度阶梯(oklch 近纯灰)、文字三级、品牌单强调、语义四件套、字号阶梯(成对 size+line-height)、按钮几何四档、圆角族、间距阶梯、阴影三级 | `tokens.css` |
+| Foundations | 表面六阶亮度阶梯(oklch 近纯灰)、文字三级、品牌单强调、语义四件套、字号阶梯(成对 size+line-height)、按钮几何四档(界面只用 24 / 28 两档)、圆角族、间距阶梯、阴影三级 | `tokens.css` |
 | Components | nav 行/按钮/输入/卡/状态色/优先级色等语义名,各带 `var(--x, 默认值)` 别名;**组件只消费语义名** | `theme.css` |
 | Layout | 页边距、左栏宽(可折叠)、阅读列宽 | `tokens.css` |
 | Editor Content | markdown 的 h1-h6/链接/引用/表格/**代码语法色** | `theme.css` |
@@ -236,10 +236,16 @@
 - **12px 是屏上最小的字**(2026-12-07):micro 11 那一档定义了却零处引用,各处手写 10 / 11px
   共 166 处 —— 无头浏览器走查实测 18 个页面 **1679 处**小于 12px 的字(依赖图一页 249 处)。
   现在 CSS 与 TSX 里不出现小于 12 的数字字号(`tests/web/ui-floor.test.ts` ①);
-- 按钮高四档 24/28/32/36px;列表行高基准 36px;
+- **按钮只有两档**(2026-12-08):常规 `.sansheng-button` 28px、紧凑 `sansheng-button-sm` 24px;高 / 内边距 / 字号
+  写在样式表的共用规则里,**调用点不再写行内几何**(`ui-floor` ⑤,按语法树查,不靠 grep)。颜色是修饰类:
+  主按钮 `sansheng-button-primary`、危险动作 `sansheng-button-danger`(与底类同挂)、清单里的行 `sansheng-button-quiet`;
+  按下不放只有一种画法:`data-active`。token 里的四档(24/28/32/36)只剩这两档在用;列表行高基准 36px;
 - **24px 是最小的点击目标**:基线规则 `button, summary, [role="button"] { min-height: var(--button-height-xs) }`
-  给所有按钮兜底(行内 `padding` 想写多小就多小的日子结束了);分段页签 28px、「?」入口 24×24
-  —— 数值由哨兵**从样式表里读出来比**,不靠人记(`ui-floor` ②);
+  给所有按钮兜底(行内 `padding` 想写多小就多小的日子结束了);单行输入框与常规档的按钮同高;
+  勾选框可点的地方 24×24、方框自己画(原生只有 13×13),全仓库挂同一个类 `ss-entry-check`;
+  分段页签 28px、「?」入口 24×24 —— 数值由哨兵**从样式表里读出来比**,不靠人记(`ui-floor` ②);
+- **用到的样式变量一定有人定义**:没有回退值的 `var(--x)` 在样式表或组件里找得到定义(`ui-floor` ⑥)——
+  工件图的节点此前引用了两个从没定义的变量,25 个节点在画布上没有底也没有边;
 - **状态标签不是按钮**:`Pill`(`.ss-pill`,16px 高)只标状态。一组互斥选项(页签 / 视图切换 / 过滤片)
   一律用 `Seg`(`components/ui/primitives.tsx`,样式 `.ss-seg`):给 `hrefOf` 是真链接(每一面有自己的
   地址:可分享、可后退),不给就是按钮(只换本页看哪一面)。2026-12-07 之前六处都是拿 `Pill` 当按钮用 ——
@@ -385,9 +391,11 @@ Help(props 不变,按新 token 换皮)/ WS 行为语义(判据与测试随迁)/ 
     带仪器自检);词语表与关于页**照常计入**文字预算(没有豁免);
 15. 没保存的修改不许静默丢失(`tests/web/settings-page.test.ts`):保存条只在改过之后出现,不能保存的原因写在条上;
     换页先问离开守卫(路由三处),拦下之后不改写历史条目;新条目带着自己的 id;表单的基准只在「自己保存成功」与
-    「放弃修改」时换。保存设置**不打断正在跑的活**(`tests/platform/settings-save-inflight.test.ts`);
-    主按钮自己带齐几何,不靠调用点用行内样式补(`tests/web/ui-floor.test.ts`)。
+    「放弃修改」时换。保存设置**不打断正在跑的活**(`tests/platform/settings-save-inflight.test.ts`)。
 16. 左栏列表是导航:**刷新失败时手上那一份照常显示**,不许整栏换成「加载中」或消失(`tests/web/conversation-rail.test.ts` ·
     `tests/web/project-rail.test.ts`:没查过 / 还在读 / 读失败带旧行 / 读失败且空 / 真的没有,五种各说各的);
     行里的低频动作(归档 / 取回)只在悬停或聚焦时出现、够 24px,触屏常显(`tests/web/ui-floor.test.ts`);
     文字链接(`<a>`)的点击区域与 `<textarea>` 行内写死的高度都不低于 24px(同上)。
+17. 可点的东西(button / a / summary / role=button)**不靠调用点用行内样式补几何**:按钮两档、几何在样式表里;
+    挂着按钮类的元素不再挂改几何的工具类;按下状态只有 `data-active` 一种画法;用到的样式变量都有定义
+    (`tests/web/ui-floor.test.ts` ⑤⑥ 与 2026-12-08 那几条,判据按语法树查,带仪器自检)。

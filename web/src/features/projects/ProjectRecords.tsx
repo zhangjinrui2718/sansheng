@@ -159,8 +159,7 @@ function CopyPath({ text }: { text: string }) {
       </code>
       <button
         type="button"
-        className="sansheng-button"
-        style={{ padding: "1px 8px", fontSize: "var(--text-caption)" }}
+        className="sansheng-button sansheng-button-sm"
         onClick={copy}
         title="复制这个绝对路径"
       >

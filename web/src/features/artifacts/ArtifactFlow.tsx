@@ -91,8 +91,7 @@ export function ArtifactFlowSection({
         </span>
         <button
           type="button"
-          className="sansheng-button"
-          style={{ padding: "2px 10px", fontSize: "var(--text-caption)", marginLeft: "auto" }}
+          className="sansheng-button sansheng-button-sm ml-auto"
           data-active={onlyDeliverables ? "true" : undefined}
           onClick={() => setOnlyDeliverables((v) => !v)}
         >

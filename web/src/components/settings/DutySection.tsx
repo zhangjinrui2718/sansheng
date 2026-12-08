@@ -91,12 +91,12 @@ export function DutyFormBody(props: {
         </span>
       </Field>
       <label className="flex items-center gap-2" style={{ fontSize: "var(--text-label)" }}>
-        <input type="checkbox" checked={form.formal} onChange={(e) => set({ formal: e.target.checked })} />
+        <input type="checkbox" className="ss-entry-check" checked={form.formal} onChange={(e) => set({ formal: e.target.checked })} />
         产出是正式交付物(要你验收);不勾就是例行产出,只看日报
       </label>
       {isNew && (
         <label className="flex items-center gap-2" style={{ fontSize: "var(--text-label)" }}>
-          <input type="checkbox" checked={form.startPaused} onChange={(e) => set({ startPaused: e.target.checked })} />
+          <input type="checkbox" className="ss-entry-check" checked={form.startPaused} onChange={(e) => set({ startPaused: e.target.checked })} />
           先建着,暂不启用
         </label>
       )}

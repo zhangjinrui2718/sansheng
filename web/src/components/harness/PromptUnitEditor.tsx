@@ -189,8 +189,7 @@ export function PromptUnitEditor({
         {preview.truncated && (
           <button
             type="button"
-            className="sansheng-button"
-            style={{ padding: "2px 10px", fontSize: "var(--text-caption)" }}
+            className="sansheng-button sansheng-button-sm"
             title={
               expanded
                 ? `收起到前 ${UNIT_PREVIEW_CHARS} 个字`
@@ -203,8 +202,7 @@ export function PromptUnitEditor({
         )}
         <button
           type="button"
-          className="sansheng-button"
-          style={{ padding: "2px 10px", fontSize: "var(--text-caption)" }}
+          className="sansheng-button sansheng-button-sm"
           title={
             editing
               ? "收起编辑区(改动会留在上面)"
@@ -321,7 +319,6 @@ export function PromptUnitEditForm({
         <button
           type="button"
           className="sansheng-button-primary"
-          style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
           disabled={busy || !edited}
           title={edited ? "写盘(改前自动备份;保存后显示后端回读的正文)" : "内容与盘上一致,无需保存"}
           onClick={onSave}
@@ -333,8 +330,7 @@ export function PromptUnitEditForm({
           <>
             <button
               type="button"
-              className="sansheng-button"
-              style={{ padding: "4px 12px", fontSize: "var(--text-caption)", color: "var(--cinnabar)", borderColor: "var(--cinnabar)" }}
+              className="sansheng-button sansheng-button-danger"
               disabled={busy}
               onClick={onReset}
             >
@@ -343,7 +339,6 @@ export function PromptUnitEditForm({
             <button
               type="button"
               className="sansheng-button"
-              style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
               disabled={busy}
               onClick={onCancelConfirm}
             >
@@ -355,7 +350,6 @@ export function PromptUnitEditForm({
           <button
             type="button"
             className="sansheng-button"
-            style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
             disabled={busy}
             title="写回出厂副本 · 不是删文件(删了单元会「未装载」)"
             onClick={onConfirmReset}
@@ -368,7 +362,6 @@ export function PromptUnitEditForm({
           <button
             type="button"
             className="sansheng-button"
-            style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
             disabled={busy}
             onClick={onDiscard}
           >

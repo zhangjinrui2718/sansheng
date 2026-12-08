@@ -24,8 +24,6 @@ import type { OwnKitModel } from "@/components/harness/useOwnKit";
 
 const KIND_LABEL: Readonly<Record<OwnToolView["kind"], string>> = { skill: "说明 + 脚本", mcp: "MCP 服务" };
 const NOTE_KIND_LABEL: Readonly<Record<AgentNoteView["kind"], string>> = { lesson: "经验", research: "调研" };
-const BTN = { padding: "1px 6px", fontSize: "var(--text-caption)" } as const;
-
 function day(ms: number): string {
   return new Date(ms).toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });
 }
@@ -61,14 +59,14 @@ function ToolRow({ tool, confirming, onDisable, onRestore, onCancel }: {
         <span className="ss-meta">{KIND_LABEL[tool.kind]}</span>
         <Pill tone={label.tone}>{label.text}</Pill>
         {tool.state === "disabled" ? (
-          <button type="button" className="sansheng-button" style={BTN} onClick={onRestore}>恢复</button>
+          <button type="button" className="sansheng-button sansheng-button-sm" onClick={onRestore}>恢复</button>
         ) : tool.state === "invalid" ? null : waiting ? (
           <>
-            <button type="button" className="sansheng-button" style={BTN} onClick={onDisable}>确认停用</button>
-            <button type="button" className="sansheng-button" style={BTN} onClick={onCancel}>取消</button>
+            <button type="button" className="sansheng-button sansheng-button-sm" onClick={onDisable}>确认停用</button>
+            <button type="button" className="sansheng-button sansheng-button-sm" onClick={onCancel}>取消</button>
           </>
         ) : (
-          <button type="button" className="sansheng-button" style={BTN} onClick={onDisable}>停用</button>
+          <button type="button" className="sansheng-button sansheng-button-sm" onClick={onDisable}>停用</button>
         )}
       </div>
       {tool.description !== "" && <span className="ss-meta">{tool.description}</span>}
@@ -103,12 +101,12 @@ function NoteRow({ note, confirming, onRemove, onCancel }: {
       </details>
       {waiting ? (
         <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" className="sansheng-button" style={BTN} onClick={onRemove}>确认删除</button>
-          <button type="button" className="sansheng-button" style={BTN} onClick={onCancel}>取消</button>
+          <button type="button" className="sansheng-button sansheng-button-sm sansheng-button-danger" onClick={onRemove}>确认删除</button>
+          <button type="button" className="sansheng-button sansheng-button-sm" onClick={onCancel}>取消</button>
         </div>
       ) : (
         <div>
-          <button type="button" className="sansheng-button" style={BTN} onClick={onRemove}>删除</button>
+          <button type="button" className="sansheng-button sansheng-button-sm" onClick={onRemove}>删除</button>
         </div>
       )}
     </li>
@@ -189,12 +187,11 @@ export function OwnKitSection({ model }: { model: OwnKitModel }): ReactNode {
                 aria-label="搜他的经验"
                 onChange={(e) => model.setInput(e.target.value)}
               />
-              <button type="submit" className="sansheng-button" style={BTN}>查询</button>
+              <button type="submit" className="sansheng-button sansheng-button-sm">查询</button>
               {model.input !== "" && (
                 <button
                   type="button"
-                  className="sansheng-button"
-                  style={BTN}
+                  className="sansheng-button sansheng-button-sm"
                   onClick={() => {
                     model.setInput("");
                     model.submitSearch("");

@@ -181,13 +181,7 @@ export function ConversationListView(props: {
       >
         <span style={{ fontSize: "var(--text-caption)", color: "var(--bone-dim)" }}>对话</span>
         <button
-          className="sansheng-button"
-          style={{
-            padding: "2px 8px", fontSize: "var(--text-caption)",
-            ...(props.draftActive
-              ? { border: "1px solid var(--jade)", background: "var(--ink-2)", color: "var(--bone)" }
-              : {}),
-          }}
+          className="sansheng-button sansheng-button-sm"
           onClick={props.onNew}
           title="开一条新对话 —— 说说你想做什么,三生会和你对齐,谈拢后立项"
           data-role="rail-new"

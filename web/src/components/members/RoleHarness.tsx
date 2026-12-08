@@ -447,8 +447,7 @@ export function RoleHarnessDisclosure({
               `toHash` 序列化,不手拼)—— 右键复制 / 中键开新标签 / 浏览器后退三件
               全靠它;带当前角色参数,过去就落在这个角色上。 */}
           <a
-            className="sansheng-button"
-            style={{ padding: "3px 8px", fontSize: "var(--text-caption)" }}
+            className="sansheng-button sansheng-button-sm"
             href={toHash(toRoute("harness", { role }))}
           >
             打开角色配置

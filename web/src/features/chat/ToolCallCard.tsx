@@ -65,8 +65,7 @@ export function ToolCallCard({ block }: Props) {
     >
       <button
         onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center gap-2 px-3 py-1.5 text-left"
-        style={{ fontSize: "var(--text-caption)" }}
+        className="ss-fold-toggle"
       >
         <span style={{ color: isError ? "var(--cinnabar)" : "var(--bone-dim)" }}>{glyph}</span>
         <span style={{ color: isError ? "var(--cinnabar)" : "var(--bone)" }}>{tool.name}</span>

@@ -268,8 +268,7 @@ export function InternalProcessDisclosure({
       <button
         onClick={onToggle}
         aria-expanded={open}
-        className="w-full flex items-center gap-2 px-3 py-1.5 text-left"
-        style={{ color: "var(--bone-dim)", fontSize: "var(--text-caption)" }}
+        className="ss-fold-toggle"
         title={
           open
             ? "收起内部过程(思考与工具调用)"
@@ -683,8 +682,7 @@ export function MessageList({
               <span>最新的消息没取到:{stream.error}</span>
               <button
                 type="button"
-                className="sansheng-button"
-                style={{ padding: "1px 8px", fontSize: "var(--text-caption)" }}
+                className="sansheng-button sansheng-button-sm"
                 onClick={() => void loadConversation({ full: true })}
               >
                 重试
@@ -695,14 +693,7 @@ export function MessageList({
       </div>
       {showJump && (
         <button
-          className="sansheng-button absolute"
-          style={{
-            bottom: 12,
-            left: "50%",
-            transform: "translateX(-50%)",
-            background: "var(--ink-2)",
-            boxShadow: "var(--shadow-ink)",
-          }}
+          className="sansheng-button ss-jump-latest"
           onClick={jumpToBottom}
           title="有更新的内容(用户上滚后不自动跟随)"
         >
@@ -767,8 +758,7 @@ function StreamStatus({
       {action !== undefined && (
         <button
           type="button"
-          className="sansheng-button"
-          style={{ padding: "2px 8px", fontSize: "var(--text-caption)" }}
+          className="sansheng-button sansheng-button-sm"
           onClick={action.onClick}
         >
           {action.label}

@@ -79,10 +79,12 @@ MUTATIONS = [
      "          className=\"ss-link\"\n",
      T_PROJ, ["行尾「对话」是真地址,自带项目"]),
     # ── X · 样式表 ──
+    # 2026-12-08 锚点随迁(按钮档位):那条「下限写在这个类上」的声明并进了与主按钮共用的规则
+    # (常规档 28px)—— 变异的意思不变:把下限拿掉,「挂在 <a> 上的按钮也够 24」那条要红。
     ("X1", CSS,
-     "    min-height: var(--button-height-xs);\n    padding: 6px 12px;\n    border-radius: 6px;\n",
-     "    padding: 6px 12px;\n    border-radius: 6px;\n",
-     T_FLOOR, ["次要按钮的那个类自己带 24px 的下限"]),
+     "    min-height: var(--button-height-sm);\n    padding: 4px var(--button-padding-x);\n",
+     "    padding: 4px var(--button-padding-x);\n",
+     T_FLOOR, ["挂在 <a> 上的按钮也够 24"]),
     ("X2", CSS,
      "  .ss-stack {\n    display: flex;\n    flex-direction: column;\n    gap: 16px;\n  }\n",
      "  .ss-stack {\n    display: flex;\n    flex-direction: column;\n    gap: 0;\n  }\n",
@@ -90,7 +92,7 @@ MUTATIONS = [
     ("X3", CSS,
      "  .ss-crumb {\n    color: var(--text-2);\n    text-decoration: none;\n    padding-top: 4px;\n",
      "  .ss-crumb {\n    color: var(--text-2);\n    text-decoration: none;\n",
-     T_FLOOR, ["次要按钮的那个类自己带 24px 的下限"]),
+     T_FLOOR, ["挂在 <a> 上的按钮也够 24"]),   # 2026-12-08 按钮档位:那条断言并进了「挂在 <a> 上…」这一条
     # ── O · 概览:已结项的项目没有「此刻」 ──
     ("O1", OVERVIEW, LIVE_LINE,
      "  const live = useProjectLive(projectId, { pollMs: 0 });\n",

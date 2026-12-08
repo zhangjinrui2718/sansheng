@@ -139,8 +139,7 @@ export function PlanConfirmCard({
       <div className="flex items-center gap-2">
         <button
           type="button"
-          className="sansheng-button"
-          style={{ padding: "4px 14px", fontSize: "var(--text-caption)", background: "var(--jade)", color: "var(--ink-0)" }}
+          className="sansheng-button-primary"
           disabled={busy || works.loading}
           onClick={() => void confirm()}
           title="确认后平台自动开始派工"

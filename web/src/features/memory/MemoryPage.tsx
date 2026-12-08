@@ -109,21 +109,6 @@ function stringifyValue(v: unknown): string {
  */
 const CHUNK_PAGE_SIZE = 10;
 
-/** 明细区的输入 / 按钮样式 —— 沿用 Works.tsx 那处 select 的 token(不新增配色体系)。 */
-const FILTER_INPUT_STYLE = {
-  background: "var(--ink-1)",
-  border: "1px solid var(--ink-3)",
-  borderRadius: 4,
-  padding: "2px 4px",
-  color: "var(--bone-dim)",
-  fontSize: "var(--text-caption)",
-} as const;
-
-const FILTER_BUTTON_STYLE = {
-  ...FILTER_INPUT_STYLE,
-  cursor: "pointer",
-} as const;
-
 /** S-F:三段的分段控件(画像 / 碎片 / 语料)。量在页头 StatStrip 常显,这里只有名字。 */
 type MemoryTab = "profile" | "fragments" | "corpus";
 
@@ -483,7 +468,7 @@ export function MemoryPage() {
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   placeholder="检索语料(中文至少 2 个字)…"
-                  style={FILTER_INPUT_STYLE}
+                  className="ss-filter-input"
                   aria-label="检索知识语料"
                 />
                 <select
@@ -493,7 +478,7 @@ export function MemoryPage() {
                     setChunkProject(v);
                     void loadChunks(q, v);
                   }}
-                  style={FILTER_INPUT_STYLE}
+                  className="ss-filter-input"
                   aria-label="按项目过滤"
                 >
                   <option value="">全部项目</option>
@@ -503,13 +488,13 @@ export function MemoryPage() {
                     </option>
                   ))}
                 </select>
-                <button type="submit" style={FILTER_BUTTON_STYLE}>
+                <button type="submit" className="sansheng-button sansheng-button-sm">
                   查询
                 </button>
                 {q.trim() !== "" ? (
                   <button
                     type="button"
-                    style={FILTER_BUTTON_STYLE}
+                    className="sansheng-button sansheng-button-sm"
                     onClick={() => {
                       setQ("");
                       void loadChunks("", chunkProject);

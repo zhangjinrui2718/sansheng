@@ -349,10 +349,7 @@ export function ChatSurface(props: {
             <a
               href={projectHref}
               title="项目详情:最要紧的事 / 工作项 / 工件 / 交付物 / 成员 / 记录"
-              style={{
-                fontSize: "var(--text-caption)", color: "var(--cyan)",
-                textDecoration: "underline dotted", flex: "none",
-              }}
+              className="ss-link ss-text-caption flex-none"
               data-role="conversation-project-link"
             >
               详情
@@ -373,8 +370,7 @@ export function ChatSurface(props: {
               而下一轮 `refreshRunning()` 会把灯与按钮一起收回。 */}
           {interruptible && (
             <button
-              className="sansheng-button"
-              style={{ padding: "2px 8px", fontSize: "var(--text-caption)" }}
+              className="sansheng-button sansheng-button-sm"
               onClick={sendInterrupt}
               title={
                 liveCount > 0
@@ -406,27 +402,14 @@ export function ChatSurface(props: {
               运行态读不到
               {"　"}
               {projectHref !== null && (
-                <a
-                  href={projectHref}
-                  style={{ color: "var(--cyan)", textDecoration: "underline dotted" }}
-                >
+                <a className="ss-link" href={projectHref}>
                   看详情
                 </a>
               )}
             </span>
           ) : (
             nowLine.segments.map((s) => (
-              <a
-                key={`${s.kind}:${s.label}`}
-                href={s.href}
-                title={s.title}
-                style={{
-                  color: "var(--bone-dim)",
-                  textDecoration: "underline dotted",
-                  textUnderlineOffset: 3,
-                  padding: "0 6px",
-                }}
-              >
+              <a key={`${s.kind}:${s.label}`} className="ss-link px-1.5" href={s.href} title={s.title}>
                 {s.label}
               </a>
             ))

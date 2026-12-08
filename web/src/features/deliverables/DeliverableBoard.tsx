@@ -250,8 +250,7 @@ function DeliverableCard(props: {
         )}
         <button
           type="button"
-          className="sansheng-button"
-          style={{ padding: "2px 10px", fontSize: "var(--text-caption)" }}
+          className="sansheng-button sansheng-button-sm"
           onClick={() => props.onOpen(row.artifact.id)}
         >
           查看正文

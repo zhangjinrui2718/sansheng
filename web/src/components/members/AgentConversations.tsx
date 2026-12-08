@@ -244,17 +244,12 @@ export function AgentConversationBody({
                         <button
                           key={l.sessionId}
                           type="button"
-                          className="sansheng-card"
+                          className="sansheng-button sansheng-button-sm"
+                          data-active={on ? "true" : undefined}
                           onClick={() => onSelectSession(l.sessionId)}
-                          style={{
-                            padding: "2px 8px",
-                            fontSize: "var(--text-caption)",
-                            cursor: "pointer",
-                            borderColor: on ? "var(--jade)" : "var(--ink-3)",
-                          }}
                           title={`${lineSubtitle(l)} · 最后一条 ${fmtTime(l.lastMessageAt)}`}
                         >
-                          <span style={{ color: on ? "var(--bone)" : "var(--bone-dim)" }}>
+                          <span>
                             {lineLabel(l)}
                           </span>
                           <span className="ss-meta" style={{ marginLeft: 6 }}>

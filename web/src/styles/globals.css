@@ -75,22 +75,44 @@
     margin: 0;
   }
 
-  .sansheng-button {
+  /* ── 按钮的两个档位(2026-12-08,企业级打磨)────────────────────────────────────
+     **几何由档位给,调用点不再自己写内边距 / 字号。** 此前这一类按钮上有 38 处行内几何
+     (按语法树数的,含写成样式常量的),十来种写法,实际只长成两种样子 ——
+     「紧凑」24px 与一个谁也没定过的「26px」。现在只有两档:
+
+       常规  `.sansheng-button`        28px(`--button-height-sm`)· 13 / 16 号字 · 横向 12px
+       紧凑  `sansheng-button-sm`     24px(`--button-height-xs`)· 小一号的字   · 横向 8px
+
+     颜色由类给:主按钮是另一个底类(`.sansheng-button-primary`);危险动作(`sansheng-button-danger`)
+     与清单里的行(`sansheng-button-quiet`,平时不画边)是与底类同挂的修饰类。三者都不带几何 ——
+     几何与同档的次要按钮一字不差,写在这里的只有一份。
+     高度用 `min-height` 定,上下另留一点内边距:标签万一折行时不贴着边。
+     常规档也是单行输入框的高度(`.sansheng-input`)—— 同一行里的输入框与按钮一样高。
+     哨兵:tests/web/ui-floor.test.ts(档位的数值从这张表里读;调用点带行内几何会被抓到)。 */
+  .sansheng-button,
+  .sansheng-button-primary {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    /* 下限写在这个类上(2026-12-08,企业级打磨 P6):基线规则只管 `button`,而它也挂在 `<a>` 上
-       (项目页头的「对话」就是)—— 走查量到 22px 高。 */
-    min-height: var(--button-height-xs);
-    padding: 6px 12px;
+    justify-content: center;
+    gap: var(--button-gap);
+    min-height: var(--button-height-sm);
+    padding: 4px var(--button-padding-x);
     border-radius: 6px;
     background: transparent;
     color: var(--bone-dim);
     border: 1px solid var(--ink-3);
     font-size: 13px;
     line-height: 16px;
+    text-align: center;
     transition: all var(--duration-160) var(--ease-out);
     cursor: pointer;
+  }
+  .sansheng-button.sansheng-button-sm,
+  .sansheng-button-primary.sansheng-button-sm {
+    min-height: var(--button-height-xs);
+    padding: 2px var(--button-padding-x-sm);
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
   }
   .sansheng-button:not([disabled]):hover {
     background: var(--ink-2);
@@ -101,6 +123,33 @@
     outline: none;
     box-shadow: var(--shadow-jade-glow);
   }
+  /* 按下不放的那个状态(筛选开关 / 正在起草的「新对话」):与左栏选中的行同一套说法。
+     悬停时也保持 —— 否则上面那条悬停规则会把选中的边冲掉。 */
+  .sansheng-button[data-active="true"],
+  .sansheng-button[data-active="true"]:not([disabled]):hover {
+    background: var(--ink-2);
+    color: var(--bone);
+    border-color: var(--jade);
+  }
+  /* 危险动作(「确认恢复出厂」):次要按钮的形状,朱砂色的边与字;悬停不变回灰。 */
+  .sansheng-button.sansheng-button-danger,
+  .sansheng-button.sansheng-button-danger:not([disabled]):hover {
+    color: var(--cinnabar);
+    border-color: var(--cinnabar);
+  }
+  .sansheng-button.sansheng-button-danger:not([disabled]):hover {
+    background: transparent;
+  }
+  /* 清单里的行(角色配置页的角色清单):常规档的几何,平时不画边 —— 一列带边的按钮摞在一起像一张表单,
+     不像「在看谁」。悬停与按下不放(选中)仍是按钮的说法;选中的那一行边框回到石绿。 */
+  .sansheng-button.sansheng-button-quiet,
+  .sansheng-button.sansheng-button-quiet:not([disabled]):hover {
+    border-color: transparent;
+  }
+  .sansheng-button.sansheng-button-quiet[data-active="true"],
+  .sansheng-button.sansheng-button-quiet[data-active="true"]:not([disabled]):hover {
+    border-color: var(--jade);
+  }
   /* 禁用态:次要按钮与主按钮同一个规矩。2026-12-07 评审实测 —— 主按钮
      (对话页的「发送 ⏎」,输入框为空时已是 disabled)没有禁用样式:仍是满亮度的品牌色、
      悬停还变亮,看起来随时能点。 */
@@ -109,19 +158,11 @@
     opacity: 0.4;
     cursor: not-allowed;
   }
+  /* 主按钮:只管颜色。几何(高度 / 内边距 / 字号)在上面那条与次要按钮共用的规则里 ——
+     2026-12-07(P4)它自己带齐过几何,2026-12-08 收成与次要按钮同一份:同一个按钮两种颜色,
+     不该有两套尺寸。 */
   .sansheng-button-primary {
-    /* 2026-12-07(企业级打磨 P4):主按钮**自己带齐几何**(内边距 / 边框 / 字号 / 手型)。
-       此前它只管颜色,六处调用点各自用行内 style 补内边距 —— 漏补的那一处就是
-       「字贴着边的 26×24 按钮」(设置页保存条,走查量到)。行内的那几处照旧生效。 */
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 12px;
-    font-size: 13px;
-    line-height: 16px;
-    cursor: pointer;
     border: 1px solid var(--jade);
-    border-radius: 6px;
     background: var(--jade);
     color: var(--ink-0);
     font-weight: 500;
@@ -149,9 +190,12 @@
    * 样式不新造:完全对齐同层的 .sansheng-button(圆角 6px / ink-3 描边 /
    * hover 提亮一档 / focus-visible 用 jade 光晕 / 160ms ease-out 过渡),
    * 只把底色设为 ink-1(比按钮的 transparent 略实,因为输入区需要可读面)。
+   * 高度与常规档的按钮同源(2026-12-08,企业级打磨):`min-height` 取 `--button-height-sm`,
+   * 此前靠内边距撑出的 30px 不在档位里 —— 同一行的输入框与按钮差 2px。
    */
   .sansheng-input {
-    padding: 6px 10px;
+    min-height: var(--button-height-sm);
+    padding: 4px 10px;
     border-radius: 6px;
     background: var(--ink-1);
     color: var(--bone);
@@ -237,6 +281,55 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+  }
+
+  /* 对话流里「内部过程」那一行的标题按钮(思考 / 工具调用 / 整组内部过程;2026-12-08,企业级打磨):
+     三处各写了一遍同一串工具类 + 行内字号 —— 收成一个类。高度跟着内容走(下限 24 由基线规则兜底);
+     字号是 caption;颜色留给调用点(出错的工具调用那一行是朱砂色的)。 */
+  .ss-fold-toggle {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    text-align: left;
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
+    color: var(--bone-dim);
+    cursor: pointer;
+  }
+
+  /* 对话流里「回到底部」那一枚:悬浮在消息之上 —— 位置、浮层的底与影都在这里,调用点不带样式
+     (几何仍是常规档,与别的按钮同一条规则)。 */
+  .ss-jump-latest {
+    position: absolute;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--ink-2);
+    box-shadow: var(--shadow-ink);
+  }
+
+  /* 代码服务 · 文件树的行(2026-12-08):缩进按深度走 —— 深度由调用点放进 `--depth`,
+     内边距在这里算(此前是每一行一个行内 style:缩进 / 字号 / 字体 / 行高 / 换行各写一遍)。
+     选中的那一行用 aria-pressed 表达。 */
+  .ss-file-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 0 0 0 calc(12px + var(--depth, 0) * 14px);
+    text-align: left;
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    line-height: 1.8;
+    color: var(--bone-dim);
+    border-radius: 4px;
+    word-break: break-all;
+    cursor: pointer;
+  }
+  .ss-file-row[aria-pressed="true"] {
+    color: var(--bone);
+    background: var(--ink-2);
   }
 
   .ss-body {
@@ -450,6 +543,28 @@
     opacity: 0.85;
   }
 
+  /* 工件关系图上的节点(2026-12-08,企业级打磨):与依赖图的节点是同一种东西,样子也取同一套
+     (ink-2 的底、ink-3 的边、6px 圆角)。此前它整份样式写在行内,底色与边用的两个变量
+     (`--panel` / `--line`)从来没定义过 —— 评审实例上量到 25 个节点**没有底也没有边**。
+     位置与尺寸是布局算出来的,留在行内;选中的那一个用 data-selected 表达。 */
+  .ss-artifact-node {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 5px 7px;
+    border: 1px solid var(--ink-3);
+    border-radius: 6px;
+    background: var(--ink-2);
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .ss-artifact-node[data-selected="true"] {
+    border-color: var(--bone);
+    background: var(--ink-3);
+  }
+
   /* 多行截断 —— 配合 <Disclosure> 的「展开」,首屏不再被长正文推走 */
   .ss-clamp-2,
   .ss-clamp-3,
@@ -651,6 +766,68 @@
   .ss-entry-radio:focus-visible {
     outline: 2px solid var(--brand);
     outline-offset: 2px;
+  }
+  /* 勾选框与单选同一个做法(2026-12-08,企业级打磨):可点的地方 24×24,画出来的方框 16px。
+     原生勾选框在本机只有 13×13 —— 角色配置页的工具勾选 12 个、设置页三处,是走查里剩下的
+     「过小的点击目标」里唯一一组表单控件。 */
+  .ss-entry-check {
+    appearance: none;
+    flex: none;
+    display: grid;
+    place-content: center;
+    width: 24px;
+    height: 24px;
+    margin: 0 0 0 -4px;
+    border: none;
+    background: none;
+    cursor: pointer;
+  }
+  .ss-entry-check::before,
+  .ss-entry-check::after {
+    content: "";
+    grid-area: 1 / 1;
+    place-self: center;
+  }
+  .ss-entry-check::before {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border: 1.5px solid var(--text-3);
+    transition: background var(--duration-120) var(--ease-out), border-color var(--duration-120) var(--ease-out);
+  }
+  .ss-entry-check::after {
+    width: 9px;
+    height: 5px;
+    border-left: 2px solid var(--ink-0);
+    border-bottom: 2px solid var(--ink-0);
+    transform: translateY(-1px) rotate(-45deg) scale(0);
+    transition: transform var(--duration-120) var(--ease-out);
+  }
+  .ss-entry-check:checked::before {
+    border-color: var(--brand);
+    background: var(--brand);
+  }
+  .ss-entry-check:checked::after {
+    transform: translateY(-1px) rotate(-45deg) scale(1);
+  }
+  .ss-entry-check:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+  .ss-entry-check:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  /* 知识语料 · 明细区筛选表单的输入框与下拉(2026-12-08):与紧凑档的按钮同高同字号 ——
+     此前是一份行内样式对象,下拉比旁边的按钮矮 1px。 */
+  .ss-filter-input {
+    min-height: var(--button-height-xs);
+    padding: 2px 4px;
+    background: var(--ink-1);
+    border: 1px solid var(--ink-3);
+    border-radius: 4px;
+    color: var(--bone-dim);
+    font-size: var(--text-caption);
   }
   /* 行的主体是一个按钮(点它展开 / 收起);单选框在它外面 —— 按钮里不许再嵌可点的东西。 */
   .ss-entry-main {
@@ -1093,6 +1270,12 @@
 }
 
 @layer utilities {
+  /* 小一号的字(caption),给**不是控件**的行内元素用(链接、标题旁的附注)——
+     控件的字号由它自己的类给(按钮的两档),不挂这一个。 */
+  .ss-text-caption {
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
+  }
   .grid-cols-app {
     /* v5(2026-11-20):右栏收件箱退场(表态卡进流),工作台恒两栏 */
     grid-template-columns: 260px minmax(0, 1fr);

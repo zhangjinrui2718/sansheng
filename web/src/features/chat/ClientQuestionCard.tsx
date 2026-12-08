@@ -84,7 +84,6 @@ export function ClientQuestionCard({
               <button
                 type="button"
                 className="sansheng-button-primary"
-                style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true);
@@ -107,7 +106,6 @@ export function ClientQuestionCard({
               <button
                 type="button"
                 className="sansheng-button"
-                style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true);
@@ -176,8 +174,7 @@ export function ClientQuestionCard({
             <button
               key={opt}
               type="button"
-              className="sansheng-button"
-              style={{ padding: "2px 8px", fontSize: "var(--text-caption)" }}
+              className="sansheng-button sansheng-button-sm"
               title="填进下面的输入框,可以再补充说明"
               onClick={() => setText(opt)}
             >
@@ -214,7 +211,6 @@ export function ClientQuestionCard({
           <div className="flex items-center gap-2">
             <button
               className="sansheng-button-primary"
-              style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
               disabled={busy || text.trim().length === 0}
               onClick={() => void submit()}
             >

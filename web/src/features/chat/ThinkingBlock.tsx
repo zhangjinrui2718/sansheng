@@ -83,8 +83,7 @@ export function ThinkingDisclosure({
       <button
         onClick={onToggle}
         aria-expanded={open}
-        className="w-full flex items-center gap-2 px-3 py-1.5 text-left"
-        style={{ color: "var(--bone-dim)", fontSize: "var(--text-caption)" }}
+        className="ss-fold-toggle"
         title={open ? "收起推理过程" : "展开推理过程(内部推理,不是正式输出)"}
       >
         {/* 箭头随展开状态旋转 —— 旧实现写死 ▾,展开后箭头纹丝不动,读不出当前状态。 */}

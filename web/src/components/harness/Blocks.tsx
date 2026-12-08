@@ -245,6 +245,7 @@ export function ToolSetEditor({
           <label key={t} className="ss-body flex items-center gap-1.5" style={{ cursor: "pointer" }}>
             <input
               type="checkbox"
+              className="ss-entry-check"
               checked={checked.has(t)}
               onChange={() => toggle(t)}
               disabled={busy !== null}

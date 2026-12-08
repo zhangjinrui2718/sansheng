@@ -96,11 +96,8 @@ export function MemberCard({
       onClick={onSelect}
       data-member-card={member.id}
       title={`${member.displayName} · ${ROLE_LABEL[member.role]}\nagentId = ${member.id}`}
-      className="sansheng-card p-3 text-left flex flex-col gap-2"
-      style={{
-        borderColor: expanded ? "var(--jade)" : undefined,
-        minHeight: 96,
-      }}
+      className="sansheng-card p-3 text-left flex flex-col gap-2 min-h-24"
+      style={{ borderColor: expanded ? "var(--jade)" : undefined }}
     >
       {/* ── 头:角色名 + 两个角标(欠活 / harness)───────────────────
           ⚠️ 实时点**不在这里**:状态行(TurnStatus)紧贴其下,点在那一份 ——

@@ -101,21 +101,12 @@ export function RoleListNav({
           <button
             key={r.role}
             type="button"
-            className="sansheng-button"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 6,
-              padding: "6px 9px",
-              background: activeHere ? "var(--ink-2)" : "transparent",
-              color: activeHere ? "var(--bone)" : "var(--bone-dim)",
-              borderColor: activeHere ? "var(--ink-4)" : "transparent",
-            }}
+            className="sansheng-button sansheng-button-quiet w-full justify-between"
+            data-active={activeHere ? "true" : undefined}
             aria-current={activeHere ? "true" : undefined}
             onClick={() => onSelect(r.role)}
           >
-            <span style={{ fontSize: "var(--text-caption)" }}>{r.displayName}</span>
+            <span>{r.displayName}</span>
             {issues > 0 && (
               <Pill tone="cinnabar" title={`角色配置有 ${issues} 处需要注意`}>
                 {issues}

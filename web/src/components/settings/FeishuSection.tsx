@@ -96,6 +96,7 @@ export function FeishuSection() {
       <label className="flex items-center gap-2" style={{ fontSize: "var(--text-label)" }}>
         <input
           type="checkbox"
+          className="ss-entry-check"
           data-role="feishu-require"
           checked={feishu.requirePublish}
           disabled={disabled}

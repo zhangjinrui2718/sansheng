@@ -54,28 +54,25 @@ INFLIGHT_BLOCK = (
     "        continue;\n"
     "      }\n"
 )
-PRIMARY_GEOMETRY = (
-    "    gap: 6px;\n"
-    "    padding: 6px 12px;\n"
-    "    font-size: 13px;\n"
-    "    line-height: 16px;\n"
-    "    cursor: pointer;\n"
+# 2026-12-08 锚点随迁(按钮档位):主按钮的几何不再写在它自己的块里,而是与次要按钮共用的那一条规则
+# (`.sansheng-button, .sansheng-button-primary`)—— 那一次收拢之前的原文见 git log。两条变异的意思不变:
+# 「几何必须在样式表里」—— 去掉内边距 / 去掉边框,底线哨兵都要红。
+PRIMARY_BLOCK = (
+    "  .sansheng-button-primary {\n"
     "    border: 1px solid var(--jade);\n"
+)
+PRIMARY_GEOMETRY = (
+    "    gap: var(--button-gap);\n"
+    "    min-height: var(--button-height-sm);\n"
+    "    padding: 4px var(--button-padding-x);\n"
 )
 # 去掉内边距 / 去掉边框的两种写法(写字面量,不用 `.replace` —— 静态审计只认常量)
 PRIMARY_NO_PADDING = (
-    "    gap: 6px;\n"
-    "    font-size: 13px;\n"
-    "    line-height: 16px;\n"
-    "    cursor: pointer;\n"
-    "    border: 1px solid var(--jade);\n"
+    "    gap: var(--button-gap);\n"
+    "    min-height: var(--button-height-sm);\n"
 )
 PRIMARY_NO_BORDER = (
-    "    gap: 6px;\n"
-    "    padding: 6px 12px;\n"
-    "    font-size: 13px;\n"
-    "    line-height: 16px;\n"
-    "    cursor: pointer;\n"
+    "  .sansheng-button-primary {\n"
 )
 
 # (编号, 文件, 原文, 变异后, 期望变红?)
@@ -169,7 +166,7 @@ MUTATIONS = [
     ("G2", GENERAL, "{props.cwdPendingRestart && (", "{false && (", True),
     # ── X · 主按钮的几何 ──
     ("X1", CSS, PRIMARY_GEOMETRY, PRIMARY_NO_PADDING, True),
-    ("X2", CSS, PRIMARY_GEOMETRY, PRIMARY_NO_BORDER, True),
+    ("X2", CSS, PRIMARY_BLOCK, PRIMARY_NO_BORDER, True),
     # ── H · 保存设置不打断正在跑的那一轮 ──
     ("H1", SERVE,
      'disposeAllSessionsDeferred("设置变更 —— 工作目录 / 显示名变了");',

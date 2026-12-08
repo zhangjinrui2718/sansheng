@@ -40,7 +40,7 @@
  * 之间必然漂(模型可能把端口或构建目录写错)。命令从坐标生成,正文只负责讲「为什么」。
  * **构建上下文是 `servicePath`**(交付物边界),不是仓库根 —— 见 `lib/deliverable.ts`。
  */
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState, type CSSProperties } from "react";
 import { Help } from "@/components/ui/Help";
 import { errorMessage, getArtifactFile, getArtifactFiles, getRepoCommits } from "@/lib/api";
 import type { CodeServiceFileView, CodeServiceFilesView } from "@shared/types/platform";
@@ -133,8 +133,7 @@ function Command({ text }: { text: string }) {
       </code>
       <button
         type="button"
-        className="sansheng-button"
-        style={{ padding: "1px 8px", fontSize: "var(--text-caption)" }}
+        className="sansheng-button sansheng-button-sm"
         onClick={copy}
         title="复制这条命令"
       >
@@ -316,22 +315,15 @@ export function FileTreeView({
     <div className="flex flex-col gap-0.5" data-role="file-tree">
       {files.map((f) => {
         const depth = f.split("/").length - 1;
+        // 缩进按深度走:深度放进 --depth,内边距在 .ss-file-row 那一条里算
         return (
           <button
             key={f}
             type="button"
             onClick={() => onSelect(selected === f ? null : f)}
-            className="flex items-baseline gap-2 text-left"
-            style={{
-              paddingLeft: 12 + depth * 14,
-              fontSize: "var(--text-caption)",
-              lineHeight: 1.8,
-              color: selected === f ? "var(--bone)" : "var(--bone-dim)",
-              background: selected === f ? "var(--ink-2)" : undefined,
-              borderRadius: 4,
-              fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-              wordBreak: "break-all",
-            }}
+            className="ss-file-row"
+            aria-pressed={selected === f}
+            style={{ "--depth": depth } as CSSProperties}
           >
             <span className="ss-meta" style={{ flex: "0 0 auto" }}>
               {f.split("/").pop()}

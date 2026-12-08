@@ -69,8 +69,7 @@ export function ProjectList({
         aside={
           <button
             type="button"
-            className="sansheng-button"
-            style={{ padding: "2px 8px", fontSize: "var(--text-caption)" }}
+            className="sansheng-button sansheng-button-sm"
             onClick={onNew}
             title="谈一个新项目 —— 对齐诉求,你只需要说想要什么"
             data-role="list-new"
@@ -134,8 +133,7 @@ function ProjectRow({ project: p, onPick }: { project: ProjectSummary; onPick: (
         <button
           type="button"
           onClick={() => onPick(p.id)}
-          className="text-left flex-1 min-w-0"
-          style={{ background: "none", border: "none", padding: 0, cursor: "pointer" }}
+          className="text-left flex-1 min-w-0 p-0 bg-transparent border-0 cursor-pointer"
           title={`${p.name} · ${projectStatusLabel(p.status)} · ${p.client || "无甲方"}`}
           data-role="project-row-name"
         >

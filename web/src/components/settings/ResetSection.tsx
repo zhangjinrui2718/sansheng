@@ -85,8 +85,7 @@ export function ResetSection(): ReactNode {
         type="button"
         onClick={() => void onReset()}
         disabled={busy}
-        className="sansheng-button"
-        style={{ color: "var(--danger)", borderColor: "var(--danger)" }}
+        className="sansheng-button sansheng-button-danger"
         data-role="reset-button"
       >
         {busy ? "重置中…" : "重置"}

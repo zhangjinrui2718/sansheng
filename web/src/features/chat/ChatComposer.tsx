@@ -170,7 +170,6 @@ export function ChatComposer({
             className="sansheng-button flex-none"
             onClick={() => onInterrupt?.()}
             title="停止这一轮(也可以按 Esc)"
-            style={{ padding: "6px 12px" }}
           >
             ■ 停止
           </button>
@@ -179,7 +178,6 @@ export function ChatComposer({
           className="sansheng-button-primary flex-none"
           onClick={send}
           disabled={disabled || connection !== "open" || !value.trim()}
-          style={{ padding: "6px 14px" }}
         >
           {offline
             ? "连接断了"

@@ -181,9 +181,11 @@ MUTATIONS = [
      "  @media (hover: none) {\n    .ss-rail-action {\n      opacity: 1;\n    }\n  }\n",
      "",
      T_FLOOR, ["左栏行尾的动作"]),
+    # 2026-12-08 锚点随迁(按钮档位):勾选框 `.ss-entry-check` 与单选同一个做法,那三行出现了两次 ——
+    # 锚点带上选择器本身,仍然只改单选那一条。
     ("X8", CSS,
-     "    place-content: center;\n    width: 24px;\n    height: 24px;\n",
-     "    place-content: center;\n    width: 16px;\n    height: 16px;\n",
+     "  .ss-entry-radio {\n    appearance: none;\n    flex: none;\n    display: grid;\n    place-content: center;\n    width: 24px;\n    height: 24px;\n",
+     "  .ss-entry-radio {\n    appearance: none;\n    flex: none;\n    display: grid;\n    place-content: center;\n    width: 16px;\n    height: 16px;\n",
      T_FLOOR, ["「默认」的单选"]),
     # ── Z · 输入框 ──
     ("Z1", COMPOSER, "            minHeight: 24,\n", "            minHeight: 22,\n",

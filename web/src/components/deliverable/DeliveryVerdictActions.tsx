@@ -164,7 +164,6 @@ export function DeliveryVerdictActions({
           <button
             type="button"
             className="sansheng-button-primary"
-            style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
             disabled={busy}
             title={`接受《${title}》—— 记录下「甲方认可了这一版」`}
             onClick={() => void send("accept")}
@@ -174,7 +173,6 @@ export function DeliveryVerdictActions({
           <button
             type="button"
             className="sansheng-button"
-            style={{ padding: "4px 12px", fontSize: "var(--text-caption)" }}
             disabled={busy}
             title={`要改《${title}》—— 平台会退回给写它的人重做`}
             onClick={() => {
