@@ -533,7 +533,7 @@ export function ProjectRecords({
               </Section>
             )}
 
-            <CostBreakdown load={usage} />
+            <CostBreakdown load={usage} finished={detail !== null && detail.status !== "active"} />
 
             {/*
               文件系统:项目目录的**只读观测面**。**放在最后**(用户 2026-10-08 裁定):

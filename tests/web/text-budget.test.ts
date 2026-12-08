@@ -175,7 +175,8 @@ const BASELINE: Record<string, number> = {
   // 详单只取最近 7 天,而概览的全历史写着 26 回合,空态却只说「没有详单」,两处对不上。
   // 2026-12-08(企业级打磨 P6):122 → 121(−1)—— 「这个窗口里一笔都没有 / 最近一笔 …」改成
   // 「最近 N 天没有花费 / 最近一次花费 …」(「窗口」是开发者对自己说的话)。
-  "features/projects/Cost.tsx": 121,
+  // 2026-12-08(企业级打磨 P10):121 → 140(+19)—— 已结项项目空态明说「项目已结项,最近 N 天没有新花费(全历史见概览)」
+  "features/projects/Cost.tsx": 140,
   "features/chat/StreamFacts.tsx": 24,
   "features/chat/ThinkingBlock.tsx": 25,
   "features/chat/ToolCallCard.tsx": 0,

@@ -153,8 +153,8 @@ MUTATIONS = [
     (
         "T16",
         "web/src/features/chat/ChatSurface.tsx",
-        "    if (!text || !hasKey || !hasContext) return false;",
-        "    if (!text || clientBusy || !hasKey || !hasContext) return false; /* MUT: 回答期间又发不出去了 */",
+        "    if (!text || !hasKey || !hasContext || missingConversation) return false;",
+        "    if (!text || clientBusy || !hasKey || !hasContext || missingConversation) return false; /* MUT: 回答期间又发不出去了 */",
         "回答期间输入框又被拦(补话够不着)⇒ steer-note 接线哨兵红",
     ),
     (

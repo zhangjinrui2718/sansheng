@@ -205,12 +205,14 @@ export function ChatSurface(props: {
 
   // 首屏还没决定打开哪一条(对话历史没回来)⇒ 没有可发送的对话;决定了 ⇒ 草稿或某一条都能发。
   const hasContext = contextDecided && (draft || conversationId !== null);
+  // 地址点名了一条不存在的对话(列表里没有且服务端也读不到)⇒ 禁用输入区,不让消息发进空气。
+  const missingConversation = !draft && conversationId !== null && row === null && error !== null;
 
   function send(): boolean {
     const text = input.trim();
     // ⚠️ 2026-11-25 起不再因 `clientBusy` 拦:对方在回答时发的话会补进当前这一轮
-    // (服务端判;补不了就排队)。这里只拦「没上下文 / 没配 Key / 空句子」。
-    if (!text || !hasKey || !hasContext) return false;
+    // (服务端判;补不了就排队)。这里只拦「没上下文 / 没配 Key / 空句子 / 不存在的对话」。
+    if (!text || !hasKey || !hasContext || missingConversation) return false;
     // ⚠️ **返回「有没有发出去」** —— 没发出去时**不清输入框**:
     // 用户的话还在他手里(清掉就是「我说了话,它没了」)。
     // 新对话草稿的第一句发出后、id 还没回来的那一小段里 store 也会拒(`send_pending`,
@@ -544,7 +546,7 @@ export function ChatSurface(props: {
         interruptible={interruptible}
         steerable={steerable}
         connection={socketStatus}
-        disabled={!hasKey || !hasContext}
+        disabled={!hasKey || !hasContext || missingConversation}
         reason={reason}
         placeholder={
           socketStatus === "closed"

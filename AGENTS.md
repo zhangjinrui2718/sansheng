@@ -4635,6 +4635,14 @@ web 侧 89 文件 **1475** 条全绿;文字预算总量 13,843 → **13,748**。
 - **变异**:`wave2e` M6 与 `p5-rail` X1 锚点随迁;`wave2e` 实测全红复原绿。
 - **基线(P9 提交时)**:**3928 passed / 4 failed / 214 test files**(条数不变)。
 
+### P10 · 收口小缺口:已结项成本详单说明与不存在对话禁用输入(2026-12-08)
+
+- **已结项项目的成本详单**(`Cost.tsx` + `ProjectRecords.tsx`):`CostBreakdown` 接 `finished` 参数,已结项且最近 N 天无新花费时明说「项目已结项,最近 N 天没有新花费(全历史见概览)」,不再只说「最近 7 天没有花费」。
+- **不存在的对话禁用输入区**(`ChatSurface.tsx`):当 `!draft && conversationId !== null && row === null && error !== null` 时,输入区与发送动作均禁用,防止消息发进空气。
+- **变异**:`long-turns` T16 锚点随迁,50 份脚本锚点审计 0 失配。
+- **基线(P10 提交时)**:**3928 passed / 4 failed / 214 test files**(条数不变)。
+
+
 
 
 
